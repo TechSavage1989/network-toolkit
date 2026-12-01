@@ -150,7 +150,7 @@ var perWindowStateKeys = []string{
 	"transferServerSidebar", "graphWorkspacePreferences", "packetGraphPreferences",
 	// Work in progress: form drafts, inputs, current filters and searches.
 	"terminalConnection", "remoteBrowserSettings", "forms", "target", "networkRange", "networkRangeCleared", "networkAdapter",
-	"diagnosticSource", "reportLabel", "reportNotes", "subnetInput", "subnetPrefix", "subnetCompare", "bandwidth", "macInput",
+	"diagnosticSource", "reportLabel", "reportNotes", "subnetInput", "subnetPrefix", "subnetCompare", "bandwidth", "speedTest", "macInput",
 	"listPreferences", "resultFilters", "graphTimeRange",
 	// Per-app bookkeeping: welcome shown, update reminders, one-time upgrades.
 	"firstLaunchWelcomeSeen", "appUpdatePreferences", "discoveryWorkflowVersion", "hostnameColumnsVersion",

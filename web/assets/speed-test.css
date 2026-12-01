@@ -1,0 +1,31 @@
+/* Speed test page (web/assets/speed-test.js). */
+.speed-test .tabs{margin-bottom:15px}
+.speed-test .panel-head{align-items:flex-start;flex-wrap:nowrap}
+.speed-test .panel-head>div{flex:1;min-width:0}
+.speed-test .panel-head .sub{max-width:640px}
+.speed-options{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px}
+.speed-options>.field{width:130px}
+.speed-directions{border:0;margin:0;padding:0;display:flex;gap:14px;align-items:center;min-height:38px;flex-wrap:wrap}
+.speed-directions legend{padding:0;margin-bottom:6px;float:left;width:100%}
+.speed-check{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:550;cursor:pointer}
+.speed-run{margin-left:auto}
+.speed-lan-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:15px}
+@media (max-width:1180px){.speed-lan-grid{grid-template-columns:minmax(0,1fr)}}
+.speed-stats{margin-bottom:14px}
+.speed-stat .value{font-variant-numeric:tabular-nums}
+.speed-stat.is-live{border-color:var(--accent)}
+.speed-stat.is-live .stat-top{color:var(--accent)}
+.speed-progress{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}
+.speed-progress progress{width:100%}
+.speed-message{margin-bottom:14px}
+.speed-meta{font-size:11px;margin:0 0 13px;overflow-wrap:anywhere}
+.speed-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.speed-chart{height:150px}
+.speed-chart .speed-line{fill:none;stroke:var(--accent);stroke-width:2}
+.speed-chart .speed-area{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:none}
+.speed-code{font-size:22px;letter-spacing:4px;font-weight:650;color:var(--accent)}
+.speed-history td{font-size:11px}
+.speed-empty{font-size:12px}
+.speed-events{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px}
+.speed-events li{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr) auto;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:11px;align-items:baseline}
+.speed-events li:last-child{border-bottom:0}
