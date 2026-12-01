@@ -163,7 +163,7 @@ function composerTargetReason(targets){
 function composerPacedReason(targets,text,tools){
  const reason=tools.pacedTextReason(text,1);if(reason)return reason;
  for(const target of targets){
-  if(target.type!=='ssh')return targetName(target)+': one line at a time requires SSH. Choose raw paste for this terminal.';
+  if(target.type!=='ssh'&&target.type!=='serial')return targetName(target)+': one line at a time requires SSH or serial. Choose raw paste for this terminal.';
   const entry=composerEntry(target);
   // Group commands may include a terminal shown in another window. Keep that
   // capability without inventing its screen state; visible consoles use the

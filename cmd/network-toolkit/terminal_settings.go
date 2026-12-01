@@ -249,7 +249,7 @@ func safeTerminalProfile(value any, named bool) map[string]any {
 	if !ok {
 		return clean
 	}
-	stringFields := []string{"type", "host", "username", "authMethod", "credentialId", "serialPort", "stopBits", "parity", "flowControl", "lineEnding"}
+	stringFields := []string{"type", "host", "username", "authMethod", "credentialId", "serialPort", "stopBits", "parity", "flowControl", "lineEnding", "serialWidth"}
 	if named {
 		if revision, ok := terminalNameRevision(profile["nameRevision"]); ok {
 			clean["nameRevision"] = revision

@@ -1,3 +1,10 @@
+## 1.21.91 Beta 1 - Serial consoles that wrap where the device does
+
+- Owner report on v1.21.90 (an Aruba CX switch on COM9, raw paste of a configuration with long `!` comment lines): long lines showed garbled, for example `current running configHYCC-…` and `oset"…(config-community)#`, although every command was applied. Cause: a serial line has no window-size negotiation (`serialTransport.Resize` sends nothing), the device's line editor wraps at the 80 columns it assumes by returning the cursor with a carriage return, and the terminal was about 115 columns wide, so the wrapped part overwrote the start of the same row.
+- Serial **Line width** (`serialWidth`: `80` default, `132`, `fit`): `scheduleTerminalFit` limits a serial session's columns to it (never wider than the pane); connection form (`con-serialWidth`), console bar (`#terminalSerialWidth`, applied live), `safeTerminalConfig`, saved profiles (`safeTerminalProfile`) and window/view settings (`terminalWindowPreset.SerialWidth`, strict values) carry it. Display only; nothing is sent to the device.
+- Prompt-paced paste (One line at a time) now also serves serial sessions (`PACED_TYPES` in terminal-interaction.js, the command bar's review, `internal/macros` engine), with the session's Enter sends ending through the existing `lineEnding`. Telnet keeps raw paste only.
+- Checks: `TestPasteSerialConsoleIsPacedWithItsLineEnding`, `TestTerminalWindowSerialWidthIsBounded`, `scripts/terminal-fit.test.cjs` (serial width), `scripts/terminal-paced-paste127.test.cjs` (serial starts paced, Telnet stays raw), `scripts/terminal-macros.test.cjs`.
+
 ## 1.21.90 Stable - Signed release with the 1.21.80 to 1.21.89 changes
 
 - Owner request on v1.21.89: "release full version". Stable release of the 1.21.89 beta source (release channel `stable`, `updateBuildChannel = "stable"`): code signing (1.21.85), administrator tabs without a restart (1.21.84), shell start and vault password fixes for SentinelOne (1.21.81 to 1.21.83), terminal paste ending (1.21.80), the packet capture graph and map (1.21.86, 1.21.87, 1.21.89) and full subnet masks (1.21.88). No code change beyond the version and channel.

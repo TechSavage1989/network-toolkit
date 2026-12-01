@@ -62,6 +62,9 @@ type terminalWindowPreset struct {
 	FlowControl            string `json:"flowControl"`
 	LocalEcho              bool   `json:"localEcho"`
 	LineEnding             string `json:"lineEnding"`
+	// SerialWidth is the display width of a serial console ("80", "132" or
+	// "fit"); empty means the page's default. It never reaches the device.
+	SerialWidth string `json:"serialWidth,omitempty"`
 }
 
 type terminalWindowEnvelope struct {
@@ -198,6 +201,9 @@ func (p *terminalWindowPreset) normalize() error {
 	}
 	if p.LineEnding != "cr" && p.LineEnding != "lf" && p.LineEnding != "crlf" {
 		return errors.New("Choose CR, LF, or CR + LF for Enter.")
+	}
+	if p.SerialWidth != "" && p.SerialWidth != "80" && p.SerialWidth != "132" && p.SerialWidth != "fit" {
+		return errors.New("Choose 80 columns, 132 columns, or Fit window for the serial line width.")
 	}
 	return nil
 }

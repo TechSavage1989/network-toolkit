@@ -131,6 +131,9 @@
   // bracketed/raw paste into editors, shells or an unfinished command.
   // Keep this grammar and byte bound aligned with internal/macros/paste.go.
   // A closing bracket alone is not a prompt: ESXi requires user@host and a path.
+  // SSH and serial consoles (serial since 1.21.91: a console at 9600 baud is
+  // where a raw paste most often outruns the device's echo). Telnet stays raw.
+  const PACED_TYPES = ['ssh','serial'];
   function isPacedPastePrompt(text) {
     return byteLength(text)<=164 && /^(?:[^\r\n]{0,160}[#>$%][ \t]*|\[[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}@[A-Za-z0-9][A-Za-z0-9_.-]{0,99}:(?:~(?:\/[A-Za-z0-9_ .+@()~/-]*)?|\/[A-Za-z0-9_ .+@()~/-]*)\][ ]*)$/.test(text);
   }
@@ -145,7 +148,7 @@
   function pacedPasteReason(token, text, target, minimumLines=2) {
     const entry=token?.entry, term=token?.xterm;
     if (!target || target.id!==token?.id || !Number.isSafeInteger(target.generation)) return 'Waiting for this connection. Reopen paste review when it is ready.';
-    if (entry?.info.type!=='ssh' || !term || term.buffer.active!==term.buffer.normal || term.modes?.bracketedPasteMode) return 'Use raw paste for this terminal mode.';
+    if (!PACED_TYPES.includes(entry?.info.type) || !term || term.buffer.active!==term.buffer.normal || term.modes?.bracketedPasteMode) return 'Use raw paste for this terminal mode.';
     if (entry.inputSending || entry.inputBytes || entry.inputError || entry.renderPendingBytes || term.hasSelection?.()) return 'Finish pending input/output and clear the selection first, or use raw paste.';
     const b=term.buffer.active, line=b.getLine(b.baseY+b.cursorY)?.translateToString(false)||'';
     if (!isPacedPastePrompt(line.slice(0,b.cursorX)) || line.slice(b.cursorX).trim()) return 'Start at an empty command prompt, or use raw paste.';
