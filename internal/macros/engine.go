@@ -262,8 +262,8 @@ func (e *Engine) startPrepared(req StartRequest, def Definition, paste *pasteOpt
 			fail(terminal.ErrTransportChanged.Error())
 			continue
 		}
-		if literal && target.Type != "ssh" {
-			fail("prompt-paced paste is available only for SSH terminals")
+		if literal && target.Type != "ssh" && target.Type != "serial" {
+			fail("prompt-paced paste is available only for SSH and serial terminals")
 			continue
 		}
 		if previous := e.active[ref.ID]; previous != nil {

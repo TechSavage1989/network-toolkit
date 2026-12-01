@@ -314,3 +314,23 @@ func TestListPreferencesPersistOnlyBoundedControls(t *testing.T) {
 		t.Fatal("Saved list views are not bounded")
 	}
 }
+
+// A serial console's display width travels with the window settings and the
+// saved profile; anything else is refused, never passed through.
+func TestTerminalWindowSerialWidthIsBounded(t *testing.T) {
+	for _, width := range []string{"", "80", "132", "fit"} {
+		p := terminalWindowPreset{Type: "serial", SerialPort: "COM4", SerialWidth: width}
+		if err := p.normalize(); err != nil || p.SerialWidth != width {
+			t.Fatalf("width %q: %v %q", width, err, p.SerialWidth)
+		}
+	}
+	for _, width := range []string{"81", "wide", "FIT"} {
+		p := terminalWindowPreset{Type: "serial", SerialPort: "COM4", SerialWidth: width}
+		if err := p.normalize(); err == nil {
+			t.Fatalf("width %q was accepted", width)
+		}
+	}
+	if got := safeTerminalProfile(map[string]any{"type": "serial", "serialWidth": "132"}, false)["serialWidth"]; got != "132" {
+		t.Fatalf("saved profile lost the serial width: %v", got)
+	}
+}

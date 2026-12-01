@@ -1,3 +1,11 @@
+# v1.21.91 Beta 1 - Serial consoles that wrap where the device does
+
+Owner report on v1.21.90: a configuration pasted into a serial console (raw paste) showed long lines garbled although the switch applied every command. A serial line carries no window size, so the device wrapped at 80 columns with a carriage return while the terminal was about 115 columns wide. Serial sessions now use **Line width** (80 columns by default, 132, Fit window; display only, saved with the connection), and One line at a time paste now works for serial sessions too (Telnet stays raw).
+
+Release channel: `docs/RELEASE_CHANNEL.txt` is back to `beta` (`updateBuildChannel = "beta"`).
+
+Known limits: in a pane narrower than the chosen width the terminal uses the pane's width, so a device's 80-column wrap can still overwrite there. Comment lines are sent like any other line; a device that echoes them takes them as comments.
+
 # v1.21.90 Stable - Signed release with the 1.21.80 to 1.21.89 changes
 
 Owner request on v1.21.89: release the full version. 1.21.90 is the 1.21.89 beta source published on the stable channel (`docs/RELEASE_CHANNEL.txt` = `stable`, `updateBuildChannel = "stable"`), the first signed stable release. The last stable release was 1.21.79. Return the channel to `beta` for the next beta.

@@ -176,8 +176,35 @@ func TestPaste127ValidationRejectsUnsupportedInputWithoutWrites(t *testing.T) {
 	}
 }
 
+// A serial console is paced too (1.21.91), with its own Enter: the device sees
+// each line end exactly as typing Enter in that console would send it.
+func TestPasteSerialConsoleIsPacedWithItsLineEnding(t *testing.T) {
+	for _, ending := range []struct{ name, wire string }{{"cr", "\r"}, {"lf", "\n"}, {"crlf", "\r\n"}} {
+		t.Run(ending.name, func(t *testing.T) {
+			e, b := paste127Fixture(t)
+			b.mu.Lock()
+			target := b.live["synthetic"]
+			target.Type, target.LineEnding = "serial", ending.name
+			b.live["synthetic"] = target
+			b.mu.Unlock()
+			run, err := e.StartPaste(PasteRequest{Target: refs("synthetic")[0], Text: "! comment line\nconfigure terminal\n"})
+			if err != nil || run.State == "failed" {
+				t.Fatalf("serial paced paste refused: %+v, %v", run, err)
+			}
+			awaitWrite(t, b, "synthetic", "! comment line"+ending.wire)
+			noWrite(t, b)
+			b.emit("synthetic", "! comment line\r\nswitch# ")
+			awaitWrite(t, b, "synthetic", "configure terminal"+ending.wire)
+			b.emit("synthetic", "configure terminal\r\nswitch(config)# ")
+			if result := awaitRun(t, e, run.ID, finished); result.State != "completed" {
+				t.Fatalf("serial paced paste did not complete: %+v", result)
+			}
+		})
+	}
+}
+
 func TestPaste127RejectsOtherTransportsAndStaleGeneration(t *testing.T) {
-	for _, kind := range []string{"telnet", "serial", "local", "stale"} {
+	for _, kind := range []string{"telnet", "local", "stale"} {
 		t.Run(kind, func(t *testing.T) {
 			e, b := paste127Fixture(t)
 			b.mu.Lock()
