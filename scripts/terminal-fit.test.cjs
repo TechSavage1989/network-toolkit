@@ -72,3 +72,9 @@ test('phase1 beta: visible resize refreshes highlights once and defers cosmetic 
  c.scheduleTerminalFit();c.advance(16);
  assert.equal(refreshes,2);assert.equal(cosmetic,2);
 });
+
+test('a serial console keeps the line width the device assumes, never wider than the pane',()=>{
+ const cols=(serialWidth,pane,type='serial')=>{const c=setup();c.entry.info.type=type;c.entry.config={serialWidth};c.entry.fit.proposeDimensions=()=>({cols:pane,rows:30});c.scheduleTerminalFit();c.advance(100);return c.entry.xterm.cols;};
+ assert.equal(cols('80',115),80);assert.equal(cols(undefined,115),80);assert.equal(cols('132',160),132);
+ assert.equal(cols('fit',115),115);assert.equal(cols('80',70),70);assert.equal(cols('80',115,'ssh'),115);
+});

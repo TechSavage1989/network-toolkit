@@ -1,0 +1,13 @@
+Network Toolkit 1.21.91
+
+## What's New
+
+- Long lines in a serial console no longer write over themselves. A serial terminal now uses 80 columns by default, the width most devices assume, and you can change it with Line width.
+- Pasting several commands into a serial console can send one line at a time and wait for the device's prompt, as SSH sessions already do.
+
+## Additional Details
+
+- A serial cable cannot tell the device how wide the window is. When a line was longer than 80 characters, the device wrapped it for an 80-column screen, which looked garbled in a wider terminal even though the device received the commands correctly.
+- Line width is in the connection form and beside Enter sends in the console bar: 80 columns (default), 132 columns or Fit window. It is saved with the connection.
+- The paste review starts with One line at a time when the serial console is at an empty prompt. Each line ends the way your Enter sends setting says. Raw paste is still available.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
