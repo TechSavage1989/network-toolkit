@@ -1,3 +1,11 @@
+# v1.21.92 Beta 1 - Speed test for the Internet and the local network
+
+Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
 # v1.21.91 Beta 1 - Serial consoles that wrap where the device does
 
 Owner report on v1.21.90: a configuration pasted into a serial console (raw paste) showed long lines garbled although the switch applied every command. A serial line carries no window size, so the device wrapped at 80 columns with a carriage return while the terminal was about 115 columns wide. Serial sessions now use **Line width** (80 columns by default, 132, Fit window; display only, saved with the connection), and One line at a time paste now works for serial sessions too (Telnet stays raw).

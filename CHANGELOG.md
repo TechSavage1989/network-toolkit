@@ -1,3 +1,12 @@
+## 1.21.92 Beta 1 - Speed test for the Internet and the local network
+
+- Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
+- New **Diagnose → Speed test** (`web/assets/speed-test.js`, `internal/speedtest`, `cmd/network-toolkit/speed_test_tool.go`): download, upload, latency (median of 20), jitter (mean difference of consecutive samples) and latency under load, with live progress, throughput charts, Copy result and a 20-entry session history kept in the engine's memory only.
+- **Internet**: Cloudflare's public speed test service (`speed.cloudflare.com` `__down`, `__up`, `/cdn-cgi/trace`), 4 parallel HTTP/1.1 connections for 10 s each way by default (1 to 16, 3 to 30 s); the first fifth of each direction (at most 2 s) is left out.
+- **LAN**: the app's own protocol between two copies (`NTKSPEED/1`, default port 5299). The server starts only on **Start server**, shows this computer's addresses and a random six digit access code, refuses wrong codes (ten a minute lock the address out for the minute) and caps connections, line length and test length. Pure Go: no iperf or other helper program.
+- Main window only (`/api/speed-test`, never served to detached views); the form is the per-window `speedTest` key and the other computer's access code is never saved; the sidebar activity dot shows a running test or server.
+- Checks: `go test ./internal/speedtest` (LAN over loopback both ways, wrong code, lockout, non-server, cancel; Internet against an httptest stand-in), `TestSpeedTest*` (API guards, LAN run through the API, Stop, activity), `scripts/speed-test.test.cjs`.
+
 ## 1.21.91 Beta 1 - Serial consoles that wrap where the device does
 
 - Owner report on v1.21.90 (an Aruba CX switch on COM9, raw paste of a configuration with long `!` comment lines): long lines showed garbled, for example `current running configHYCC-…` and `oset"…(config-community)#`, although every command was applied. Cause: a serial line has no window-size negotiation (`serialTransport.Resize` sends nothing), the device's line editor wraps at the 80 columns it assumes by returning the cursor with a carriage return, and the terminal was about 115 columns wide, so the wrapped part overwrote the start of the same row.
