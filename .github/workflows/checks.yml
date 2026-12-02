@@ -13,6 +13,12 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
+# Native windows keep 100% interface size on the hosted 1024x768 screen, where
+# Automatic would zoom out: layout checks compare with older builds at fixed
+# sizes. The automatic size is covered by internal/desktop/ui_scale_test.go.
+env:
+  NETWORK_TOOLKIT_UI_SCALE: '1'
+
 jobs:
   browser-reliability145:
     runs-on: ubuntu-latest

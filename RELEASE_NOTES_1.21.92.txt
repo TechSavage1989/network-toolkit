@@ -1,0 +1,13 @@
+Network Toolkit 1.21.92
+
+## What's New
+
+- On small or low-resolution displays the whole window now scales down automatically, so terminals, results and files get more room.
+- You can choose the size yourself with Interface size in App settings, from 70% to 125%.
+
+## Additional Details
+
+- Automatic keeps 100% on displays of about 1600 by 900 or larger (after Windows display scaling) and goes down in 5% steps on smaller ones, never below 75%. A 1280 by 800 display uses 80%.
+- Everything scales together, like zooming a web page, including the terminal text. The terminal's own font size setting still works on top of it.
+- The setting is shared by the main window, the Terminal and the Text Editor, and applies to their separate windows too. It is available in the Windows app window; when the app opens in Edge or Chrome, use that browser's zoom instead.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

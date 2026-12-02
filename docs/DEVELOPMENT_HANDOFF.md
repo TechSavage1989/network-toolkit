@@ -1,3 +1,11 @@
+# v1.21.92 Beta 1 - Interface size that fits small displays
+
+Owner report on v1.21.91: on low-resolution displays the controls were far too large and squeezed the terminal. The Windows app window now zooms the whole interface (WebView2 `ZoomFactor`) to fit the display: Automatic by default (100% from 1600×900 logical, 5% steps down, at least 75%), or a fixed **Interface size** from 70% to 125% in App settings (shared key `uiScale`). See `internal/desktop/ui_scale.go`.
+
+Release channel: `beta` (unchanged).
+
+Known limits: the Edge/Chrome app window (Windows without WebView2) and the Linux edition do not get the setting; their browser's own zoom applies there. Automatic follows the monitor's work area, not the window size, so a small window on a large display keeps 100%. A change of the setting reaches a window within about a second. Not yet checked on a physical low-resolution display.
+
 # v1.21.91 Beta 1 - Serial consoles that wrap where the device does
 
 Owner report on v1.21.90: a configuration pasted into a serial console (raw paste) showed long lines garbled although the switch applied every command. A serial line carries no window size, so the device wrapped at 80 columns with a carriage return while the terminal was about 115 columns wide. Serial sessions now use **Line width** (80 columns by default, 132, Fit window; display only, saved with the connection), and One line at a time paste now works for serial sessions too (Telnet stays raw).

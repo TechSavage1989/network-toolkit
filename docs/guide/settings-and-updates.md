@@ -10,6 +10,10 @@ Profile names, file permissions and connection-removal questions use dialogs ins
 
 The embedded Windows window disables browser dialogs, password suggestions, developer tools and new browser windows. When Windows uses Edge or Chrome because WebView2 is unavailable, or Linux uses a Chromium-family app window, Network Toolkit starts a separate app profile with extensions, translation prompts and web notifications disabled. Operating-system file pickers and authorization prompts remain available. An external browser still owns the close warning that protects unsaved work or live sessions. The Linux default-browser fallback follows that browser's own settings.
 
+## Interface size
+
+On a small or low-resolution display the app scales the whole window down so terminals, results and files get more room. **App settings → General → Interface size** is **Automatic** by default: 100% on displays of about 1600×900 or larger (after Windows display scaling), smaller in 5% steps on smaller ones, never below 75%. Choose 70% to 125% to set the size yourself. Everything scales together, like zooming a web page; the terminal and editor font sizes still apply on top. The setting is shared by the main window, the Terminal and the Text Editor and their separate windows. When the app opens in Edge or Chrome instead of its own window, use that browser's zoom (Ctrl+minus).
+
 ## Saved data
 Network Toolkit retains preferences, saved profiles, credentials in the credential vault and macros. Updates must preserve all of these and migrate older settings without silently resetting them.
 
