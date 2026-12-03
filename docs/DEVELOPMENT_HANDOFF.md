@@ -1,3 +1,10 @@
+# v1.21.95 Beta 1 - Drag a Text Editor tab out as a file
+
+Owner request on v1.21.92: dragging a Text Editor tab out of the window should save it as a file where it is dropped (desktop, folder, a browser upload box). Each tab now has a file icon before its name; dragging it hands a private copy of the tab's current text (unsaved changes included, in its encoding and line endings) to Windows through the existing copy-only Explorer drag (`editor_tab_export.go`, mode `file` in editor-drag.js). A plain tab drag still reorders or opens a new window; Alt+drag still moves to another editor window.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Windows app window only (no icon in the Edge/Chrome app window or on Linux). The copy is written before Windows takes the drag, so a very large disk-backed document takes a moment before the drag starts; releasing the button first cancels it. Not yet checked by hand on physical Windows with Explorer, the desktop and a browser upload box.
 # v1.21.94 Beta 1 - Replace Windows Notepad with the Text Editor
 
 Owner request (2026-12-03): an option to make the Text Editor replace Notepad system-wide, with a reversal, modelled on the "Notepad Replacer" app, plus a separate button to set the editor as the Windows default for text files.
