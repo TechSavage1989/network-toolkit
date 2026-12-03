@@ -1,3 +1,13 @@
+## 1.21.93 Beta 1 - Replace Windows Notepad with the Text Editor
+
+- Owner request: an option to make the Text Editor replace Windows Notepad system-wide, with a reversal, modelled on the "Notepad Replacer" app, plus a separate button to set the editor as the Windows default for text files.
+- **Replace Windows Notepad** (App settings → Editor; `cmd/network-toolkit/notepad_redirect*.go`, `web/assets/windows-integration.js`): the per-machine Image File Execution Options `Debugger` value on `notepad.exe`, set to `"<program>" --notepad-shim`. Windows then launches the program with the shim switch and Notepad's command line; `--notepad-shim` (main.go) drops the `notepad.exe` token, finds the file and opens it as a standalone Text Editor open (reusing the editor-standalone/`--open-file` path and separate-program forwarding). **Restore Notepad** reverses it.
+- Set/remove write HKLM, so they run in a dedicated elevated one-shot `--notepad-redirect=set|remove` (ShellExecute `runas`); reading the value needs no elevation. The one-shot re-checks every safety rule itself.
+- Safety: the value is written only when it points at this copy's own program in a folder only this user, SYSTEM, Administrators and TrustedInstaller can change (`editorRegWritableByOthers`) and whose path has no `%`; removal only ever deletes a value still pointing at a Network Toolkit program, and a foreign debugger is never overwritten or removed.
+- **Set as the Windows default for text files** (separate button) opens `ms-settings:defaultapps` at the editor, where the user chooses; no administrator approval.
+- Known limit: IFEO matches the image name `notepad.exe`, so the Windows 11 Store "Notepad" opened from its own tile is not caught. Endpoint security tools may flag the IFEO write as a program hijack; the UI and the editor guide say to prefer the Default apps button on protected machines.
+- Checks: `TestNotepadShim*`, `TestNotepadDebugger*`, `TestBuildNotepadRedirectStatus`, and the Notepad-section cases in `scripts/windows-integration.test.cjs`.
+
 ## 1.21.92 Beta 1 - Interface size that fits small displays
 
 - Owner report on v1.21.91 (terminal view on a low-resolution display): "on low resolution displays, the UI elements are far too large. the UI must be able to scale down proportionally on low res displays to allow room for the functional content".

@@ -1,4 +1,4 @@
-# Unreleased - Replace Windows Notepad with the Text Editor
+# v1.21.93 Beta 1 - Replace Windows Notepad with the Text Editor
 
 Owner request (2026-12-03): an option to make the Text Editor replace Notepad system-wide, with a reversal, modelled on the "Notepad Replacer" app, plus a separate button to set the editor as the Windows default for text files.
 
@@ -10,7 +10,9 @@ Implementation (`cmd/network-toolkit/notepad_redirect.go`, `_windows.go`, `_othe
 
 Known limits: IFEO matches the image name `notepad.exe`, so the Windows 11 Store "Notepad" launched from its own tile is not caught (true of every Notepad-replacement tool). The registry read/write, UAC and IFEO launch behaviour are Windows-only and are exercised by hosted CI, not by the Linux build. SentinelOne and similar EDR may flag the IFEO write as a program hijack — the UI and the editor guide say to prefer the Default apps button on protected machines.
 
-Tests: `notepad_redirect_test.go` (shim parsing, debugger ownership, status classification) and `scripts/windows-integration.test.cjs` (the UI section). No version bump yet; publish as a beta after owner approval.
+Tests: `notepad_redirect_test.go` (shim parsing, debugger ownership, status classification) and `scripts/windows-integration.test.cjs` (the UI section). Released as the 1.21.93 beta (owner approved 2026-12-03).
+
+Release channel: `beta` (unchanged).
 
 # v1.21.92 Beta 1 - Interface size that fits small displays
 
