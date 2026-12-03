@@ -1,0 +1,13 @@
+Network Toolkit 1.21.93
+
+## What's New
+
+- Drag a Text Editor tab's file icon out of the window to save a copy of the document on the desktop or in a folder, or drop it on a web page to upload it as a file.
+
+## Additional Details
+
+- Each tab shows a small file icon before its name. The copy has the tab's name (a new document is Untitled.txt) and the text as you see it, unsaved changes included, in the document's encoding and line endings.
+- The tab stays open, and its own file is not changed or saved. Windows asks before replacing a file with the same name.
+- Dragging the rest of the tab works as before: reorder it, or drop it away from the tabs to open it in a new window. Alt+drag still moves it to another editor window.
+- Available in the Windows app window, including separate Text Editor windows and the Text Editor app. In Edge or Chrome app windows and on Linux the icon is not shown.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
