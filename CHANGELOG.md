@@ -1,9 +1,14 @@
-## 1.21.93 Beta 1 - Drag a Text Editor tab out as a file
+## 1.21.95 Beta 1 - Drag a Text Editor tab out as a file
 
 - Owner request on v1.21.92: "drag a tab straight out of the text editor and have it become a save DOC to be placed anywhere. for example if i drag it to the desktop it's saved to the desktop, or if i drag it to a browser window to upload to a site or LLM chat text box, it will paste in as a file". The owner agreed that a plain tab drag keeps reordering and opening a new window; Alt+drag already moves a tab to another editor window, so the trigger is a file icon before the tab's name.
 - `web/assets/editor-drag.js` mode `file`: no pointer capture and no HTML drag; after 5 px it asks `tabFileSource` (file-editor.js) for the page-held bytes as Save encodes them, or the disk-backed buffer's uid, lease and revision, posts `/api/explorer-transfer` `action:"document"` and arms the existing non-direct Explorer job once it is ready. The native window then starts its copy-only CF_HDROP drag of a real staged file, which Explorer, the desktop and browser upload boxes accept; the job's finish removes the copy and the page reports the outcome.
 - `cmd/network-toolkit/editor_tab_export.go`: the tab's name must be a valid single file name (the page replaces reserved characters; a new document is `Untitled.txt`); a disk-backed document is encoded from one buffer snapshot at the page's revision, only by the window that holds its lease; binary documents and terminal windows are refused. Shared job bookkeeping moved to `addExplorerJob`/`watchExplorerJob`.
 - Checks: `TestTabFileExportWritesThePageBytesUnderTheTabName`, `TestTabFileExportRefusesWhatItCannotWrite`, `TestTabFileExportEncodesTheDiskBufferWithUnsavedEdits`, `scripts/editor-tab-file-drag.test.cjs`.
+## 1.21.93 Beta 1 - New document button on the Text Editor toolbar
+
+- Owner request on v1.21.92: "there is no other way to create a new tab except by scrolling over to the end of existing tabs and clicking the new tab icon", then "just do the new button in the tool bar" (like Notepad++'s first toolbar button).
+- The toolbar starts with **New** (`editorToolButton('new', …)`, glyph `fileNew`: a page with a plus), before Open file; it runs the same `new` action as the tab strip's "+" and Ctrl+N. Tooltip "New document (Ctrl+N)", text "New" in text mode.
+- Checks: a `BUTTONS` row in `scripts/editor-toolbar-icons.browser.cjs` (`TestEditorSessionBrowserToolbarButtons`; the toolbar stays one row at 1280 px in icon mode).
 
 ## 1.21.92 Beta 1 - Interface size that fits small displays
 

@@ -35,6 +35,7 @@ const ED='#networkToolkitFileEditor';
 // [data-ed, accessible name, tooltip, text]. The tooltip of Find and Replace
 // is set by the Find window (editor-find.js) and says what a press does.
 const BUTTONS=[
+ ['new','New document','New document (Ctrl+N)','New'],
  ['browse','Open file','Open file (Ctrl+O)','Open file'],
  ['save','Save','Save (Ctrl+S)','Save'],
  ['saveAs','Save as','Save as (Ctrl+Shift+S)','Save as'],
