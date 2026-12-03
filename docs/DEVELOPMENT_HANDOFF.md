@@ -1,3 +1,11 @@
+# v1.21.96 Beta 1 - Interface size on small displays and in Edge or Chrome windows
+
+Owner report on v1.21.95 (1280×800 remote session on Windows Server): the interface was still far too large and App settings showed no Interface size. Windows Server opens the interface in an Edge/Chrome app window (no WebView2), where 1.21.92's zoom did not apply. Now Automatic is much smaller (100% from 1920×1000 DIPs, down to 60%; 65% at 1280×800), and the Edge/Chrome window opens at the chosen or automatic size with `--force-device-scale-factor` (`browserScaleArgs`, `desktop.BrowserWindowScale`), showing the setting with a next-start note.
+
+Release channel: `beta` (unchanged).
+
+Known limits: in the Edge/Chrome window a new size applies at the next start, and a window handed to an already running browser process of that profile keeps that process's scale. The browser frame scales with the page. The Linux edition still uses its browser's own zoom. Not yet checked by hand on Windows Server.
+
 # v1.21.95 Beta 1 - Drag a Text Editor tab out as a file
 
 Owner request on v1.21.92: dragging a Text Editor tab out of the window should save it as a file where it is dropped (desktop, folder, a browser upload box). Each tab now has a file icon before its name; dragging it hands a private copy of the tab's current text (unsaved changes included, in its encoding and line endings) to Windows through the existing copy-only Explorer drag (`editor_tab_export.go`, mode `file` in editor-drag.js). A plain tab drag still reorders or opens a new window; Alt+drag still moves to another editor window.

@@ -2,9 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"networktoolkit/internal/desktop"
 )
 
 // A browser window shows the interface where there is no native window: the
@@ -63,9 +69,61 @@ func appBrowserArgs(url, profile string) []string {
 	}
 }
 
-// windowsBrowserArgs keeps the existing Windows app-window launch and profile.
-func windowsBrowserArgs(url, profile string) []string {
-	return append(appBrowserArgs(url, profile), "--new-window")
+// windowsBrowserArgs keeps the existing Windows app-window launch and profile,
+// opened at the interface size chosen for it (browserScaleArgs).
+func windowsBrowserArgs(url, profile string, scale desktop.BrowserScale) []string {
+	return browserScaleArgs(append(appBrowserArgs(url, profile), "--new-window"), scale)
+}
+
+// browserScaleArgs applies the interface size to an app window's launch
+// (owner report on v1.21.95: on Windows Server, which opens the interface in
+// Edge or Chrome, it stayed "way too big"). A browser cannot be zoomed by the
+// host once it runs, so the whole window, page and browser frame, is scaled
+// with --force-device-scale-factor (Chromium's display switch, the scale the
+// monitor's own setting would give), and the window size is given in those
+// scaled pixels. A size of 100% adds no switch.
+func browserScaleArgs(args []string, scale desktop.BrowserScale) []string {
+	out := make([]string, 0, len(args)+2)
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--window-size=") && scale.Width > 0 && scale.Height > 0 {
+			arg = "--window-size=" + strconv.Itoa(scale.Width) + "," + strconv.Itoa(scale.Height)
+		}
+		out = append(out, arg)
+	}
+	if scale.DeviceScale > 0 {
+		out = append(out, "--force-device-scale-factor="+strconv.FormatFloat(scale.DeviceScale, 'f', -1, 64))
+	}
+	if scale.Maximize {
+		out = append(out, "--start-maximized")
+	}
+	return out
+}
+
+// appUIScaleChoice reads the saved Interface size (0 = automatic) for a
+// browser window's launch; main sets it with the launch gate.
+var appUIScaleChoice func() float64
+
+// appBrowserZoom is the zoom the browser window opened with, in thousandths
+// (0 = none), reported by /api/status as uiZoom so the page can say what
+// Automatic chose.
+var appBrowserZoom atomic.Int64
+
+func setAppBrowserZoom(zoom float64) { appBrowserZoom.Store(int64(math.Round(zoom * 1000))) }
+
+func browserUIZoom() float64 { return float64(appBrowserZoom.Load()) / 1000 }
+
+// savedUIScale reads the page's saved Interface size from the shared settings
+// file. A missing or unreadable file or value is automatic.
+func (a *application) savedUIScale() float64 {
+	settings, err := readRootSettings(a.sharedSettingsPath())
+	if err != nil || settings == nil || settings.members == nil {
+		return 0
+	}
+	var choice string
+	if json.Unmarshal(settings.members["uiScale"], &choice) != nil {
+		return 0
+	}
+	return desktop.ParseUIScaleChoice(choice)
 }
 
 // windowModeChoice reads NETWORK_TOOLKIT_WINDOW: "browser" opens a browser

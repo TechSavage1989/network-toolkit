@@ -1,3 +1,10 @@
+## 1.21.96 Beta 1 - Interface size on small displays and in Edge or Chrome windows
+
+- Owner report on v1.21.95 (remote session at 1280×800 on Windows Server): "way too big interface", "i see no interface size in general". Windows Server has no WebView2 Runtime, so the app opened in an Edge/Chrome app window, where the native zoom and the setting did not apply.
+- `autoUIScale`: 100% from a 1920×1000 DIP work area, 5% steps by the smaller ratio, never under 60% (1280×800 with a taskbar: 65%; 1366×768: 70%; 1920×1080 at 125%: 80%). Interface size adds 50%, 60% and 65% (`UI_SCALE_CHOICES`, shared-data.js normalization).
+- Edge/Chrome app window (`runBrowserWindow` on Windows): `desktop.BrowserWindowScale` reads the primary monitor's work area and effective DPI and the saved `uiScale` (`savedUIScale`, read from the shared settings file at launch) and `browserScaleArgs` adds `--force-device-scale-factor=<monitor scale × zoom>`, a `--window-size` in the scaled pixels and `--start-maximized` when the default window would nearly fill the work area; 100% adds nothing (the launch is unchanged). `/api/status` reports `uiZoom`, and the setting shows for `browser-window`/`browser-tab` on Windows with "a new size applies the next time Network Toolkit starts".
+- Checks: `TestAutoUIScale`, `TestBrowserScale`, `TestParseUIScaleChoice`, `TestBrowserWindowOpensAtTheInterfaceSize`, `TestSavedUIScaleReadsTheSharedSetting`.
+
 ## 1.21.95 Beta 1 - Drag a Text Editor tab out as a file
 
 - Owner request on v1.21.92: "drag a tab straight out of the text editor and have it become a save DOC to be placed anywhere. for example if i drag it to the desktop it's saved to the desktop, or if i drag it to a browser window to upload to a site or LLM chat text box, it will paste in as a file". The owner agreed that a plain tab drag keeps reordering and opening a new window; Alt+drag already moves a tab to another editor window, so the trigger is a file icon before the tab's name.
