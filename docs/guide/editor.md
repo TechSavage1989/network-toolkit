@@ -91,6 +91,18 @@ Without installing, the portable program can offer its own Text Editor to Window
 
 The Text Editor app, the Terminal app and the Linux edition do not show this section; the main window of the portable copy does.
 
+### Replace Windows Notepad
+In **App settings → Editor → Replace Windows Notepad** you can make Windows open this copy's Text Editor wherever it would open Notepad, the way the "Notepad Replacer" app and Notepad++'s own option do. This sets the Text Editor as Notepad's launcher, so it also catches Notepad opened by another program. It needs administrator approval (Windows shows the prompt). **Restore Notepad** puts the original Notepad back.
+
+- **It does not change the Windows 11 Store "Notepad" app** opened from its own Start menu tile, only the classic `notepad.exe` that other programs and most shortcuts use. This is true of every Notepad-replacement tool.
+- **The copy must be in a folder only administrators can change**, and its path must contain no `%` sign — the same rule as the registration above, because Windows would run this program as whoever opens Notepad. A copy other users could change, or that cannot be checked, is refused and the reason is shown. Install the full version, or move the copy somewhere safe, to use it.
+- **It never overwrites another program's redirect.** If another tool is already set as Notepad's launcher, the section says so and changes nothing; remove that tool first. Removing only ever undoes a Network Toolkit redirect.
+- If a different Network Toolkit copy set the redirect, **Use this copy instead** points it at this copy.
+
+**Set as the Windows default for text files** (the separate button in the same section) is different: it opens **Settings → Apps → Default apps** at the Text Editor so you can make it the default for `.txt` and other text files yourself, without replacing Notepad. This is the gentler option and needs no administrator approval.
+
+> **A note on endpoint security:** replacing Notepad writes the same Windows setting that some malware uses to hijack programs, so an endpoint-protection tool (for example SentinelOne) may flag or block it. If you manage protected machines, prefer **Set as the Windows default for text files**, which raises no such concern.
+
 ## Reopen files from the last session
 Like Notepad and Notepad++, the Text Editor reopens the tabs that were open when it last closed, in the same order, with the same tab selected. Unsaved changes come back too, still marked as unsaved. The main window reopens its tabs the first time the Text Editor opens there; the Text Editor app reopens its tabs when it starts. Each of the two also reopens what the other one had kept, if that other app is not running at the time: tabs you left open in the Text Editor app come back in the main window, and the other way round. They are moved, not copied, so nothing appears twice. If both are running, each keeps its own tabs. A file that was open in both with unsaved changes comes back twice, once as the file and once as a copy that names it, so neither version is lost. Detached editor windows do not keep a session.
 

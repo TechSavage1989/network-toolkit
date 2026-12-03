@@ -75,3 +75,47 @@ test('the Editor section of the installed program is unchanged',()=>{
  assert.match(text(html),/This is the installed program\./);
  assert.doesNotMatch(html,/data-windows-editor=/,'nothing to register from the installed program');
 });
+
+// Replace Windows Notepad (notepad_redirect.go): the section the page renders
+// from the notepad status, plus the separate Default apps button.
+const {notepadHTML}=require('../web/assets/windows-integration.js');
+const npView=(notepad,extra={})=>view({supported:true,notepad},extra);
+
+test('the Notepad section is hidden until the engine supports it',()=>{
+ assert.equal(notepadHTML(view({supported:true})),'','no notepad status, no section');
+ assert.equal(notepadHTML(npView({supported:false})),'','unsupported, no section');
+});
+
+test('Notepad off offers Replace and the Default apps button, not Restore',()=>{
+ const html=notepadHTML(npView({supported:true,active:false,managed:false,here:false,foreign:false,canSet:true,canRemove:false}));
+ assert.match(text(html),/Replace Windows Notepad/);
+ assert.match(text(html),/Notepad opens normally\./);
+ assert.match(html,/data-windows-notepad="set"[^>]*>Replace Notepad with this copy</);
+ assert.doesNotMatch(html,/data-windows-notepad="remove"/);
+ assert.match(html,/data-windows-notepad="default-apps"[^>]*>Set as the Windows default for text files…</);
+});
+
+test('when this copy replaces Notepad, only Restore is offered',()=>{
+ const html=notepadHTML(npView({supported:true,active:true,managed:true,here:true,foreign:false,canSet:false,canRemove:true,target:'"C:\\\\a\\\\Network_Toolkit.exe" --notepad-shim'}));
+ assert.match(text(html),/This copy now opens in place of Notepad\./);
+ assert.doesNotMatch(html,/data-windows-notepad="set"/);
+ assert.match(html,/data-windows-notepad="remove"[^>]*>Restore Notepad</);
+});
+
+test('another copy can be taken over; a foreign debugger is left alone',()=>{
+ const other=notepadHTML(npView({supported:true,active:true,managed:true,here:false,foreign:false,canSet:true,canRemove:true,target:'"C:\\\\o\\\\Network_Toolkit.exe" --notepad-shim'}));
+ assert.match(other,/data-windows-notepad="set"[^>]*>Use this copy instead</);
+ assert.match(other,/data-windows-notepad="remove"/);
+ const foreign=notepadHTML(npView({supported:true,active:true,managed:false,here:false,foreign:true,canSet:false,canRemove:false,target:'"C:\\\\x\\\\other.exe"',reason:'Another program is already set as Notepad\'s replacement: "C:\\\\x\\\\other.exe"'}));
+ assert.match(text(foreign),/Notepad is already redirected by another program/);
+ assert.doesNotMatch(foreign,/data-windows-notepad="set"/);
+ assert.doesNotMatch(foreign,/data-windows-notepad="remove"/);
+ // The Default apps button is always offered while supported.
+ assert.match(foreign,/data-windows-notepad="default-apps"/);
+});
+
+test('a read error shows a notice and no buttons',()=>{
+ const html=notepadHTML(npView({supported:true,error:'Notepad\'s settings could not be read: denied'}));
+ assert.match(text(html),/Notepad's settings could not be read: denied/);
+ assert.doesNotMatch(html,/data-windows-notepad="set"/);
+});
