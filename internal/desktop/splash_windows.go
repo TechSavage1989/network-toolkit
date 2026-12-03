@@ -230,6 +230,7 @@ func (w *hostWindow) showMainWindow() {
 	wndUpdateWindow.Call(w.hwnd)
 	if w.ready && w.view != nil {
 		w.view.Focus()
+		w.startUIScale()
 	}
 	visible, _, _ := wndIsWindowVisible.Call(w.hwnd)
 	w.startupNotice.notify(w.ready, w.mainShown && visible != 0, w.ctx.Err() != nil || w.isClosing(), w.cfg.OnReady)

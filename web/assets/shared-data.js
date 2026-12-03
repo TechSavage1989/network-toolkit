@@ -18,7 +18,7 @@
 const POLL_MS=2500;
 // The engine's table of shared keys (sharedDataKeys in shared_data.go). LIVE
 // keys are refreshed in a running page; the others are read when it starts.
-const LIVE=['terminalProfiles','terminalRecent','terminalSavedManualOrder','terminalPromptNames','ftpProfiles','ftpRecent','sftpRecent','sftpVerifiedHostKeys','theme','accentColor','colorPickerPreferences','diagnosticColors','terminalAppearance','terminalSyntax','terminalHighlight','terminalBehavior','terminalInteraction','terminalFontSize','terminalMacroConfirmation','terminalActiveActionsPosition','terminalSidebarSide','terminalSessionConfirmDelete','terminalConfirmClose','terminalConfirmReconnectAll','terminalConfirmDisconnectAll','terminalConfirmCloseAll','editorPreferences'];
+const LIVE=['terminalProfiles','terminalRecent','terminalSavedManualOrder','terminalPromptNames','ftpProfiles','ftpRecent','sftpRecent','sftpVerifiedHostKeys','theme','accentColor','uiScale','colorPickerPreferences','diagnosticColors','terminalAppearance','terminalSyntax','terminalHighlight','terminalBehavior','terminalInteraction','terminalFontSize','terminalMacroConfirmation','terminalActiveActionsPosition','terminalSidebarSide','terminalSessionConfirmDelete','terminalConfirmClose','terminalConfirmReconnectAll','terminalConfirmDisconnectAll','terminalConfirmCloseAll','editorPreferences'];
 const AT_START=['resultTimePreferences','editorFilesPreferences','transferExplorerSettings','profiles','savedResultFilters','tftpProfiles','tftpRecent','transferServerSettings','tableColumns','testTabOrder','overviewLayout','graphPlotPreferences','packetMapSettings'];
 const SHARED=[...LIVE,...AT_START];
 // Applied through the page's own path for display preferences
@@ -69,6 +69,7 @@ function normalize(values,deps={}){
  out.sftpVerifiedHostKeys=plain(source.sftpVerifiedHostKeys)?source.sftpVerifiedHostKeys:{};
  // Settings.
  out.theme=['dark','light'].includes(source.theme)?source.theme:'dark';
+ out.uiScale=['auto','70','75','80','90','100','110','125'].includes(source.uiScale)?source.uiScale:'auto';
  out.accentColor=typeof source.accentColor==='string'&&/^(#[0-9a-f]{6})?$/i.test(source.accentColor)?source.accentColor:'';
  const picker=deps.colorPicker||root.NetworkToolkitColorPicker,appearance=deps.appearance||root.NetworkToolkitTerminalAppearance,syntax=deps.syntax||root.NTKTerminalSyntaxRules,behavior=deps.behavior||root.NetworkToolkitTerminalBehavior,interaction=deps.interaction||root.NetworkToolkitTerminalInteraction,colors=deps.diagnosticColors||root.cleanDiagnosticColors;
  out.colorPickerPreferences=picker?.normalizePreferences?picker.normalizePreferences(source.colorPickerPreferences):source.colorPickerPreferences;
@@ -160,6 +161,7 @@ function applyChanged(next,changed){
   root.NetworkToolkitTerminalAppearance?.sync?.();
  });
  if(changed.includes('theme')||changed.includes('accentColor'))attempt(()=>{if(typeof applyAccentColor==='function')applyAccentColor();if(typeof syncAppAccentControls==='function')syncAppAccentControls();});
+ if(changed.includes('uiScale'))attempt(()=>{if(typeof applyUiScale==='function')applyUiScale();});
  if(changed.includes('diagnosticColors'))attempt(()=>{if(typeof applyDiagnosticColors==='function')applyDiagnosticColors();});
  if(changed.includes('editorPreferences'))attempt(()=>root.NetworkToolkitFileEditor?.windowAdapter?.applyPreferences?.(state.editorPreferences));
  if(changed.some(key=>LISTS.has(key)))redrawLists();

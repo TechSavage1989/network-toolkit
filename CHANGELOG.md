@@ -1,3 +1,11 @@
+## 1.21.92 Beta 1 - Interface size that fits small displays
+
+- Owner report on v1.21.91 (terminal view on a low-resolution display): "on low resolution displays, the UI elements are far too large. the UI must be able to scale down proportionally on low res displays to allow room for the functional content".
+- The native window zooms the whole page through the WebView2 controller's `ZoomFactor` (`internal/desktop/ui_scale*.go`), so layout, pointer coordinates, canvases and xterm stay consistent (no CSS `zoom`). **Automatic** (`autoUIScale`): 100% from a 1600×900 DIP monitor work area, then 5% steps by the smaller ratio, never under 75% (1280×800 with a taskbar: 80%). Applied when the page loads, after a move to another monitor and on a DPI change.
+- **Interface size** setting (`uiScale`: `auto`, `70`…`125`; shared live key in `sharedDataKeys` and shared-data.js): the page publishes it as `window.__networkToolkitUiScale`; the host reads it once a second with `ExecuteScript` (`uiScaleScript`, no host object or message bridge) and publishes the zoom in use as `window.__networkToolkitUiZoom` so the setting can say what Automatic chose. Shown in App settings, the Terminal window, detached Terminal and standalone Text Editor settings, only when `uiHost` is `webview2`.
+- `NETWORK_TOOLKIT_UI_SCALE` forces one size (0.5 to 2); Checks sets it to `1` so hosted native layout comparisons on the 1024×768 runner screen are unchanged.
+- Checks: `TestAutoUIScale`, `TestChosenUIScale`, `TestParseUIScaleResult`, `TestUIScaleScriptOnlyReadsTheChoiceAndPublishesTheZoom`, `scripts/shared-data.test.cjs` (normalization).
+
 ## 1.21.91 Beta 1 - Serial consoles that wrap where the device does
 
 - Owner report on v1.21.90 (an Aruba CX switch on COM9, raw paste of a configuration with long `!` comment lines): long lines showed garbled, for example `current running configHYCC-…` and `oset"…(config-community)#`, although every command was applied. Cause: a serial line has no window-size negotiation (`serialTransport.Resize` sends nothing), the device's line editor wraps at the 80 columns it assumes by returning the cursor with a carriage return, and the terminal was about 115 columns wide, so the wrapped part overwrote the start of the same row.

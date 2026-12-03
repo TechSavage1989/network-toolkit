@@ -202,6 +202,10 @@ type hostWindow struct {
 	closeTimer       uintptr
 	closeAttempt     uint64
 	closingNotified  bool // UI thread only; set before invoking OnClosing.
+	scaleTimer       uintptr
+	uiScalePage      float64 // the page's chosen interface size, 0 = automatic (UI thread)
+	uiScaleApplied   float64
+	uiScaleReading   bool
 	stopOnce         sync.Once
 	queueMu          sync.Mutex
 	queue            []func()
@@ -394,6 +398,7 @@ func Run(ctx context.Context, cfg Config) error {
 			}
 			w.view = view
 			w.startup.loaded = true
+			w.applyUIScale() // load the page at the automatic size
 			if w.splash != nil {
 				wndInvalidateRect.Call(w.splash.hwnd, 0, 0)
 			}
@@ -828,6 +833,10 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 			w.startupTick()
 			return 0
 		}
+		if w.scaleTimer != 0 && wparam == w.scaleTimer {
+			w.readUIScale()
+			return 0
+		}
 		if w.closeTimer != 0 && wparam == w.closeTimer {
 			switch w.closeFlow.expired() {
 			case closeWindowNow:
@@ -853,6 +862,9 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 	case wmMove:
 		if w.view != nil {
 			w.view.PositionChanged()
+			if w.mainShown {
+				w.applyUIScale() // another monitor may have another size
+			}
 		}
 		return 0
 	case wmWindowPosChanged:
@@ -882,6 +894,7 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 		}
 		w.setFonts()
 		w.layout()
+		w.applyUIScale()
 		wndInvalidateRect.Call(hwnd, 0, 1)
 		return 0
 	case wmCommand:
