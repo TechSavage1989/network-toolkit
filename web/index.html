@@ -538,7 +538,7 @@ html,body{height:auto!important;min-height:0!important;overflow:visible!importan
   <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
     <div class="brand"><div class="brand-mark"><img src="../assets/Network_Toolkit_Icon.svg" width="36" height="36" alt="" draggable="false"></div><div><div class="brand-name">Network Toolkit</div><div class="brand-sub">Diagnostics workbench</div><span class="app-system-name" id="hostTop" tabindex="0">Local diagnostics</span></div></div>
     <div class="nav-scroll" id="navigation"></div>
-    <div class="sidebar-foot"><div class="engine-label" id="engineLabel"><span class="dot warn pulse"></span><span>Connecting to app</span></div><div class="engine-sub" id="engineSub">Desktop edition · v1.21.95</div><div class="app-utility-actions"><button type="button" class="btn small ghost" id="uxCommandLauncher" title="Search tools and commands (Ctrl+Shift+P)" aria-keyshortcuts="Control+Shift+P" aria-label="Search tools and commands" aria-haspopup="dialog">Search</button><button class="iconbtn" id="themeButton" data-action="theme" aria-label="Switch color theme" title="Switch color theme"></button><button class="iconbtn" id="settingsButton" data-action="settings" aria-label="App settings" title="App settings"></button><button type="button" class="iconbtn" id="uxHelpLauncher" title="Keyboard shortcuts and help (F1)" aria-keyshortcuts="F1" aria-label="Keyboard shortcuts and help">?</button><span class="pill" id="runningCount" hidden>0 running</span></div></div>
+    <div class="sidebar-foot"><div class="engine-label" id="engineLabel"><span class="dot warn pulse"></span><span>Connecting to app</span></div><div class="engine-sub" id="engineSub">Desktop edition · v1.21.96</div><div class="app-utility-actions"><button type="button" class="btn small ghost" id="uxCommandLauncher" title="Search tools and commands (Ctrl+Shift+P)" aria-keyshortcuts="Control+Shift+P" aria-label="Search tools and commands" aria-haspopup="dialog">Search</button><button class="iconbtn" id="themeButton" data-action="theme" aria-label="Switch color theme" title="Switch color theme"></button><button class="iconbtn" id="settingsButton" data-action="settings" aria-label="App settings" title="App settings"></button><button type="button" class="iconbtn" id="uxHelpLauncher" title="Keyboard shortcuts and help (F1)" aria-keyshortcuts="F1" aria-label="Keyboard shortcuts and help">?</button><span class="pill" id="runningCount" hidden>0 running</span></div></div>
   </aside>
   <main class="main">
     <span id="crumb" hidden>Overview</span>
@@ -557,7 +557,7 @@ html,body{height:auto!important;min-height:0!important;overflow:visible!importan
       </div>
       <div id="terminalWorkspace" class="hidden" role="region" aria-label="Terminal connections and output" tabindex="0"></div>
       </div>
-      <div class="app-foot"><span class="app-version">Network Toolkit 1.21.95 · Local network diagnostics</span><span id="footerStatus">No diagnostic has run.</span><span id="appNavigationFooterSlot"></span></div>
+      <div class="app-foot"><span class="app-version">Network Toolkit 1.21.96 · Local network diagnostics</span><span id="footerStatus">No diagnostic has run.</span><span id="appNavigationFooterSlot"></span></div>
     </div>
   </main>
 </div>
@@ -677,7 +677,7 @@ html,body{height:auto!important;min-height:0!important;overflow:visible!importan
 'use strict';
 const SESSION=/^[a-f0-9]{64}$/.test(window.__networkToolkitNativeSession||'')?window.__networkToolkitNativeSession:'__SESSION_TOKEN__';
 const OFFLINE=location.protocol==='file:' || !/^https?:$/.test(location.protocol) || SESSION==='__SESSION_'+'TOKEN__';
-const VERSION='1.21.95';
+const VERSION='1.21.96';
 const WINDOW_MODE='__WINDOW_MODE__';
 const TERMINAL_VIEW=(()=>{try{return JSON.parse('__TERMINAL_VIEW__')}catch{return null}})();
 const EDITOR_VIEW=(()=>{try{return JSON.parse('__EDITOR_VIEW__')}catch{return null}})();
@@ -803,12 +803,13 @@ function accentPickerHTML(){const color=currentAccentColor();return '<div class=
 function currentAccentColor(){return /^#[0-9a-f]{6}$/i.test(state.accentColor||'')?state.accentColor:(state.theme==='light'?'#1765c5':'#6eabff');}
 // Interface size (owner request, 2026-12-02): the native window zooms the whole page (WebView2 ZoomFactor,
 // internal/desktop/ui_scale.go). The page only publishes the choice; Automatic is chosen by the host from the display.
-const UI_SCALE_CHOICES=['auto','70','75','80','90','100','110','125'];
+const UI_SCALE_CHOICES=['auto','50','60','65','70','75','80','90','100','110','125'];
 function uiScaleValue(value){return UI_SCALE_CHOICES.includes(value)?value:'auto';}
-function uiScaleNote(){const zoom=Number(window.__networkToolkitUiZoom);return uiScaleValue(state.uiScale)==='auto'&&zoom>0?'Automatic uses '+Math.round(zoom*100)+'% on this display.':'';}
+function uiScaleHost(){let host='',os='';try{host=status?.uiHost||'';os=status?.os||'';}catch{}return host==='webview2'?'native':(host==='browser-window'||host==='browser-tab')&&os==='windows'?'browser':'';}
+function uiScaleNote(){let zoom=Number(window.__networkToolkitUiZoom);if(!(zoom>0)){try{zoom=Number(status?.uiZoom);}catch{zoom=0}}const auto=uiScaleValue(state.uiScale)==='auto'&&zoom>0?'Automatic uses '+Math.round(zoom*100)+'% on this display. ':'';return auto+(uiScaleHost()==='browser'?'In this browser window a new size applies the next time Network Toolkit starts.':'');}
 function syncUiScaleControls(){const value=uiScaleValue(state.uiScale);for(const select of document.querySelectorAll('[data-ui-scale]'))if(select!==document.activeElement||select.value!==value)select.value=value;for(const note of document.querySelectorAll('[data-ui-scale-note]'))note.textContent=uiScaleNote();}
 function applyUiScale(){state.uiScale=uiScaleValue(state.uiScale);window.__networkToolkitUiScale=state.uiScale==='auto'?0:Number(state.uiScale)/100;syncUiScaleControls();}
-function uiScaleSettingHTML(){let host='';try{host=status?.uiHost||'';}catch{}if(host!=='webview2')return '';const value=uiScaleValue(state.uiScale);return '<div class="setting-row"><div><div class="setting-title">Interface size</div><div class="setting-desc">Makes everything in the window smaller or larger, so a small display leaves more room for terminals, results and files. <span data-ui-scale-note>'+esc(uiScaleNote())+'</span></div></div><select id="settingsUiScale" data-ui-scale aria-label="Interface size">'+UI_SCALE_CHOICES.map(choice=>'<option value="'+choice+'" '+(choice===value?'selected':'')+'>'+(choice==='auto'?'Automatic':choice+'%'+(choice==='100'?' (full size)':''))+'</option>').join('')+'</select></div>';}
+function uiScaleSettingHTML(){if(!uiScaleHost())return '';const value=uiScaleValue(state.uiScale);return '<div class="setting-row"><div><div class="setting-title">Interface size</div><div class="setting-desc">Makes everything in the window smaller or larger, so a small display leaves more room for terminals, results and files. <span data-ui-scale-note>'+esc(uiScaleNote())+'</span></div></div><select id="settingsUiScale" data-ui-scale aria-label="Interface size">'+UI_SCALE_CHOICES.map(choice=>'<option value="'+choice+'" '+(choice===value?'selected':'')+'>'+(choice==='auto'?'Automatic':choice+'%'+(choice==='100'?' (full size)':''))+'</option>').join('')+'</select></div>';}
 window.addEventListener('networktoolkit-ui-zoom',()=>syncUiScaleControls());
 function syncAppAccentControls(){const color=currentAccentColor();for(const input of document.querySelectorAll('[data-app-accent-hex]'))if(input!==document.activeElement)input.value=color;for(const button of document.querySelectorAll('[data-app-accent-picker]'))NetworkToolkitColorPicker.syncButton(button,color);}
 function openAppAccentPicker(){NetworkToolkitColorPicker.open({title:'App accent color',value:currentAccentColor(),defaultValue:state.theme==='light'?'#1765c5':'#6eabff',background:getComputedStyle(document.documentElement).getPropertyValue('--panel').trim(),onPreview:(value,meta)=>{const root=document.documentElement;if(meta.reset){root.style.removeProperty('--accent');root.style.removeProperty('--accentBg');}else{root.style.setProperty('--accent',value);root.style.setProperty('--accentBg','color-mix(in srgb, '+value+' 16%,var(--panel))');}},onApply:(value,meta)=>{state.accentColor=meta.reset?'':value;applyAccentColor();syncAppAccentControls();saveState();},onCancel:()=>{applyAccentColor();syncAppAccentControls();}});}

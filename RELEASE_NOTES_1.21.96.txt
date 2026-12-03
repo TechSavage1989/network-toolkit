@@ -1,0 +1,12 @@
+Network Toolkit 1.21.96
+
+## What's New
+
+- On small displays the interface now shrinks much further, so terminals, results and files get more room: about 65% on a 1280×800 screen.
+- When the app opens in Edge or Chrome (for example on Windows Server), that window now shrinks too, and App settings → General shows Interface size there.
+
+## Additional Details
+
+- Automatic now uses 100% only on displays of about 1920×1000 or larger (after Windows display scaling) and goes down in 5% steps to 60%. Interface size also offers 50%, 60% and 65%.
+- In the Edge or Chrome window the size is set when the window opens, so a new choice applies the next time Network Toolkit starts. The window opens maximized on small displays.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
