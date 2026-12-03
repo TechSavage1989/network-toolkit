@@ -1,3 +1,9 @@
+## 1.21.93 Beta 1 - New document button on the Text Editor toolbar
+
+- Owner request on v1.21.92: "there is no other way to create a new tab except by scrolling over to the end of existing tabs and clicking the new tab icon", then "just do the new button in the tool bar" (like Notepad++'s first toolbar button).
+- The toolbar starts with **New** (`editorToolButton('new', …)`, glyph `fileNew`: a page with a plus), before Open file; it runs the same `new` action as the tab strip's "+" and Ctrl+N. Tooltip "New document (Ctrl+N)", text "New" in text mode.
+- Checks: a `BUTTONS` row in `scripts/editor-toolbar-icons.browser.cjs` (`TestEditorSessionBrowserToolbarButtons`; the toolbar stays one row at 1280 px in icon mode).
+
 ## 1.21.92 Beta 1 - Interface size that fits small displays
 
 - Owner report on v1.21.91 (terminal view on a low-resolution display): "on low resolution displays, the UI elements are far too large. the UI must be able to scale down proportionally on low res displays to allow room for the functional content".

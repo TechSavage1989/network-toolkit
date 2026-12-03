@@ -1,0 +1,11 @@
+Network Toolkit 1.21.93
+
+## What's New
+
+- The Text Editor toolbar now starts with a New button, so you can open a new document without scrolling to the end of the tabs.
+
+## Additional Details
+
+- New is a page with a plus, before Open file, like Notepad++. In text mode (More, Toolbar buttons, Text) it reads New. Ctrl+N and the + after the last tab still work.
+- It is the same in the main window, the Text Editor app, separate editor windows and the editor that opens from the Terminal app.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
