@@ -5,6 +5,22 @@ Owner request on v1.21.92: dragging a Text Editor tab out of the window should s
 Release channel: `beta` (unchanged).
 
 Known limits: Windows app window only (no icon in the Edge/Chrome app window or on Linux). The copy is written before Windows takes the drag, so a very large disk-backed document takes a moment before the drag starts; releasing the button first cancels it. Not yet checked by hand on physical Windows with Explorer, the desktop and a browser upload box.
+# v1.21.94 Beta 1 - Replace Windows Notepad with the Text Editor
+
+Owner request (2026-12-03): an option to make the Text Editor replace Notepad system-wide, with a reversal, modelled on the "Notepad Replacer" app, plus a separate button to set the editor as the Windows default for text files.
+
+Implementation (`cmd/network-toolkit/notepad_redirect.go`, `_windows.go`, `_other.go`; UI in `web/assets/windows-integration.js`, App settings → Editor):
+- The redirect is the per-machine Image File Execution Options `Debugger` value on `notepad.exe`, set to `"<program>" --notepad-shim`. Windows then launches the program with the shim switch and the notepad command line; `--notepad-shim` (handled in `main.go`) drops the `notepad.exe` token, finds the file and opens it as a standalone Text Editor open (reusing the editor-standalone/open-file path and separate-program forwarding).
+- Set/remove write HKLM, so they run in a dedicated elevated one-shot `--notepad-redirect=set|remove` (`runNotepadRedirectCommand`) launched via ShellExecute `runas`. The one-shot re-checks every safety rule itself. Reading the value needs no elevation (status in `/api/windows-integration`).
+- Safety: the value is written only when it points at this copy's own program in a folder only this user/SYSTEM/Administrators/TrustedInstaller can change (`editorRegWritableByOthers`) and whose path has no `%`. Removal only ever deletes a value that still points at a Network Toolkit program; a foreign debugger is never overwritten or removed.
+- The separate **Set as the Windows default for text files** button opens `ms-settings:defaultapps?registeredAppUser=Network Toolkit Text Editor` (unprivileged; Windows chooses the default), mirroring the Terminal's existing Default apps button.
+
+Known limits: IFEO matches the image name `notepad.exe`, so the Windows 11 Store "Notepad" launched from its own tile is not caught (true of every Notepad-replacement tool). The registry read/write, UAC and IFEO launch behaviour are Windows-only and are exercised by hosted CI, not by the Linux build. SentinelOne and similar EDR may flag the IFEO write as a program hijack — the UI and the editor guide say to prefer the Default apps button on protected machines.
+
+Tests: `notepad_redirect_test.go` (shim parsing, debugger ownership, status classification) and `scripts/windows-integration.test.cjs` (the UI section). Released as the 1.21.94 beta (owner approved 2026-12-03); renumbered from 1.21.93 after PR 226 took that number.
+
+Release channel: `beta` (unchanged).
+
 # v1.21.93 Beta 1 - New document button on the Text Editor toolbar
 
 Owner request on v1.21.92: a new tab could be made only from the "+" at the end of the tab strip. The Text Editor toolbar now starts with **New** (a page with a plus, before Open file, like Notepad++), the same action as the "+" and Ctrl+N.

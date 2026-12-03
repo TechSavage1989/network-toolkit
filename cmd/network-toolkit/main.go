@@ -185,7 +185,25 @@ func main() {
 	shellHelper := flag.String("terminal-shell-helper", "", "Private administrator terminal pipe")
 	shellParent := flag.Uint("terminal-shell-parent", 0, "Expected administrator terminal parent")
 	editorRegistration := flag.String(textEditorRegistrationFlag, "", "Private Text Editor registration action for the hosted Setup check")
+	notepadRedirect := flag.String(notepadRedirectFlag, "", "Private elevated action to set or remove the Notepad replacement (notepad_redirect.go)")
+	flag.Bool(notepadRedirectShimFlag, false, "Open the file Windows passed when this copy replaces Notepad")
 	flag.Parse()
+	// Alone only: the elevated one-shot that sets or removes the Notepad
+	// replacement opens no window, settings or data folder (notepad_redirect.go).
+	notepadRedirectRequested, notepadRedirectOther := false, false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == notepadRedirectFlag {
+			notepadRedirectRequested = true
+		} else {
+			notepadRedirectOther = true
+		}
+	})
+	if notepadRedirectRequested {
+		if notepadRedirectOther || flag.NArg() != 0 {
+			os.Exit(2)
+		}
+		os.Exit(runNotepadRedirectCommand(*notepadRedirect))
+	}
 	// Alone only: no other switch, no argument, no window and no data folder.
 	registrationRequested, registrationOther := false, false
 	flag.Visit(func(f *flag.Flag) {
@@ -255,6 +273,29 @@ func main() {
 			log.Print("Local configuration helper: ", err)
 		}
 		return
+	}
+	// When this copy replaces Notepad, Windows runs it as
+	// "<program>" --notepad-shim <notepad's command line>. Rewrite that into
+	// the standalone Text Editor open it stands for before any other argument
+	// handling (notepad_redirect.go). The rest of the flow (forwarding to the
+	// separate Text Editor program, the standalone workspace) is unchanged.
+	notepadShimRequested := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == notepadRedirectShimFlag {
+			notepadShimRequested = true
+		}
+	})
+	if notepadShimRequested {
+		argv, err := notepadShimArgs(flag.Args(), buildEdition)
+		if err != nil {
+			platform.NotifyFatal(err.Error())
+			return
+		}
+		os.Args = append([]string{os.Args[0]}, argv...)
+		if err := flag.CommandLine.Parse(argv); err != nil {
+			platform.NotifyFatal(err.Error())
+			return
+		}
 	}
 	// Windows' own "Open with" entry passes the file alone; it is read as
 	// --editor-standalone --open-file "<file>" (editor_launch.go).

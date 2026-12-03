@@ -1,0 +1,14 @@
+Network Toolkit 1.21.94
+
+## What's New
+
+- You can now make the Text Editor replace Windows Notepad, so files that would open in Notepad open in the Text Editor instead. A single click puts Notepad back.
+- There is also a simpler button to set the Text Editor as the Windows default for text files, without replacing Notepad.
+- Both are in App settings, under Editor, in the Windows app.
+
+## Additional Details
+
+- Replacing Notepad needs administrator approval and catches the classic Notepad, including when another program opens it. It does not change the Windows 11 Store "Notepad" opened from its own Start menu tile.
+- Some endpoint security tools (for example SentinelOne) may flag replacing Notepad, because it uses the same Windows setting that some malware uses. On managed machines, prefer the "default for text files" button, which raises no such flag.
+- Replacing Notepad is offered only for a copy in a folder that only administrators can change, so it can never be used to run another program in its place.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
