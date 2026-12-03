@@ -1,3 +1,11 @@
+# v1.21.93 Beta 1 - New document button on the Text Editor toolbar
+
+Owner request on v1.21.92: a new tab could be made only from the "+" at the end of the tab strip. The Text Editor toolbar now starts with **New** (a page with a plus, before Open file, like Notepad++), the same action as the "+" and Ctrl+N.
+
+Release channel: `beta` (unchanged).
+
+Known limits: none new.
+
 # v1.21.92 Beta 1 - Interface size that fits small displays
 
 Owner report on v1.21.91: on low-resolution displays the controls were far too large and squeezed the terminal. The Windows app window now zooms the whole interface (WebView2 `ZoomFactor`) to fit the display: Automatic by default (100% from 1600×900 logical, 5% steps down, at least 75%), or a fixed **Interface size** from 70% to 125% in App settings (shared key `uiScale`). See `internal/desktop/ui_scale.go`.
