@@ -1,3 +1,9 @@
+## 1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
+
+- Owner report on v1.21.96: "when i'm inputting text into any input, if i drag to select existing text … and the mouse drags past the input box, the whole input menu closes" (it closed on release). The browser fires `click` on the common ancestor of the press and the release, which was the dialog's backdrop. `app-interaction.js` now drops such a click in a window capture listener (`strayClick`), so dialogs, popovers and menus close only on a press and release both outside them.
+- Owner request: "pressing tab in these input should go to the next input, not select the X". The Clear button of `input-clear.js` has `tabindex="-1"`, like the combobox's Show all choices.
+- Checks: `checkDragOutKeepsDialog` (scripts/app-interaction.browser.cjs, real mouse, five window modes), scripts/app-interaction.test.cjs, scripts/input-clear-live.cjs (Tab skips every Clear button).
+
 ## 1.21.96 Beta 1 - Interface size on small displays and in Edge or Chrome windows
 
 - Owner report on v1.21.95 (remote session at 1280×800 on Windows Server): "way too big interface", "i see no interface size in general". Windows Server has no WebView2 Runtime, so the app opened in an Edge/Chrome app window, where the native zoom and the setting did not apply.

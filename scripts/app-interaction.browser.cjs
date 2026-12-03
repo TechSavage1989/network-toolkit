@@ -118,6 +118,27 @@ async function checkShared(mode){
  pass(mode+': chrome rejects mouse selection; fields, output and explicit Copy retain selection/editing; native context menu is cancelled');
 }
 
+async function checkDragOutKeepsDialog(mode){
+ // Owner report: drag-selecting a field's text and releasing the mouse outside
+ // the dialog closed it. Only a press and release both on the backdrop closes.
+ const open=()=>page.evaluate(()=>openModal('Drag check','<input id="dragInput" value="SELECT_ME_AND_DRAG_OUT" style="font:14px monospace;padding:8px;width:300px"><pre id="dragOutput">SELECTABLE_DIALOG_OUTPUT</pre><p id="dragPlain">Plain dialog text</p><button type="button" class="btn" id="dragButton"><span>Press me</span></button>','<button class="btn" data-action="close-modal">Done</button>'));
+ const isOpen=()=>page.evaluate(()=>!!document.querySelector('#modalRoot .modal-backdrop'));
+ const outside=async()=>{const m=await page.locator('#modalRoot .modal').boundingBox();return {x:Math.max(4,m.x-40),y:m.y+m.height/2};};
+ await open();await settle();
+ for(const selector of ['#dragInput','#dragOutput','#dragPlain','#modalRoot .input-clear-button','#modalRoot .modal-head h2']){
+  const b=await page.locator(selector).first().boundingBox(),o=await outside();
+  await page.mouse.move(b.x+Math.min(60,b.width/2),b.y+b.height/2);await page.mouse.down();await page.mouse.move(o.x,o.y,{steps:16});await page.mouse.up();await settle();
+  assert.equal(await isOpen(),true,mode+' dialog closed after a drag from '+selector+' ended outside it');
+ }
+ await page.evaluate(()=>{window.dragButtonClicks=0;document.getElementById('dragButton').addEventListener('click',()=>dragButtonClicks++);});
+ const button=await page.locator('#dragButton').boundingBox();
+ await page.mouse.move(button.x+button.width/2,button.y+button.height/2);await page.mouse.down();await page.mouse.move(button.x+3,button.y+3,{steps:4});await page.mouse.up();
+ assert.equal(await page.evaluate(()=>dragButtonClicks),1,mode+' a press that stays on a button still clicks it');
+ const o=await outside();await page.mouse.click(o.x,o.y);await settle();
+ assert.equal(await isOpen(),false,mode+' a real click on the backdrop still closes the dialog');
+ pass(mode+': a drag that starts in a dialog and ends outside keeps it open; a click outside still closes it');
+}
+
 async function checkEditors(){
  await page.evaluate(()=>navigate('editor'));await page.locator('[data-ed-text]').waitFor();
  const editor=page.locator('[data-ed-text]');await editor.fill('EDITOR_SELECTION_VALUE');await editor.focus();await page.keyboard.press('Control+a');
@@ -167,7 +188,7 @@ async function checkTerminal(mode){
  if(out)fs.mkdirSync(out,{recursive:true});
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
  for(const mode of ['main','editor-standalone','editor','terminal','detached']){
-  const context=await make(mode);await checkShared(mode);
+  const context=await make(mode);await checkShared(mode);await checkDragOutKeepsDialog(mode);
   if(mode==='main'){
    report.checks.push(...await require('./app-dialogs.browser-cases.cjs')(page));
    await checkEditors();

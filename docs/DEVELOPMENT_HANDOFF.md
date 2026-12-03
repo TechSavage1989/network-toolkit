@@ -1,3 +1,11 @@
+# v1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
+
+Owner reports on v1.21.96: drag-selecting text in a field and releasing outside the dialog closed it, and Tab stopped on each field's Clear (X) button. A window capture listener in `app-interaction.js` drops the click the browser fires on the backdrop after such a drag (`strayClick`), and the Clear button is out of the tab order.
+
+Release channel: `beta` (unchanged).
+
+Known limits: an outside-click dismiss that listens to `pointerup`/`mouseup` instead of `click` is not covered (none exists today). Not yet checked by hand on Windows.
+
 # v1.21.96 Beta 1 - Interface size on small displays and in Edge or Chrome windows
 
 Owner report on v1.21.95 (1280×800 remote session on Windows Server): the interface was still far too large and App settings showed no Interface size. Windows Server opens the interface in an Edge/Chrome app window (no WebView2), where 1.21.92's zoom did not apply. Now Automatic is much smaller (100% from 1920×1000 DIPs, down to 60%; 65% at 1280×800), and the Edge/Chrome window opens at the chosen or automatic size with `--force-device-scale-factor` (`browserScaleArgs`, `desktop.BrowserWindowScale`), showing the setting with a next-start note.

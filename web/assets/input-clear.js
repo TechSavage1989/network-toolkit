@@ -50,7 +50,7 @@ function enhance(control){
  if(!control.id){do{control.id='input-clear-field-'+(++nextID);}while(document.getElementById(control.id)!==control);}
  const existing=legacy[control.id]&&document.querySelector(legacy[control.id]),button=existing||document.createElement('button'),existingPosition=existing?root.getComputedStyle(existing).position:'';
  const record={control,button,existing:!!existing,host:null,padding:control.style.getPropertyValue('padding-right'),priority:control.style.getPropertyPriority('padding-right'),basePadding:parseFloat(root.getComputedStyle(control).paddingRight)||8};
- button.classList.add('input-clear-button');button.setAttribute('type','button');button.setAttribute('data-input-clear-for',control.id);
+ button.classList.add('input-clear-button');button.setAttribute('type','button');if(button.getAttribute('tabindex')!=='-1')button.setAttribute('tabindex','-1');button.setAttribute('data-input-clear-for',control.id);
  control.classList.add('input-clear-enhanced');
  if(existing)button.style.position=existingPosition;else button.hidden=true;
  if(!button.querySelector('.input-clear-icon'))button.innerHTML=glyph;
