@@ -105,11 +105,17 @@ func runBrowserWindow(ctx context.Context, url string, stop context.CancelFunc, 
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return false
 	}
-	cmd := exec.Command(browser, windowsBrowserArgs(appLaunchURL(url), profile)...)
+	choice := 0.0
+	if appUIScaleChoice != nil {
+		choice = appUIScaleChoice()
+	}
+	scale := desktop.BrowserWindowScale(choice)
+	cmd := exec.Command(browser, windowsBrowserArgs(appLaunchURL(url), profile, scale)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
 	if err := cmd.Start(); err != nil {
 		return false
 	}
+	setAppBrowserZoom(scale.Zoom)
 	setAppUIHost("browser-window")
 	if onReady != nil {
 		onReady()

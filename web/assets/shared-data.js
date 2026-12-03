@@ -69,7 +69,7 @@ function normalize(values,deps={}){
  out.sftpVerifiedHostKeys=plain(source.sftpVerifiedHostKeys)?source.sftpVerifiedHostKeys:{};
  // Settings.
  out.theme=['dark','light'].includes(source.theme)?source.theme:'dark';
- out.uiScale=['auto','70','75','80','90','100','110','125'].includes(source.uiScale)?source.uiScale:'auto';
+ out.uiScale=['auto','50','60','65','70','75','80','90','100','110','125'].includes(source.uiScale)?source.uiScale:'auto';
  out.accentColor=typeof source.accentColor==='string'&&/^(#[0-9a-f]{6})?$/i.test(source.accentColor)?source.accentColor:'';
  const picker=deps.colorPicker||root.NetworkToolkitColorPicker,appearance=deps.appearance||root.NetworkToolkitTerminalAppearance,syntax=deps.syntax||root.NTKTerminalSyntaxRules,behavior=deps.behavior||root.NetworkToolkitTerminalBehavior,interaction=deps.interaction||root.NetworkToolkitTerminalInteraction,colors=deps.diagnosticColors||root.cleanDiagnosticColors;
  out.colorPickerPreferences=picker?.normalizePreferences?picker.normalizePreferences(source.colorPickerPreferences):source.colorPickerPreferences;

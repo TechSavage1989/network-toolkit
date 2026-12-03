@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"syscall"
 	"unsafe"
 )
 
@@ -134,4 +135,33 @@ func (w *hostWindow) readUIScale() {
 			w.readUIScale() // tell the page the new zoom now
 		}
 	})
+}
+
+var (
+	scaleMonitorFromPoint = wndUser32.NewProc("MonitorFromPoint")
+	scaleShcore           = syscall.NewLazyDLL("shcore.dll")
+	scaleGetDpiForMonitor = scaleShcore.NewProc("GetDpiForMonitor")
+)
+
+// BrowserWindowScale chooses how an Edge or Chrome app window opens on the
+// primary monitor (where the browser places a new window): the page's saved
+// choice (0 = automatic) or the automatic size for that monitor's work area,
+// as browserScale describes. The process is per-monitor DPI aware (app
+// manifest), so the work area is in physical pixels.
+func BrowserWindowScale(page float64) BrowserScale {
+	monitorScale, width, height := 1.0, 0.0, 0.0
+	monitor, _, _ := scaleMonitorFromPoint.Call(0, 1) // (0,0), MONITOR_DEFAULTTOPRIMARY
+	if monitor != 0 {
+		info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		if ok, _, _ := wndGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 && validRect(info.Work) {
+			width, height = float64(info.Work.Right-info.Work.Left), float64(info.Work.Bottom-info.Work.Top)
+		}
+		var dpiX, dpiY uint32
+		if scaleGetDpiForMonitor.Find() == nil {
+			if hr, _, _ := scaleGetDpiForMonitor.Call(monitor, 0, uintptr(unsafe.Pointer(&dpiX)), uintptr(unsafe.Pointer(&dpiY))); hr == 0 && dpiX > 0 {
+				monitorScale = float64(dpiX) / 96 // MDT_EFFECTIVE_DPI
+			}
+		}
+	}
+	return browserScale(monitorScale, width, height, page, os.Getenv(UIScaleEnvironment))
 }
