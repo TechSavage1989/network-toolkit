@@ -6,6 +6,14 @@ Release channel: `beta` (unchanged). Numbered 1.21.105 because open PRs hold 1.2
 
 Known limits: the HP E3800 fix is not confirmed on the device; if it still drops, the next suspects are the 30-second `keepalive@openssh.com` request and the pty size or terminal type. Go still refuses RSA host keys under 1024 bits.
 
+# v1.21.104 Beta 1 - Approval prompts for saved passwords can be turned off
+
+Owner request after v1.21.102: make the approval prompts for saved passwords optional. Password manager → Approval prompts has three switches (SSH/FTPS destination approval, Telnet approval and warning, and the question before trusting a new SSH host key), all on by default. Turning one off needs one native confirmation; a changed SSH host key always asks.
+
+Release channel: `beta` (unchanged). Version 1.21.103 is taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows. The choices are a plain file in the data folder, so someone who can already write that folder could change them.
+
 # v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
 
 Owner request: save passwords for injection before ever connecting. Saving a credential never contacts the device: an SSH destination is pinned only to an already trusted host key and otherwise saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
