@@ -56,8 +56,8 @@ func credentialConfirmationText(request CredentialDestinationConfirmation) (stri
 		identity = "None (Telnet does not verify the server)"
 		identityAdvice = "WARNING: Telnet is not encrypted. The saved password is sent as plain text to whatever answers at this address, and anyone on the network path can read it. Approve only for a device you trust on a network you trust."
 	} else if request.Fingerprint == "" && request.Protocol == "ssh" {
-		// Saved before the server could be reached (owner request, v1.21.101).
-		identity = "Not checked yet (the server could not be reached)"
+		// Saving never contacts the server (owner request, v1.21.102).
+		identity = "Not checked yet (checked on the first connection)"
 		identityAdvice = "The first connection shows the server's host key and asks you to trust it before this credential is sent."
 	} else if request.Fingerprint == "" {
 		identity = "Normal TLS certificate and hostname verification (no custom pin)"

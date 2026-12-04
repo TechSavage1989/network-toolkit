@@ -2,13 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"networktoolkit/internal/desktop"
 	"networktoolkit/internal/terminal"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Owner request (v1.21.101): a password can be saved for an SSH destination
@@ -17,11 +19,6 @@ import (
 // connection verifies the host key through known hosts and its trust prompt.
 func TestCredentialSavedBeforeTheServerWasReached(t *testing.T) {
 	a := credentialTestApplication(t)
-	inspected := 0
-	a.inspectCredentialDestination = func(context.Context, credentialBinding) (string, error) {
-		inspected++
-		return "", errors.New("synthetic: no route to host")
-	}
 	var shown []desktop.CredentialDestinationConfirmation
 	a.confirmCredentialDestination = func(_ context.Context, p desktop.CredentialDestinationConfirmation) (bool, error) {
 		shown = append(shown, p)
@@ -32,8 +29,8 @@ func TestCredentialSavedBeforeTheServerWasReached(t *testing.T) {
 	if result.Code != 200 || strings.Contains(result.Body.String(), "fixture-only-private-secret") {
 		t.Fatalf("saving before the first connection failed: %d %s", result.Code, result.Body.String())
 	}
-	if inspected != 1 || len(shown) != 1 || shown[0].Fingerprint != "" || shown[0].Host != "switch.example" {
-		t.Fatalf("native approval not asked once for the unpinned destination: inspected %d, %#v", inspected, shown)
+	if len(shown) != 1 || shown[0].Fingerprint != "" || shown[0].Host != "switch.example" {
+		t.Fatalf("native approval not asked once for the unpinned destination: %#v", shown)
 	}
 	entries := a.credentials.list()
 	if len(entries) != 1 || len(entries[0].Bindings) != 1 || entries[0].Bindings[0].Fingerprint != "" {
@@ -81,16 +78,19 @@ func TestCredentialSavedBeforeTheServerWasReached(t *testing.T) {
 	}
 }
 
-// A server that can be reached is still pinned when the destination is saved.
-func TestCredentialReachableServerIsStillPinned(t *testing.T) {
+// Saving never contacts the server, but a host key the user already trusted
+// (known hosts) still pins the destination.
+func TestCredentialKnownHostIsStillPinned(t *testing.T) {
 	a := credentialTestApplication(t)
+	key := knownHostFixtureKey(t)
+	writeKnownHostFixture(t, filepath.Dir(a.dataPath), knownHostFixtureEntry("switch.example:22", key))
 	body := `{"name":"Core switch","username":"operator","kind":"password","secret":"fixture-only-private-secret","bindings":[{"protocol":"ssh","host":"switch.example","port":22,"username":"operator"}]}`
 	if result := requestApp(a, http.MethodPost, "/api/credentials", body, true); result.Code != 200 {
 		t.Fatalf("save failed: %d %s", result.Code, result.Body.String())
 	}
 	entries := a.credentials.list()
-	if len(entries) != 1 || entries[0].Bindings[0].Fingerprint != fixtureBinding().Fingerprint {
-		t.Fatalf("reachable destination not pinned: %#v", entries)
+	if len(entries) != 1 || entries[0].Bindings[0].Fingerprint != ssh.FingerprintSHA256(key) {
+		t.Fatalf("known host not pinned: %#v", entries)
 	}
 }
 
@@ -102,10 +102,6 @@ func TestCredentialTelnetSignIn(t *testing.T) {
 	a.confirmCredentialDestination = func(_ context.Context, p desktop.CredentialDestinationConfirmation) (bool, error) {
 		shown = append(shown, p)
 		return true, nil
-	}
-	a.inspectCredentialDestination = func(context.Context, credentialBinding) (string, error) {
-		t.Fatal("a Telnet destination was probed for an SSH identity")
-		return "", nil
 	}
 	body := `{"name":"Lab switch","username":"operator","kind":"password","secret":"fixture-telnet-secret","bindings":[{"protocol":"telnet","host":"switch.example","username":"operator"}]}`
 	result := requestApp(a, http.MethodPost, "/api/credentials", body, true)

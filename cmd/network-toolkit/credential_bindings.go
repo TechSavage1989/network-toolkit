@@ -10,12 +10,9 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"networktoolkit/internal/desktop"
-	"networktoolkit/internal/diag"
-	"networktoolkit/internal/model"
 	"networktoolkit/internal/terminal"
 )
 
@@ -123,29 +120,6 @@ func sameCredentialTarget(a, b credentialBinding) bool {
 	return a.Protocol == b.Protocol && a.Host == b.Host && a.Port == b.Port && a.Username == b.Username
 }
 
-// Inspect SSH identity without sending usernames, passwords or keys. The native
-// approval then requires the user to verify this public fingerprint independently.
-func inspectCredentialDestination(ctx context.Context, b credentialBinding) (string, error) {
-	if b.Protocol != "ssh" {
-		return "", nil
-	}
-	probe, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	result, err := diag.Run(probe, model.Request{Tool: "sftp", Target: b.Host, Options: map[string]any{"operation": "fingerprint", "port": b.Port, "timeoutMs": 10000}}, nil)
-	if err != nil {
-		return "", errors.New("Could not inspect the SSH server identity. Verify the target and try approving it again.")
-	}
-	data, ok := result.Data.(map[string]any)
-	if !ok {
-		return "", errors.New("SSH server identity was unavailable.")
-	}
-	fingerprint, _ := data["hostKeyFingerprint"].(string)
-	if fingerprint == "" {
-		return "", errors.New("SSH server did not supply a host-key fingerprint.")
-	}
-	return fingerprint, nil
-}
-
 func (a *application) hydrateCredentialBindings(ctx context.Context, before, after []credentialBinding) ([]credentialBinding, error) {
 	out := append([]credentialBinding{}, after...)
 	for i, b := range out {
@@ -170,17 +144,11 @@ func (a *application) hydrateCredentialBindings(ctx context.Context, before, aft
 				}
 			}
 		}
-		if b.Protocol == "ssh" && b.Fingerprint == "" && a.inspectCredentialDestination != nil {
-			// A credential may be saved before the server was ever reached (owner
-			// request, v1.21.101). An unreachable server leaves the identity
-			// unpinned: the first connection then verifies the host key through the
-			// normal trust prompt before the saved secret is sent.
-			if fingerprint, err := a.inspectCredentialDestination(ctx, b); err == nil {
-				b.Fingerprint = fingerprint
-			} else if cause := ctx.Err(); cause != nil {
-				return nil, cause
-			}
-		}
+		// Saving a credential never contacts the server (owner request,
+		// v1.21.102: "save a credential for a device before ever even
+		// connecting"). Without a known host key the destination stays
+		// unpinned: the first connection verifies the host key through known
+		// hosts and the trust prompt before the saved secret is sent.
 		var err error
 		out[i], err = normalizeCredentialBinding(b)
 		if err != nil {

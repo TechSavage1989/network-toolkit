@@ -1,6 +1,6 @@
 # v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
 
-Owner request: save passwords for injection before ever connecting. An SSH credential destination whose server cannot be reached is now saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
+Owner request: save passwords for injection before ever connecting. Saving a credential never contacts the device: an SSH destination is pinned only to an already trusted host key and otherwise saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
 
 Release channel: `beta` (unchanged). Version 1.21.101 is taken by other work in progress.
 
