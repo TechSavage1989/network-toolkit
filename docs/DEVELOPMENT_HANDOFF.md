@@ -1,6 +1,6 @@
 # v1.21.108 Beta 1 - Own window on Windows Server
 
-Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window.
+Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window. The programs carry Microsoft's ~2 MB online installer, so a portable copy needs no extra file and never downloads a program; a server with no browser at all gets the same install from the native explanation window.
 
 Release channel: `beta` (unchanged). Numbered after 1.21.106 and 1.21.107, which other threads are shipping.
 

@@ -13,6 +13,7 @@ test('offers the install and names a file the user placed',()=>{
  assert.match(plain,/data-webview-runtime="install"/);
  assert.match(plain,/data-webview-runtime="later"/);
  assert.match(plain,/about 2 MB/);
+ assert.match(html({offer:true,phase:'',embedded:true}),/carries Microsoft's small WebView2 installer/);
  const file=html({offer:true,phase:'',file:'C:\\Users\\a\\Downloads\\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'});
  assert.match(file,/found at C:\\Users\\a\\Downloads\\MicrosoftEdgeWebView2RuntimeInstallerX64\.exe/);
 });

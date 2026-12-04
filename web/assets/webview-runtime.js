@@ -15,7 +15,7 @@ function html(s){
  if(phase==='verifying'||phase==='installing')return '<h3 role="status">Installing the WebView2 Runtime</h3><p>Microsoft\'s installer is running. This usually takes a minute or two. You can keep working.</p>';
  if(phase==='done'||s.installed&&s.restartAvailable)return '<h3 role="status">Ready to open in its own window</h3><p>The WebView2 Runtime is installed. Restart Network Toolkit to leave this browser window. Settings, saved connections and unsaved Text Editor work are kept; connected terminal sessions disconnect.</p><div class="button-row"><button type="button" class="btn small ghost" data-webview-runtime="later">Later</button><button type="button" class="btn small primary" data-webview-runtime="restart">Restart now</button></div>';
  const failed=phase==='failed'?'<p class="webview-runtime-error" role="alert">'+escape(s.message)+'</p>':'';
- const from=s.file?'Network Toolkit will use the installer it found at '+escape(s.file)+'.':'Network Toolkit downloads Microsoft\'s small WebView2 installer (about 2 MB).';
+ const from=s.file?'Network Toolkit will use the installer it found at '+escape(s.file)+'.':s.embedded?'Network Toolkit carries Microsoft\'s small WebView2 installer, which gets the runtime from Microsoft\'s update servers.':'Network Toolkit downloads Microsoft\'s small WebView2 installer (about 2 MB).';
  return '<h3 role="status">'+(phase==='failed'?'The WebView2 Runtime was not installed':'Open Network Toolkit in its own window')+'</h3>'+
   '<p>This computer does not have Microsoft\'s WebView2 Runtime (Windows Server never includes it), so Network Toolkit opens in a browser window. '+from+'</p>'+failed+
   '<div class="button-row"><button type="button" class="btn small ghost" data-webview-runtime="later">Not now</button><button type="button" class="btn small primary" data-webview-runtime="install">'+(phase==='failed'?'Try again':'Open in its own window')+'</button></div>';
@@ -54,7 +54,7 @@ async function refresh(){
 async function install(){
  if(busy)return;busy=true;
  try{
-  const from=state?.file?'the WebView2 installer found at '+state.file:'Microsoft\'s WebView2 installer from Microsoft\'s website';
+  const from=state?.file?'the WebView2 installer found at '+state.file:state?.embedded?'Microsoft\'s WebView2 installer, which it carries,':'Microsoft\'s WebView2 installer from Microsoft\'s website';
   const ok=await root.NetworkToolkitDialogs.confirm({title:'Install the Microsoft Edge WebView2 Runtime',acceptLabel:'Install',message:'Network Toolkit opens in its own window through Microsoft\'s WebView2 Runtime, a free Windows component that Microsoft keeps up to date. Network Toolkit uses '+from+', starts it only after Windows confirms it is signed by Microsoft, and installs it silently for your account (no administrator approval is needed). Then you can restart Network Toolkit in its own window. Your settings and saved data stay as they are.'});
   if(!ok)return;
   state=await call('POST',{action:'install',confirm:true});render();refresh();

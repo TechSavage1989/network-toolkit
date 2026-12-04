@@ -272,3 +272,53 @@ func TestWebViewLocalInstallerNames(t *testing.T) {
 		t.Fatal("program check")
 	}
 }
+
+func TestWebViewRuntimeRunsTheInstallerItCarries(t *testing.T) {
+	a, f := webViewTestApp(t, "browser-window")
+	carried := append([]byte("MZ"), bytes.Repeat([]byte{7}, 2048)...)
+	oldEmbedded := webViewEmbedded
+	t.Cleanup(func() { webViewEmbedded = oldEmbedded })
+	webViewEmbedded = func() []byte { return carried }
+	f.response = func(*http.Request) (*http.Response, error) { t.Error("downloaded although the program carries the installer"); return nil, errors.New("no") }
+	var seen []byte
+	webViewRunInstaller = func(_ context.Context, path string) error {
+		var err error
+		seen, err = os.ReadFile(path)
+		if filepath.Base(path) != webViewBootstrapperName {
+			t.Errorf("written as %s", path)
+		}
+		f.installed.Store(true)
+		return err
+	}
+	if s := webViewGet(t, a); !s.Embedded {
+		t.Fatalf("the carried installer is not reported: %+v", s)
+	}
+	requestApp(a, http.MethodPost, "/api/webview-runtime", `{"action":"install","confirm":true}`, true)
+	s := webViewWait(t, a, "done")
+	if !bytes.Equal(seen, carried) || s.Source != "embedded" {
+		t.Fatalf("carried install: %+v (%d bytes)", s, len(seen))
+	}
+	if entries, _ := os.ReadDir(mustWebViewRoot(t)); len(entries) != 0 {
+		t.Fatalf("the written installer was left behind: %v", entries)
+	}
+	// A file the user placed still wins over the carried one.
+	f.installed.Store(false)
+	f.file = filepath.Join(t.TempDir(), webViewStandaloneName)
+	webViewRunInstaller = func(_ context.Context, path string) error { f.ran.Store(path); f.installed.Store(true); return nil }
+	requestApp(a, http.MethodPost, "/api/webview-runtime", `{"action":"install","confirm":true}`, true)
+	if s := webViewWait(t, a, "done"); s.Source != "file" || f.ran.Load().(string) != f.file {
+		t.Fatalf("user file: %+v", s)
+	}
+}
+
+func TestWebViewRuntimeNativeWindowInstallFailureLeavesNothingStarted(t *testing.T) {
+	a, f := webViewTestApp(t, "webview2")
+	f.file = filepath.Join(t.TempDir(), webViewStandaloneName)
+	f.runErr = errWebViewNotMicrosoft
+	if err := a.installRuntimeForNativeWindow(); !errors.Is(err, errWebViewNotMicrosoft) {
+		t.Fatalf("native install: %v", err)
+	}
+	if adminRestartState.dir != "" {
+		t.Fatal("a restart was prepared after a failed install")
+	}
+}

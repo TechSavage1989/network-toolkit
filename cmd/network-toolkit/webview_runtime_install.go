@@ -82,6 +82,7 @@ type webViewRuntimeStatus struct {
 	Received  int64  `json:"received,omitempty"`
 	Total     int64  `json:"total,omitempty"`
 	Restart   bool   `json:"restartAvailable"`
+	Embedded  bool   `json:"embedded,omitempty"`
 }
 
 // Tests replace these.
@@ -91,6 +92,10 @@ var (
 	webViewDownloadRoot     = func() (string, error) { return fullInstallRoot() }
 	webViewRunInstaller     = webViewRunVerified
 	webViewHTTPClient       = webViewClient
+	webViewEmbedded         = func() []byte { return webViewEmbeddedBootstrapper }
+	// appWebViewInstall installs the runtime for the native window that
+	// explains it is missing (desktop.Config.InstallRuntime); set in main.
+	appWebViewInstall func() error
 )
 
 // webViewRuntimeWindow reports whether this window may offer the install: the
@@ -124,6 +129,7 @@ func (a *application) webViewRuntimeStatus() webViewRuntimeStatus {
 		if path, ok := webViewFindInstaller(); ok {
 			out.File = path
 		}
+		out.Embedded = len(webViewEmbedded()) > 0
 	}
 	return out
 }
@@ -226,6 +232,19 @@ func (a *application) installWebViewRuntime(ctx context.Context) error {
 		a.webViewRuntime.mu.Lock()
 		a.webViewRuntime.source = "file"
 		a.webViewRuntime.mu.Unlock()
+	} else if embedded := webViewEmbedded(); len(embedded) > 0 {
+		a.webViewRuntime.mu.Lock()
+		a.webViewRuntime.source = "embedded"
+		a.webViewRuntime.mu.Unlock()
+		written, dir, err := webViewWriteEmbedded(embedded)
+		if err != nil {
+			return err
+		}
+		path = written
+		cleanup = func() {
+			_ = os.Remove(written)
+			_ = os.Remove(dir)
+		}
 	} else {
 		a.webViewRuntime.mu.Lock()
 		a.webViewRuntime.source, a.webViewRuntime.phase = "download", "downloading"
@@ -375,3 +394,49 @@ func webViewLocalInstaller() (string, bool) {
 
 // webViewInstallSupported: the runtime exists for 64-bit Windows (tests replace it).
 var webViewInstallSupported = func() bool { return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" }
+
+// webViewWriteEmbedded writes the installer this program carries into a new
+// owner-only folder, from where it runs after the same signature check.
+func webViewWriteEmbedded(data []byte) (string, string, error) {
+	root, err := webViewDownloadRoot()
+	if err != nil {
+		return "", "", err
+	}
+	dir, err := fullInstallNewDir(root)
+	if err != nil {
+		return "", "", err
+	}
+	path := filepath.Join(dir, webViewBootstrapperName)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		_ = os.Remove(path)
+		_ = os.Remove(dir)
+		return "", "", err
+	}
+	return path, dir, nil
+}
+
+// installRuntimeForNativeWindow serves the native window that explains the
+// runtime is missing (no Edge or Chrome either): the user's click on its
+// Install button is the consent. It installs, then starts the waiting copy
+// that opens once this process has exited.
+func (a *application) installRuntimeForNativeWindow() error {
+	s := &a.webViewRuntime
+	s.mu.Lock()
+	switch s.phase {
+	case "downloading", "verifying", "installing":
+		s.mu.Unlock()
+		return errors.New("The WebView2 Runtime is already being installed.")
+	}
+	s.phase, s.message, s.source, s.received, s.total = "verifying", "", "", 0, 0
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), webViewInstallWait)
+	defer cancel()
+	if !webViewRuntimeInstalled() {
+		if err := a.installWebViewRuntime(ctx); err != nil {
+			a.setWebViewPhase("failed", err.Error())
+			return err
+		}
+	}
+	a.setWebViewPhase("done", "")
+	return a.startPlainRestart()
+}

@@ -502,6 +502,9 @@ func main() {
 		setAppLaunchGate(a.launchGate)
 		appUIScaleChoice = a.savedUIScale
 	}
+	if webViewInstallSupported() && (a.windowMode == "main" || a.windowMode == "terminal" || a.windowMode == standaloneEditorMode) {
+		appWebViewInstall = a.installRuntimeForNativeWindow
+	}
 	var serverShutdownDone chan struct{}
 	defer func() {
 		a.stop()

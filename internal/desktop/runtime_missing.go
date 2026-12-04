@@ -44,6 +44,18 @@ func runtimeMissingMessage(problems []string) string {
 	return message
 }
 
+// webViewInstallButton names the button that installs the runtime when the
+// host can (Config.InstallRuntime).
+const webViewInstallButton = "Install the WebView2 Runtime"
+
+// runtimeInstallMessage explains the missing runtime when the window can
+// install it itself.
+func runtimeInstallMessage() string {
+	return "Network Toolkit opens in its own window through Microsoft's WebView2 Runtime, a free Windows component that Windows Server and some Windows 10 installations do not include. No Microsoft Edge or Google Chrome was found either.\n\n" +
+		"Choose " + webViewInstallButton + ": Network Toolkit runs Microsoft's installer, only after Windows confirms it is signed by Microsoft, installs the runtime for your account (no administrator approval) and opens again. " +
+		"Microsoft's installer downloads the runtime from Microsoft's update servers. Your settings and saved data stay as they are."
+}
+
 // browserHosted is set when the interface runs in an Edge or Chrome window
 // instead of the native one. The engine's own dialogs (vault password, Save
 // As) then have no window of this process to come in front of, and Windows
