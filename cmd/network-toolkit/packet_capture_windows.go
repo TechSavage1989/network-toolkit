@@ -146,15 +146,25 @@ func packetCaptureSupport() packetCaptureCapabilities {
 		support.Live = true
 		a.close()
 	}
-	if info, e := os.Stat(filepath.Join(localSystemDirectory, "pktmon.exe")); e == nil && !info.IsDir() {
+	if packetPktmonAvailable() {
 		support.File = true
 	}
-	support.Available = support.Live || support.File
 	support.Note = "Uses Windows Packet Monitor. Opening this tool and refreshing adapters do not request administrator approval. Start capture requests approval; driver/component availability is checked only then. Live capture supports up to 9000 bytes per packet. File mode shows packet details after Stop."
+	if !support.Live && !support.File && packetNetshAvailable() {
+		// Windows Server 2016 and Windows 10 before 2004 have no Packet
+		// Monitor; Windows' own network tracing records instead.
+		support.File = true
+		support.Note = "This Windows has no Packet Monitor, so capture uses Windows network tracing (netsh trace), which is built in. Start capture requests administrator approval. Packets appear after you stop."
+	}
+	support.Available = support.Live || support.File
 	if !support.Available {
-		support.Note = "Windows Packet Monitor is unavailable. Import PCAP or PCAPNG files to inspect existing captures."
+		support.Note = "Windows packet capture is unavailable on this computer. Import PCAP or PCAPNG files to inspect existing captures."
 	}
 	return support
+}
+func packetPktmonAvailable() bool {
+	info, e := os.Stat(filepath.Join(localSystemDirectory, "pktmon.exe"))
+	return localSystemDirectoryError == nil && e == nil && !info.IsDir()
 }
 func packetCaptureCommand(ctx context.Context, args ...string) (string, error) {
 	timeout := 12 * time.Second
@@ -235,31 +245,6 @@ type packetStreamMetadata struct {
 	Timestamp    int64
 }
 
-func nativePacketLength(data []byte, link uint16) uint32 {
-	offset := 0
-	ether := uint16(0)
-	if link == 1 && len(data) >= 14 {
-		offset = 14
-		ether = binary.BigEndian.Uint16(data[12:])
-		for (ether == 0x8100 || ether == 0x88a8) && len(data) >= offset+4 {
-			ether = binary.BigEndian.Uint16(data[offset+2:])
-			offset += 4
-		}
-	} else if link == 101 && len(data) > 0 {
-		if data[0]>>4 == 4 {
-			ether = 0x800
-		} else if data[0]>>4 == 6 {
-			ether = 0x86dd
-		}
-	}
-	length := len(data)
-	if ether == 0x800 && len(data) >= offset+20 {
-		length = max(length, offset+int(binary.BigEndian.Uint16(data[offset+2:])))
-	} else if ether == 0x86dd && len(data) >= offset+40 {
-		length = max(length, offset+40+int(binary.BigEndian.Uint16(data[offset+4:])))
-	}
-	return uint32(length)
-}
 func packetNativeRecord(descriptor *packetStreamDescriptor) (capture.Record, uint64, error) {
 	if descriptor == nil || descriptor.Data == 0 || descriptor.Size > 1<<20 || descriptor.PacketLength == 0 || descriptor.PacketLength > 9000 || uint64(descriptor.PacketOffset)+uint64(descriptor.PacketLength) > uint64(descriptor.Size) || uint64(descriptor.MetadataOffset)+uint64(unsafe.Sizeof(packetStreamMetadata{})) > uint64(descriptor.Size) {
 		return capture.Record{}, 0, errors.New("Invalid native packet descriptor")
@@ -588,8 +573,14 @@ func packetCapturePerform(ctx context.Context, o capture.Options, emit func(pack
 	if o.Engine == "auto" && strings.HasPrefix(o.Interface, "live:") {
 		o.Engine = "live"
 	}
+	if o.Engine == "live" && !support.Live {
+		return errors.New("Live capture needs Windows Packet Monitor, which this Windows does not have. Choose Automatic or File capture in the advanced settings.")
+	}
 	if o.Engine == "live" || o.Engine == "auto" && support.Live {
 		return packetCaptureLive(captureCtx, o, emit)
+	}
+	if !packetPktmonAvailable() && !strings.HasPrefix(o.Interface, "file:") {
+		return packetCaptureNetsh(captureCtx, o, emit)
 	}
 	return packetCaptureFile(captureCtx, o, emit)
 }

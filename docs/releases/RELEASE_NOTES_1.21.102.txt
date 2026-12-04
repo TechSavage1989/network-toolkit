@@ -1,0 +1,12 @@
+Network Toolkit 1.21.102
+
+## What's New
+
+- You can save a password in the Password manager for an SSH or Telnet connection before you ever connect to it. It is used the first time you connect.
+- Telnet connections can sign in for you with a saved password, after you approve it with a clear warning that Telnet sends it unencrypted.
+
+## Additional Details
+
+- Saving a credential never contacts the device, so "Could not inspect the SSH server identity" no longer appears. Windows still asks you to approve the destination (it says the host key is "Not checked yet" unless you already trust it), and the first connection shows the server's host key and asks you to trust it before the password is sent.
+- Telnet sign-in answers the device's first username prompt and first password prompt once each, within a minute of connecting, and never repeats a rejected login or shows the password. A password typed in the form is never sent over Telnet; only a saved, approved credential is.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

@@ -374,7 +374,7 @@ func TestSSHPasswordAutomaticAnswerSecrecyAndMFACancellation(t *testing.T) {
 			var answers atomic.Int32
 			rounds := []sshPasswordChallengeRound{{questions: []string{"Password:"}, echo: []bool{false}, want: []string{"fixture-secret"}}}
 			if mfa {
-				rounds = append(rounds, sshPasswordChallengeRound{questions: []string{"One-time code:"}, echo: []bool{false}, want: []string{"654321"}})
+				rounds = append(rounds, sshPasswordChallengeRound{questions: []string{"One-time code:"}, echo: []bool{false}, want: []string{"fixture-otp-654321"}})
 			}
 			f := newSSHFixture(t, func(config *ssh.ServerConfig) {
 				config.PasswordCallback = nil
@@ -415,11 +415,11 @@ func TestSSHPasswordAutomaticAnswerSecrecyAndMFACancellation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(raw, []byte("fixture-secret")) || bytes.Contains(raw, []byte("654321")) {
+			if bytes.Contains(raw, []byte("fixture-secret")) || bytes.Contains(raw, []byte("fixture-otp-654321")) {
 				t.Fatal("password or MFA answer escaped through session events")
 			}
 			for _, event := range batch.Events {
-				if bytes.Contains(event.Data, []byte("fixture-secret")) || bytes.Contains(event.Data, []byte("654321")) {
+				if bytes.Contains(event.Data, []byte("fixture-secret")) || bytes.Contains(event.Data, []byte("fixture-otp-654321")) {
 					t.Fatal("password or MFA answer escaped through terminal output")
 				}
 			}

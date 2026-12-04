@@ -121,8 +121,8 @@ type application struct {
 	confirmVaultAction           func(context.Context, desktop.VaultActionRequest) (bool, error)
 	confirmVaultRecovery         func(context.Context, string) (bool, error)
 	confirmCredentialDestination func(context.Context, desktop.CredentialDestinationConfirmation) (bool, error)
+	confirmCredentialPrompt      func(context.Context, string) (bool, error)
 	promptSaveFile               func(context.Context, desktop.SaveFileRequest) (desktop.SaveFileResponse, error)
-	inspectCredentialDestination func(context.Context, credentialBinding) (string, error)
 	packetCaptures               *packetCaptureManager
 	transfers                    *transferHostManager
 	browserMu                    sync.Mutex
@@ -610,8 +610,8 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 	a.confirmVaultAction = desktop.ConfirmVaultAction
 	a.confirmVaultRecovery = desktop.ConfirmVaultRecovery
 	a.confirmCredentialDestination = desktop.ConfirmCredentialDestination
+	a.confirmCredentialPrompt = desktop.ConfirmCredentialPrompt
 	a.promptSaveFile = desktop.PromptSaveFile
-	a.inspectCredentialDestination = inspectCredentialDestination
 	a.localTools = newLocalToolsManager(ctx)
 	a.packetCaptures = newPacketCaptureManager(ctx)
 	a.transfers = newTransferHostManager(ctx, filepath.Dir(dataPath))
@@ -629,6 +629,8 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 	a.terminals, terminalErr = terminal.NewManager(ctx, a.shared.root)
 	// SSH host trust is one file per data folder, used by every app of it.
 	a.terminals.SetKnownHostLock(func() (func(), error) { return acquireSharedDataLock(a.shared.root) })
+	// The Password manager's "Ask before trusting a new SSH host key".
+	a.terminals.SetTrustNewHostKeys(func() bool { return !a.credentialPrompts().AskNewHostKeys })
 	configureLocalShellElevation(a.terminals)
 	if terminalErr != nil {
 		a.terminalError = terminalErr.Error()

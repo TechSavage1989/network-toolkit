@@ -89,7 +89,7 @@ test('merged values from a save are applied only when nothing changed meanwhile'
  assert.deepEqual(c.state.terminalProfiles.map(p=>p.id),['other']);assert.equal(c.state.terminalSavedManualOrder,true);assert.equal(c.state.theme,'light');assert.equal(shared.revision,'r1');
  assert.deepEqual(calls,['display:theme','appearance-sync','accent','editor:{"wordWrap":true}','indicators','profiles']);
  assert.deepEqual([...events[0].detail.keys].sort(),['editorPreferences','terminalProfiles','terminalSavedManualOrder','theme']);
- assert.equal(c.state.terminalProfiles[0].sshCompatibility,'modern','values pass through the page clean-up');
+ assert.equal(c.state.terminalProfiles[0].sshCompatibility,'auto','values pass through the page clean-up');
  // What was applied is the new starting point: the next save claims nothing.
  c.stateRevision++;assert.deepEqual(plain(save(h,{sharedData:{revision:'r1'}})._sharedBase),{});
  // The user added a profile while the save was on its way: keep the page's

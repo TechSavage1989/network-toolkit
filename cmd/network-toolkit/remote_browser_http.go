@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"networktoolkit/internal/diag"
 	"networktoolkit/internal/model"
+	"networktoolkit/internal/sshpolicy"
 	"networktoolkit/internal/terminal"
 	"os"
 	"path"
@@ -166,9 +167,13 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 			return
 		}
 	}
-	if r.SSHCompatibility != "" && r.SSHCompatibility != "modern" && r.SSHCompatibility != "legacy" {
+	// An empty value stays empty: an existing connection's request carries no
+	// connection fields. Earlier versions' values become Automatic.
+	if compatibility, ok := sshpolicy.Normalize(r.SSHCompatibility); !ok {
 		jsonError(w, 400, "Unsupported SSH compatibility policy")
 		return
+	} else if r.SSHCompatibility != "" {
+		r.SSHCompatibility = compatibility
 	}
 	if r.Protocol != "ssh" && r.Protocol != "sftp" && r.Protocol != "ftp" {
 		jsonError(w, 400, "Select SSH/SFTP or FTP")

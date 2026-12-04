@@ -4,6 +4,28 @@ Open Terminal to connect to a permitted device using SSH, Telnet or serial acces
 
 Saved and recent connections, saved credentials, trusted SSH host keys, macros and all Terminal settings are the same in the main window's Terminal page and in the separate **Network Toolkit Terminal** window, and a change in one appears in the other within a few seconds. See [One set of settings and saved data for all apps](settings-and-updates.md#one-set-of-settings-and-saved-data-for-all-apps).
 
+## Save a password before you connect
+
+You can save a password or SSH key for a device before you have ever connected to it. In **Password manager**, add the credential and enter the device's host, port and username under **Approved destinations**, or fill in the **New terminal connection** form (host, username and password) and choose **Save / update credential**. Windows asks you to approve the destination.
+
+Saving never contacts the device. If you already trust its SSH host key, the destination is pinned to it; otherwise it is saved with "host key checked on first connect": the first connection shows the server's host key and asks you to trust it, and only then is the saved password sent. After that, connections with the saved credential sign in on their own.
+
+**Telnet:** a saved password can sign in to Telnet too. In the **New terminal connection** form for Telnet, enter the username and password and choose **Save / update credential**, or add a **Telnet (not encrypted)** destination in Password manager. Windows' approval warns that Telnet sends the password as plain text. With the credential linked, the terminal answers the device's first username prompt (`login:`, `Username:`, `User:`) and its first password prompt (`Password:`) once, during the first minute of the connection; a device that asks only for a password gets only the password. A rejected login is never repeated: you finish it by hand. The password is never shown in the terminal. Use it only for devices you trust on networks you trust.
+
+### Approval prompts
+
+Password manager's **Approval prompts** section lets you turn each prompt off. All of them are on by default. Turning one off asks Windows to confirm once; turning it back on takes effect at once. The choices are shared by the main window and the separate Terminal and Text Editor programs.
+
+- **Ask before a saved password or key is used for a new SSH or FTPS device.** When off, saving a credential for a device or linking it to a connection no longer asks Windows to approve it. A saved credential still goes only to the exact host, port and username it was saved for.
+- **Ask before a saved password is used for a new Telnet device.** When off, the plain-text warning for Telnet is not shown when you save a password for a Telnet device.
+- **Ask before trusting a new SSH host key.** This question protects you from a device that pretends to be the one you meant (a man-in-the-middle). When off, the first key a device shows is trusted and remembered without asking, and a saved password is then sent to it. A host key that changes for a device you already trust is always refused until you check it, whatever this setting says.
+
+## SSH negotiation and older devices
+
+You never have to choose an SSH version or method. **SSH negotiation** in the connection form is **Automatic** by default, as in PuTTY: the app offers modern methods first and older ones (SHA-1 key exchange, `ssh-rsa` and DSA host keys, CBC ciphers) after them, so a device that supports a modern method always gets it and an older switch still connects. Host-key verification works the same either way. Choose **Modern only (strict)** to refuse older methods for a connection; such a connection to an older device stops with **Use Automatic negotiation**. Connections saved by earlier versions (Modern or Legacy devices) are Automatic.
+
+The **Files** tab of an SSH session checks for SFTP only when you open it. Some switches (for example HP ProCurve / Aruba OS-Switch with file transfer turned off) close the whole connection when a client asks for SFTP, so connecting never asks on its own.
+
 ## SSH passwords and interactive prompts
 
 Choose **Password** authentication and select a saved credential or enter the login password. If the SSH server uses a standard interactive password prompt, including on ESXi, Network Toolkit can use that same password without asking you to type it again.

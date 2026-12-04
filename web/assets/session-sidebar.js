@@ -228,7 +228,7 @@ async function connect(config,name,destination,secrets=null){
  let request;
  try{
   let c=safeTerminalConfig(config);
-  if(secrets===null&&c.type==='ssh'&&c.credentialId){const credential=await root.NetworkToolkitCredentials.prepare(c);if(!credential)throw new Error('The saved credential is unavailable. Edit this connection to choose another credential.');c={...c,...credential};}else if(secrets!==null)delete c.credentialId;
+  if(secrets===null&&(c.type==='ssh'||c.type==='telnet')&&c.credentialId){const credential=await root.NetworkToolkitCredentials.prepare(c);if(!credential)throw new Error('The saved credential is unavailable. Edit this connection to choose another credential.');c={...c,...credential};}else if(secrets!==null)delete c.credentialId;
   c=validateTerminalConfig(c);
   if(secrets===null&&!c.credentialId&&c.type==='ssh'&&['password','key'].includes(c.authMethod)){authDialog({...c,profileId:config.profileId||'',nameExplicit:config.nameExplicit},name,destination);return;}
   request=terminalConnectPayload(c,secrets||{});

@@ -1,10 +1,49 @@
-# v1.21.103 Beta 1 - Auto pager pages ProCurve output over Telnet
+# v1.21.107 Beta 1 - Auto pager pages ProCurve output over Telnet
 
 Owner report on v1.21.97: Auto pager stopped at the ArubaOS-Switch (ProCurve) "-- MORE --, next page: Space, next line: Enter, quit: Control-C" prompt over Telnet. The switch parks the cursor on the prompt row with `ESC[<row>;1H`, which the pager recognizer treated as a new line. The recognizer now tracks the row a cursor position set and only starts a new line on a different row. A few more vendor prompts are recognized.
 
-Release channel: `beta` (unchanged). Versions 1.21.98 to 1.21.102 went to other work.
+Release channel: `beta` (unchanged). Versions 1.21.98 to 1.21.106 went to other work.
 
 Known limits: the exact ProCurve byte sequence is inferred from the screenshot (cursor parked at column 1 of the prompt row) and known ProCurve output; not checked against a live switch. A prompt drawn after a line feed and then left by a cursor position to another row keeps counting as the current line until new text is written.
+
+# v1.21.106 Beta 1 - Packet capture on Windows without Packet Monitor
+
+Owner report on v1.21.97: packet capture was unavailable on Windows Server 2016, which has no Packet Monitor; the owner needs capture on any server without setup. Without Packet Monitor, capture now records through `netsh trace` (built in) and reads the ETL file with the Windows event trace API. Nothing is installed. Numbered 1.21.106 because open PRs hold 1.21.103 to 1.21.105.
+
+Release channel: `beta` (unchanged).
+
+Known limits: packets appear only after Stop on such computers (no live view); verified on the hosted Windows Server 2022 runner, not yet by hand on Server 2016.
+
+# v1.21.105 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
+
+Owner question: why choose Legacy or Modern when PuTTY never asks. SSH negotiation is now Automatic by default (modern algorithms first, a finite list of older ones after them) with Modern only (strict) as the option; every earlier saved value becomes Automatic. The SFTP availability check, which opened a second channel as soon as an SSH session connected, now runs only when the Files tab is opened; it is the likely cause of the owner's HP E3800 dropping right after sign-in (MobaXterm's SSH browser does the same).
+
+Release channel: `beta` (unchanged). Numbered 1.21.105 because open PRs hold 1.21.103 and 1.21.104.
+
+Known limits: the HP E3800 fix is not confirmed on the device; if it still drops, the next suspects are the 30-second `keepalive@openssh.com` request and the pty size or terminal type. Go still refuses RSA host keys under 1024 bits.
+
+# v1.21.104 Beta 1 - Approval prompts for saved passwords can be turned off
+
+Owner request after v1.21.102: make the approval prompts for saved passwords optional. Password manager → Approval prompts has three switches (SSH/FTPS destination approval, Telnet approval and warning, and the question before trusting a new SSH host key), all on by default. Turning one off needs one native confirmation; a changed SSH host key always asks.
+
+Release channel: `beta` (unchanged). Version 1.21.103 is taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows. The choices are a plain file in the data folder, so someone who can already write that folder could change them.
+
+# v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
+
+Owner request: save passwords for injection before ever connecting. Saving a credential never contacts the device: an SSH destination is pinned only to an already trusted host key and otherwise saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
+
+Release channel: `beta` (unchanged). This removes the save-time probe that 1.21.101 extended to Legacy SSH: saving no longer contacts the device.
+
+Known limits: not yet checked by hand on Windows or against a real Telnet device; prompt recognition covers whole-line labels (login:, username:, password:, passcode: and similar), so a device with an unusual prompt still needs typing.
+# v1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
+
+Owner report on v1.21.97: an older switch that PuTTY reaches failed with "Could not inspect the SSH server identity" when its credential was saved. The credential binding's host-key inspection (`inspectCredentialDestination`, credential_bindings.go) always used the modern SSH algorithms; it now retries with the Legacy profile after a handshake failure and names the reason in the message. Numbered 1.21.101 because open PRs hold 1.21.98 to 1.21.100.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Legacy still leaves out `ssh-dss`, `3des-cbc` and `hmac-sha1-96`, and Go refuses RSA host keys under 1024 bits; a device that needs one of those still fails, now with a reason. Not yet checked by hand on the owner's device.
 
 # v1.21.100 Beta 1 - Settings save again after a display-name revision refusal
 

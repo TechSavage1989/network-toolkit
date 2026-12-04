@@ -8,6 +8,10 @@ import (
 )
 
 func (a *application) handleCredentials(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/credentials/prompts" {
+		a.handleCredentialPrompts(w, r)
+		return
+	}
 	if a.credentials == nil {
 		jsonError(w, http.StatusServiceUnavailable, "The Windows-protected credential vault is unavailable.")
 		return

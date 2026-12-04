@@ -874,6 +874,11 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run 'TestPacketCapturePrivilegeBoundaryNavigationAndExplicitCancel|TestPacketNative|TestColorPickerPreferencesSurviveStateAndNarrowTerminalDisplays' -count=1 -v
+      - name: Record real packets with Windows network tracing (no Packet Monitor path)
+        env:
+          GOTOOLCHAIN: local
+          TOOLKIT_NETSH_CAPTURE_TEST: "1"
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(PacketNetsh|ETWLayouts|NDISCapture)' -count=1 -v -timeout=6m
       - name: Test confined local and SFTP staged publication on Windows
         env:
           GOTOOLCHAIN: local

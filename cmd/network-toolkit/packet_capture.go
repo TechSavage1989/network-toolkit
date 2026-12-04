@@ -150,7 +150,7 @@ func (m *packetCaptureManager) start(o capture.Options) (packetCaptureInfo, erro
 	go func() {
 		defer m.workers.Done()
 		defer close(s.done)
-		ctx, cancel := context.WithTimeout(m.ctx, time.Duration(o.Duration+90)*time.Second)
+		ctx, cancel := context.WithTimeout(m.ctx, time.Duration(o.Duration+300)*time.Second)
 		defer cancel()
 		e := m.run(ctx, o, s.stop, func(message packetCaptureMessage) error { return m.event(s, message) })
 		m.mu.Lock()

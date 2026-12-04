@@ -11,6 +11,7 @@ const canaries=['SAVED_PASSWORD_NEVER_SENT_104','SAVED_KEY_NEVER_SENT_104','SAVE
 const metadata=record=>{const {id,name,kind,username,bindings=[],updatedAt='fixture'}=record;return {id,name,kind,username,bindings,updatedAt};};
 const sameEndpoint=(a,b)=>['protocol','host','port','username'].every(key=>a[key]===b[key]);
 const noAuth=body=>{for(const field of ['password','privateKey','passphrase','keyPath','secret'])assert(!Object.hasOwn(body,field),'Saved reference request contains '+field);};
+async function untilAsync(predicate,label){const deadline=Date.now()+10000;while(!await predicate()){if(Date.now()>deadline)throw Error('Timed out: '+label);await new Promise(resolve=>setTimeout(resolve,20));}}
 async function until(predicate,label){const deadline=Date.now()+10000;while(!predicate()){if(Date.now()>deadline)throw Error('Timed out: '+label);await new Promise(resolve=>setTimeout(resolve,20));}}
 async function stableCredentialLayout(page){
  return page.locator('.modal').evaluate(async el=>{
@@ -42,7 +43,7 @@ async function stableCredentialLayout(page){
   ['legacy',{id:'legacy',name:'Legacy password',username:'operator',kind:'password',secret:canaries[3],bindings:[]}]
  ]);
  let saved={appUpdatePreferences:{enabled:false},terminalProfiles:[],ftpProfiles:[],transferModes:{sftp:'client',ftp:'client'}},denyNext=false,holdNext=false,releaseApproval=null,sessionNumber=0;
- let vault={available:true,state:'legacy',remembered:false,hasRecovery:false,legacyBackup:true,warning:'',protection:'Synthetic UI-only v2 fixture (not cryptographic verification)'},failLockAfterCompletion=false,vaultGeneration=0;
+ let vault={available:true,state:'legacy',remembered:false,hasRecovery:false,legacyBackup:true,warning:'',protection:'Synthetic UI-only v2 fixture (not cryptographic verification)'},failLockAfterCompletion=false,vaultGeneration=0,prompts={approveDestinations:true,approveTelnet:true,askNewHostKeys:true},promptApprovals=0;
  const calls=[],responses=[],errors=[];
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']}),page=await browser.newPage({viewport:{width:1280,height:1000}});
  page.on('pageerror',error=>errors.push(error.message));
@@ -71,6 +72,13 @@ async function stableCredentialLayout(page){
     }else if(action==='cleanup-legacy')vault={...vault,legacyBackup:false,warning:''};
     else if(action==='delete-vault'){records.clear();vault={...vault,state:vault.legacyBackup?'legacy':'setup-required',remembered:false,hasRecovery:false,warning:''};}
     return respond({...vault});
+   }
+   // Approval prompts (owner request after v1.21.102): only turning one off is confirmed natively.
+   if(p==='/api/credentials/prompts'){
+    if(method==='GET')return respond({prompts:{...prompts}});
+    assert.deepEqual(Object.keys(body).sort(),['enabled','setting']);assert(Object.hasOwn(prompts,body.setting));
+    if(!body.enabled){promptApprovals++;if(!await simulatedNativeApproval())return respond({error:'Fixture: the prompt stays on.',prompts:{...prompts}},400);}
+    prompts={...prompts,[body.setting]:body.enabled};return respond({ok:true,prompts:{...prompts}});
    }
    if(p==='/api/credentials'){
     if(method==='POST'){
@@ -171,6 +179,25 @@ async function stableCredentialLayout(page){
   // Cancelled approval leaves the new destination unbound.
   denyNext=true;await page.locator('[data-credential-action="approve-current"]').click();await until(()=>responses.some(row=>row.path==='/api/credentials/legacy/bindings'&&row.status===403),'cancelled binding');assert.equal(records.get('legacy').bindings.length,1);
   await page.locator('#con-host').fill('legacy.test');await page.locator('#terminalConnectButton').click();await page.waitForFunction(()=>terminalSessions.has('security-session-1'));noAuth(posts('/api/terminals').at(-1).body);assert.equal(posts('/api/terminals').at(-1).body.credentialId,'legacy');
+  // Telnet (v1.21.102): a password typed in the Telnet form is saved for a
+  // telnet destination behind the approval, and the connection then carries
+  // only the credential reference and the username, never the password.
+  const savesBefore=posts('/api/credentials').length;
+  await page.evaluate(()=>openTerminalConnect({type:'telnet',host:'lab.test',port:23,credentialId:''}));
+  await page.locator('#con-username').fill('operator');await page.locator('#terminalPassword').fill('TYPED_TELNET_PASSWORD_104');
+  assert.match(await page.locator('#terminalCredentialStatus').textContent(),/unencrypted/);
+  if(output)await page.screenshot({path:path.join(output,'telnet-saved-password-form.png')});
+  await page.locator('[data-credential-action="save-current"]').click();
+  await until(()=>posts('/api/credentials').length>savesBefore,'Telnet credential save');
+  const telnetSave=posts('/api/credentials').at(-1).body;
+  assert.equal(telnetSave.kind,'password');assert.equal(telnetSave.secret,'TYPED_TELNET_PASSWORD_104');
+  assert.deepEqual(telnetSave.bindings,[{protocol:'telnet',host:'lab.test',port:23,username:'operator'}]);
+  await page.waitForFunction(()=>!!document.querySelector('#terminalCredentialId')?.value);
+  assert.equal(await page.locator('#terminalPassword').inputValue(),'','The typed Telnet password stays in the form after saving');
+  const telnetConnects=posts('/api/terminals').length;
+  await page.locator('#terminalConnectButton').click();await until(()=>posts('/api/terminals').length>telnetConnects,'Telnet connect');
+  const telnetConnect=posts('/api/terminals').at(-1).body;noAuth(telnetConnect);
+  assert.equal(telnetConnect.type,'telnet');assert.equal(telnetConnect.username,'operator');assert.equal(telnetConnect.credentialId,[...records.values()].find(r=>r.bindings?.[0]?.protocol==='telnet').id);
   // SFTP/FTPS exercise production request builders but all transport is mocked.
   for(const protocol of ['ssh','ftp']){
    const binding=protocol==='ssh'?ssh:ftps;
@@ -178,6 +205,16 @@ async function stableCredentialLayout(page){
    await page.evaluate(protocol=>NetworkToolkitRemoteBrowser.connect(protocol),protocol);assert.equal(await page.evaluate(protocol=>NetworkToolkitRemoteBrowser.get(protocol).connected,protocol),true);
    const call=posts('/api/remote-browser').findLast(row=>row.body.protocol===protocol&&row.body.credentialId==='password');assert(call);noAuth(call.body);assert.equal(call.body.fingerprint,binding.fingerprint);assert.equal(call.body.host,binding.host);
   }
+  // Approval prompts: all on by default; a declined confirmation keeps one on; turning one on asks nothing.
+  await page.evaluate(()=>NetworkToolkitCredentials.show());
+  await untilAsync(async()=>(await page.locator('[data-credential-prompt]').count())===3&&calls.some(row=>row.path==='/api/credentials/prompts'),'approval prompts shown');
+  assert.deepEqual(await page.locator('[data-credential-prompt]').evaluateAll(boxes=>boxes.map(box=>box.checked)),[true,true,true]);
+  const hostKeys=page.locator('[data-credential-prompt="askNewHostKeys"]');
+  denyNext=true;await hostKeys.uncheck();await untilAsync(async()=>promptApprovals===1&&await hostKeys.isChecked()&&!await hostKeys.isDisabled(),'declined prompt change stays on');assert.equal(prompts.askNewHostKeys,true);
+  await hostKeys.uncheck();await untilAsync(async()=>prompts.askNewHostKeys===false&&!await hostKeys.isDisabled(),'host-key question off');assert.equal(promptApprovals,2);assert.equal(await hostKeys.isChecked(),false);
+  await hostKeys.check();await untilAsync(async()=>prompts.askNewHostKeys===true&&!await hostKeys.isDisabled(),'host-key question on');assert.equal(promptApprovals,2,'turning a prompt on asks nothing');
+  if(output)await page.locator('#credentialPrompts').screenshot({path:path.join(output,'credential-approval-prompts.png')});
+  await page.locator('#modalRoot [data-action="close-modal"]').last().click();
   // Native vault operations use actions only. Cancellation must not discard
   // an unsaved credential editor, while a completed/partially failed lock must.
   await page.evaluate(()=>NetworkToolkitCredentials.show());
@@ -225,15 +262,15 @@ async function stableCredentialLayout(page){
   assert.equal((await vaultAction('recover')).ok,true);assert.equal(vaultGeneration,3);assert.equal(vault.state,'unlocked');await assertNativeOnlyEntry();
   denyNext=true;assert.equal((await vaultAction('cleanup-legacy')).ok,false);assert.equal(vault.legacyBackup,true);
   assert.equal((await vaultAction('cleanup-legacy')).ok,true);assert.equal(vault.legacyBackup,false);assert.equal(await page.locator('[data-vault-action="cleanup-legacy"]').count(),0);
-  denyNext=true;assert.equal((await vaultAction('delete-vault')).ok,false);assert.equal(records.size,4);assert.equal(vault.state,'unlocked');
+  denyNext=true;assert.equal((await vaultAction('delete-vault')).ok,false);assert.equal(records.size,5,'four from the manager checks and the Telnet one');assert.equal(vault.state,'unlocked');
   assert.equal((await vaultAction('delete-vault')).ok,true);assert.equal(vault.state,'setup-required');assert.equal(records.size,0);assert.equal(await page.locator('#credentialManagerForm').count(),0);await assertNativeOnlyEntry();
   for(const row of posts('/api/credential-vault'))assert.deepEqual(Object.keys(row.body).filter(key=>key!=='secret'||['setup','unlock','change-password','recover'].includes(row.body.action)).sort(),Object.keys(row.body).sort(),'a secret goes only with a vault form action');
   for(const secret of nativeCanaries)assert(!JSON.stringify({calls,responses,saved}).includes(secret),'Native secret crossed the UI/API fixture boundary');
   await page.evaluate(()=>flushState());for(const secret of canaries)assert(!JSON.stringify(saved).includes(secret));
-  assert.equal(calls.filter(row=>/^\/api\/credentials\/[^/]+$/.test(row.path)&&row.method==='GET').length,0);
+  assert.equal(calls.filter(row=>/^\/api\/credentials\/[^/]+$/.test(row.path)&&row.path!=='/api/credentials/prompts'&&row.method==='GET').length,0);
   for(const response of responses.filter(row=>row.path.startsWith('/api/credentials')))for(const secret of canaries)assert(!JSON.stringify(response.data).includes(secret));
   await assertNoSecretsInDOM();assert.deepEqual(errors,[]);
-  const result={passed:true,scope:'UI-only synthetic route fixture; NOT Windows native/DPAPI/bootstrap verification',blankPasswordAndKeyEditor:true,createUpdateDenialAndSuccess:true,blankUpdatePreservesSecret:true,explicitDestinationApproval:true,duplicateApprovalDeduplicated:true,staleDestinationNotGranted:true,savedConnectionsIDOnly:['terminal','sftp','ftps'],noSavedSecretReads:true,noSecretMetadataOrPersistence:true,renderedWidths:rendered,vaultStatesRendered:['legacy','setup','locked'],nativeVaultActionOnly:true,vaultSetupCancellation:true,rotationAndRecoveryMocks:true,lockPreservesConnections:true,lockHidesMetadata:true,partialLockFailureRefreshed:true,cancelledRotationPreservesEditor:true,pendingVaultActionDeduplicated:true,dismissedManagerStaysClosed:true,legacyCleanupAndDeleteConfirmationMocks:true,errors};
+  const result={passed:true,scope:'UI-only synthetic route fixture; NOT Windows native/DPAPI/bootstrap verification',blankPasswordAndKeyEditor:true,createUpdateDenialAndSuccess:true,blankUpdatePreservesSecret:true,explicitDestinationApproval:true,approvalPromptsOptional:true,duplicateApprovalDeduplicated:true,staleDestinationNotGranted:true,savedConnectionsIDOnly:['terminal','sftp','ftps'],noSavedSecretReads:true,noSecretMetadataOrPersistence:true,renderedWidths:rendered,vaultStatesRendered:['legacy','setup','locked'],nativeVaultActionOnly:true,vaultSetupCancellation:true,rotationAndRecoveryMocks:true,lockPreservesConnections:true,lockHidesMetadata:true,partialLockFailureRefreshed:true,cancelledRotationPreservesEditor:true,pendingVaultActionDeduplicated:true,dismissedManagerStaysClosed:true,legacyCleanupAndDeleteConfirmationMocks:true,errors};
   if(output)fs.writeFileSync(path.join(output,'credential-security-results.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
  }catch(error){if(output)await page.screenshot({path:path.join(output,'credential-security-failure.png')}).catch(()=>{});throw error;}
  finally{await browser.close();}

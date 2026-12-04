@@ -1,0 +1,13 @@
+Network Toolkit 1.21.105
+
+## What's New
+
+- SSH now negotiates automatically, like PuTTY: you no longer choose Modern or Legacy. Newer methods are always preferred, and older switches still connect. Your saved connections switch to Automatic.
+- SSH sessions no longer check for SFTP file browsing as soon as they connect. Some switches, such as HP ProCurve, dropped the connection right after sign-in because of that check.
+
+## Additional Details
+
+- The connection form's SSH negotiation setting is Automatic (recommended) or Modern only (strict). A Modern only connection to an older device stops with a button to use Automatic.
+- Automatic adds diffie-hellman-group14/group1/group-exchange SHA-1, ssh-rsa and ssh-dss host keys, aes128-cbc and 3des-cbc, and hmac-sha1-96 after the modern methods. SSH always picks the first method in the client's list that the server supports, so a server that supports a modern method still gets it. Host-key verification is unchanged.
+- The Files tab of an SSH session checks for SFTP only when you open it, and says so when the device does not offer it.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

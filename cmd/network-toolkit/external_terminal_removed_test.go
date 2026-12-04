@@ -52,7 +52,7 @@ func assertBuiltInTerminalSettings(t *testing.T, raw []byte) {
 	}
 	ssh := profiles[0].(map[string]any)
 	serial := profiles[1].(map[string]any)
-	if ssh["name"] != "Lab" || ssh["host"] != "192.0.2.1" || ssh["sshCompatibility"] != "legacy" || serial["serialPort"] != "COM12" || serial["baudRate"] != float64(115200) {
+	if ssh["name"] != "Lab" || ssh["host"] != "192.0.2.1" || ssh["sshCompatibility"] != "auto" || serial["serialPort"] != "COM12" || serial["baudRate"] != float64(115200) {
 		t.Fatal("built-in connection settings changed during migration")
 	}
 	if layout := state["terminalLayout"].(map[string]any); layout["kind"] != "grid" || layout["columnRatio"] != 0.8 || layout["rowRatio"] != 0.2 {

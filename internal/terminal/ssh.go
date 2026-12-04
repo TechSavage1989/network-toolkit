@@ -448,7 +448,7 @@ func parseSSHSigner(ctx context.Context, req ConnectRequest, prompt func(context
 			return nil, errors.New("RSA key does not support SHA256/SHA512 signatures")
 		}
 		algorithms := []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
-		if req.SSHCompatibility == SSHCompatibilityLegacy {
+		if req.SSHCompatibility != SSHCompatibilityStrict {
 			algorithms = append(algorithms, ssh.KeyAlgoRSA)
 		}
 		return ssh.NewSignerWithAlgorithms(algorithmSigner, algorithms)

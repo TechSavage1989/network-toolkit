@@ -10,12 +10,9 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"networktoolkit/internal/desktop"
-	"networktoolkit/internal/diag"
-	"networktoolkit/internal/model"
 	"networktoolkit/internal/terminal"
 )
 
@@ -32,9 +29,9 @@ type credentialBinding struct {
 func normalizeCredentialBinding(b credentialBinding) (credentialBinding, error) {
 	b.Protocol = strings.ToLower(strings.TrimSpace(b.Protocol))
 	switch b.Protocol {
-	case "ssh", "ftp-explicit", "ftp-implicit":
+	case "ssh", "ftp-explicit", "ftp-implicit", "telnet":
 	default:
-		return b, errors.New("Saved credentials require SSH or encrypted FTPS.")
+		return b, errors.New("Saved credentials require SSH, Telnet or encrypted FTPS.")
 	}
 	b.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(b.Host), "."))
 	if strings.HasPrefix(b.Host, "[") && strings.HasSuffix(b.Host, "]") {
@@ -60,6 +57,8 @@ func normalizeCredentialBinding(b credentialBinding) (credentialBinding, error) 
 	if b.Port == 0 {
 		if b.Protocol == "ssh" {
 			b.Port = 22
+		} else if b.Protocol == "telnet" {
+			b.Port = 23
 		} else if b.Protocol == "ftp-implicit" {
 			b.Port = 990
 		} else {
@@ -75,6 +74,9 @@ func normalizeCredentialBinding(b credentialBinding) (credentialBinding, error) 
 		return b, errors.New("Enter the destination username without control characters.")
 	}
 	b.Fingerprint = strings.TrimSpace(b.Fingerprint)
+	if b.Protocol == "telnet" && b.Fingerprint != "" {
+		return b, errors.New("A Telnet destination has no server identity to pin.")
+	}
 	if b.Fingerprint != "" {
 		if b.Protocol == "ssh" {
 			raw, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(b.Fingerprint, "SHA256:"))
@@ -118,29 +120,6 @@ func sameCredentialTarget(a, b credentialBinding) bool {
 	return a.Protocol == b.Protocol && a.Host == b.Host && a.Port == b.Port && a.Username == b.Username
 }
 
-// Inspect SSH identity without sending usernames, passwords or keys. The native
-// approval then requires the user to verify this public fingerprint independently.
-func inspectCredentialDestination(ctx context.Context, b credentialBinding) (string, error) {
-	if b.Protocol != "ssh" {
-		return "", nil
-	}
-	probe, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	result, err := diag.Run(probe, model.Request{Tool: "sftp", Target: b.Host, Options: map[string]any{"operation": "fingerprint", "port": b.Port, "timeoutMs": 10000}}, nil)
-	if err != nil {
-		return "", errors.New("Could not inspect the SSH server identity. Verify the target and try approving it again.")
-	}
-	data, ok := result.Data.(map[string]any)
-	if !ok {
-		return "", errors.New("SSH server identity was unavailable.")
-	}
-	fingerprint, _ := data["hostKeyFingerprint"].(string)
-	if fingerprint == "" {
-		return "", errors.New("SSH server did not supply a host-key fingerprint.")
-	}
-	return fingerprint, nil
-}
-
 func (a *application) hydrateCredentialBindings(ctx context.Context, before, after []credentialBinding) ([]credentialBinding, error) {
 	out := append([]credentialBinding{}, after...)
 	for i, b := range out {
@@ -165,16 +144,11 @@ func (a *application) hydrateCredentialBindings(ctx context.Context, before, aft
 				}
 			}
 		}
-		if b.Protocol == "ssh" && b.Fingerprint == "" {
-			if a.inspectCredentialDestination == nil {
-				return nil, errors.New("SSH identity inspection is unavailable.")
-			}
-			fingerprint, err := a.inspectCredentialDestination(ctx, b)
-			if err != nil {
-				return nil, err
-			}
-			b.Fingerprint = fingerprint
-		}
+		// Saving a credential never contacts the server (owner request,
+		// v1.21.102: "save a credential for a device before ever even
+		// connecting"). Without a known host key the destination stays
+		// unpinned: the first connection verifies the host key through known
+		// hosts and the trust prompt before the saved secret is sent.
 		var err error
 		out[i], err = normalizeCredentialBinding(b)
 		if err != nil {
@@ -200,6 +174,11 @@ func credentialMetadataFor(item credentialRecord) credentialMetadata {
 func (a *application) approveCredentialBindings(ctx context.Context, name string, before, after []credentialBinding) error {
 	for _, candidate := range after {
 		if hasCredentialBinding(before, candidate) {
+			continue
+		}
+		if !a.credentialDestinationNeedsApproval(candidate.Protocol) {
+			// The user turned this approval off in Password manager (itself
+			// behind a native confirmation).
 			continue
 		}
 		if a.confirmCredentialDestination == nil {
@@ -247,9 +226,9 @@ func (a *application) resolveCredential(ctx context.Context, id string, binding 
 	}
 	for _, approved := range item.Bindings {
 		if sameCredentialTarget(approved, wanted) {
-			if approved.Protocol == "ssh" && approved.Fingerprint == "" {
-				return credentialRecord{}, errors.New("Approve the SSH server identity before using this credential.")
-			}
+			// An SSH destination without a pin was saved before its server was
+			// reached; the connection verifies the host key through known hosts
+			// and its trust prompt before any secret is sent.
 			item.Bindings = []credentialBinding{approved}
 			return item, nil
 		}
@@ -261,11 +240,28 @@ func (a *application) resolveTerminalCredential(ctx context.Context, request ter
 	if request.CredentialID == "" {
 		return request, nil
 	}
-	if request.Type != "" && request.Type != "ssh" {
-		return request, errors.New("Saved credentials may only authenticate SSH terminals.")
+	if request.Type != "" && request.Type != "ssh" && request.Type != "telnet" {
+		return request, errors.New("Saved credentials may only sign in to SSH and Telnet terminals.")
 	}
 	if request.Password != "" || request.PrivateKey != "" || request.Passphrase != "" {
 		return request, errors.New("Choose a saved credential or enter authentication details, not both.")
+	}
+	if request.Type == "telnet" {
+		// Telnet signs in by answering the device's login prompts (owner
+		// request, v1.21.102); only a password approved for this exact Telnet
+		// destination, whose approval warned that Telnet is unencrypted.
+		item, err := a.resolveCredential(ctx, request.CredentialID, credentialBinding{Protocol: "telnet", Host: request.Host, Port: request.Port, Username: request.Username})
+		if err != nil {
+			return request, err
+		}
+		if item.Kind != "password" {
+			return request, errors.New("Telnet sign-in needs a saved password, not an SSH key.")
+		}
+		if strings.ContainsAny(item.Secret, "\r\n") {
+			return request, errors.New("This saved password contains a line break, which Telnet cannot send as a password.")
+		}
+		request.AuthMethod, request.Password = "password", item.Secret
+		return request, nil
 	}
 	item, err := a.resolveCredential(ctx, request.CredentialID, credentialBinding{Protocol: "ssh", Host: request.Host, Port: request.Port, Username: request.Username})
 	if err != nil {
@@ -302,10 +298,14 @@ func (a *application) resolveRemoteCredential(ctx context.Context, r remoteBrows
 		if err != nil {
 			return r, err
 		}
-		if r.Fingerprint != "" && r.Fingerprint != request.ExpectedHostFingerprint {
-			return r, errors.New("The requested SSH identity differs from the approved credential destination.")
+		if request.ExpectedHostFingerprint != "" {
+			if r.Fingerprint != "" && r.Fingerprint != request.ExpectedHostFingerprint {
+				return r, errors.New("The requested SSH identity differs from the approved credential destination.")
+			}
+			r.Fingerprint = request.ExpectedHostFingerprint
 		}
-		r.Fingerprint = request.ExpectedHostFingerprint
+		// Without a pin (saved before the server was reached) the browser's own
+		// fingerprint, which the user verified before connecting, is used.
 		r.AuthMode, r.Password, r.PrivateKey, r.Passphrase = request.AuthMethod, request.Password, request.PrivateKey, request.Passphrase
 		return r, nil
 	}

@@ -95,20 +95,20 @@ test('FTP and FTPS library shares saved profile and recent entries with terminal
 });
 
 
-test('saved SSH profile inherits legacy SSH compatibility in standalone SFTP requests',async()=>{
- const h=harness({profile:{...saved('legacy'),sshCompatibility:'legacy'}});
+test('saved SSH profile inherits Modern only SSH negotiation in standalone SFTP requests',async()=>{
+ const h=harness({profile:{...saved('legacy'),sshCompatibility:'strict'}});
  h.browser.get('ssh').sourceChoice='profile:legacy';
  await h.browser.useSavedSSHProfile('legacy');
  assert.equal(h.browser.get('ssh').connected,true);
  const sent=h.events.find(x=>x.path==='/remote-browser'&&x.body?.action==='connect').body;
- assert.equal(sent.sshCompatibility,'legacy');
+ assert.equal(sent.sshCompatibility,'strict');
 });
 
-test('new SFTP connection defaults to modern SSH algorithm compatibility',async()=>{
+test('new SFTP connection defaults to Automatic SSH negotiation',async()=>{
  const h=harness();h.browser.get('ssh').sourceChoice='profile:test';
  await h.browser.useSavedSSHProfile('test');
  const sent=h.events.find(x=>x.path==='/remote-browser'&&x.body?.action==='connect').body;
- assert.equal(sent.sshCompatibility,'modern');
+ assert.equal(sent.sshCompatibility,'auto');
 });
 
 test('successful manual saved-profile SSH sign-in clears secrets and reconnect opens a fresh sign-in form',async()=>{

@@ -18,6 +18,9 @@ type packetSystemAdapter struct {
 	// adapter's IP addresses, so the picker reads like the other adapter lists.
 	Status    string
 	Addresses []string
+	// Index is the interface index Windows' NDIS capture events name
+	// (MiniportIfIndex/LowerIfIndex); 0 when unknown.
+	Index uint32
 }
 
 var packetAdapterMAC = regexp.MustCompile(`(?i)(?:^|\s)([0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})(?:\s|$)`)
@@ -100,7 +103,7 @@ func packetConfigurableAdapters(snapshot localIPSnapshot) []packetSystemAdapter 
 				addresses = append(addresses, ip)
 			}
 		}
-		adapters = append(adapters, packetSystemAdapter{ID: adapter.ID, Name: adapter.Name, Description: adapter.Description, MAC: adapter.MAC, Status: packetAdapterStatus(adapter), Addresses: addresses})
+		adapters = append(adapters, packetSystemAdapter{ID: adapter.ID, Name: adapter.Name, Description: adapter.Description, MAC: adapter.MAC, Status: packetAdapterStatus(adapter), Addresses: addresses, Index: adapter.Index})
 	}
 	return adapters
 }
