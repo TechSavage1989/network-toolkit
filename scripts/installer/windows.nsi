@@ -1156,6 +1156,49 @@ Section -ApplyDesktopShortcut
   ${EndIf}
 SectionEnd
 
+; Windows Server never receives Microsoft's WebView2 Runtime, which gives
+; Network Toolkit its own window; without it the app opens in an Edge or Chrome
+; window. When neither registration of the runtime exists, Setup runs
+; Microsoft's online installer (the Evergreen Bootstrapper, checked for
+; Microsoft's signature by the release workflow) silently, for this user
+; (Microsoft's updater may move it to a per-machine install). This step is
+; never fatal: a failure (a policy, a blocked network) leaves the browser
+; window, where the app offers the install again (webview_runtime_install.go).
+; Builds without WEBVIEW2_BOOTSTRAPPER (hosted checks) leave the step out.
+!ifdef WEBVIEW2_BOOTSTRAPPER
+!define WEBVIEW2_CLIENT "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+Section -WebView2Runtime
+  SetRegView 32
+  ReadRegStr $0 HKLM "SOFTWARE\${WEBVIEW2_CLIENT}" "pv"
+  SetRegView 64
+  ReadRegStr $1 HKCU "Software\${WEBVIEW2_CLIENT}" "pv"
+  StrCpy $2 0
+  ${If} $0 != ""
+  ${AndIf} $0 != "0.0.0.0"
+    StrCpy $2 1
+  ${EndIf}
+  ${If} $1 != ""
+  ${AndIf} $1 != "0.0.0.0"
+    StrCpy $2 1
+  ${EndIf}
+  ${If} $2 == 0
+    DetailPrint "Installing the Microsoft Edge WebView2 Runtime so Network Toolkit opens in its own window..."
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "/oname=$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2_BOOTSTRAPPER}"
+    ClearErrors
+    ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $3
+    ${If} ${Errors}
+      DetailPrint "The WebView2 Runtime installer could not start. Network Toolkit opens in a browser window and offers it again."
+    ${ElseIf} $3 != 0
+      DetailPrint "The WebView2 Runtime installer stopped with code $3. Network Toolkit opens in a browser window and offers it again."
+    ${EndIf}
+    Delete "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
+    SetOutPath "$INSTDIR"
+  ${EndIf}
+SectionEnd
+!endif
+
 ; The right-click entry is added and removed with the other registrations in
 ; the main section, so that a failure there is rolled back with them. Like the
 ; desktop shortcut, the choice is remembered for upgrades.

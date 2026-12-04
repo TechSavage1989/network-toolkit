@@ -132,7 +132,8 @@ type application struct {
 	dragTickets                  map[string]remoteDragTicket
 	httpGate                     sync.RWMutex
 	updater                      appUpdater
-	fullInstall                  fullInstallState // "Install the full version" (full_install.go)
+	fullInstall                  fullInstallState    // "Install the full version" (full_install.go)
+	webViewRuntime               webViewRuntimeState // Own window on Windows Server (webview_runtime_install.go)
 	updateHealthDir              string
 	updateFinalizing             atomic.Bool
 	// updateCommitPending: started by the update helper (--update-health),
@@ -817,6 +818,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handlePeerHandover(w, r) // the main window's tabs to the standalone Text Editor
 	case strings.HasPrefix(r.URL.Path, "/api/updates/"):
 		a.handleUpdates(w, r)
+	case r.URL.Path == "/api/webview-runtime":
+		a.handleWebViewRuntime(w, r)
 	case r.URL.Path == "/api/admin-restart":
 		a.handleAdminRestart(w, r)
 	case r.URL.Path == "/api/activity":

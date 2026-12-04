@@ -664,7 +664,12 @@ jobs:
       - name: Rehearse release packaging (Windows assets and Linux archives)
         run: |
           REVIEW_VERSION=$(node -p "require('./package.json').version")
-          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit
+          # A stand-in for Microsoft's WebView2 online installer, so Setup's
+          # WebView2 step is compiled and carried as in a release. It is not a
+          # runnable program: should a runner ever lack the runtime, Setup's
+          # step fails to start it and carries on, as it must.
+          { printf 'MZ'; head -c 4094 /dev/zero; } > build/webview2-bootstrapper-standin.exe
+          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit --webview2-bootstrapper build/webview2-bootstrapper-standin.exe
           python3 scripts/github_release.py verify --tag "v${REVIEW_VERSION}"
       - uses: actions/upload-artifact@v7
         with:

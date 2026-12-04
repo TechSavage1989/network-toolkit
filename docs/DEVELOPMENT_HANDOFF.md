@@ -1,3 +1,11 @@
+# v1.21.108 Beta 1 - Own window on Windows Server
+
+Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.106 and 1.21.107, which other threads are shipping.
+
+Known limits: not yet checked by hand on Windows Server. A company policy that blocks Microsoft's installer, or Microsoft's own download network, still leaves the Edge window (the notice says why). Setup's step cannot be exercised on hosted runners, which already have the runtime.
+
 # v1.21.105 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
 
 Owner question: why choose Legacy or Modern when PuTTY never asks. SSH negotiation is now Automatic by default (modern algorithms first, a finite list of older ones after them) with Modern only (strict) as the option; every earlier saved value becomes Automatic. The SFTP availability check, which opened a second channel as soon as an SSH session connected, now runs only when the Files tab is opened; it is the likely cause of the owner's HP E3800 dropping right after sign-in (MobaXterm's SSH browser does the same).

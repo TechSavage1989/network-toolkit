@@ -7,8 +7,9 @@ import (
 )
 
 // WebViewRuntimeDownloadPage is Microsoft's page with the WebView2 Runtime
-// installers. The window only opens it in the browser when the user chooses
-// to: the app never downloads or installs the runtime itself.
+// installers. The native window only opens it in the browser when the user
+// chooses to. (The browser window offers to install the runtime itself, on the
+// user's click: cmd/network-toolkit/webview_runtime_install.go.)
 const WebViewRuntimeDownloadPage = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 // ErrWebViewRuntimeMissing reports that no usable registered WebView2 Runtime
