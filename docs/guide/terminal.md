@@ -10,6 +10,8 @@ You can save a password or SSH key for a device before you have ever connected t
 
 If the device can be reached, its host key is read and pinned when you save. If it cannot be reached yet, the destination is saved with "host key checked on first connect": the first connection shows the server's host key and asks you to trust it, and only then is the saved password sent. After that, connections with the saved credential sign in on their own.
 
+**Telnet:** a saved password can sign in to Telnet too. In the **New terminal connection** form for Telnet, enter the username and password and choose **Save / update credential**, or add a **Telnet (not encrypted)** destination in Password manager. Windows' approval warns that Telnet sends the password as plain text. With the credential linked, the terminal answers the device's first username prompt (`login:`, `Username:`, `User:`) and its first password prompt (`Password:`) once, during the first minute of the connection; a device that asks only for a password gets only the password. A rejected login is never repeated: you finish it by hand. The password is never shown in the terminal. Use it only for devices you trust on networks you trust.
+
 ## SSH passwords and interactive prompts
 
 Choose **Password** authentication and select a saved credential or enter the login password. If the SSH server uses a standard interactive password prompt, including on ESXi, Network Toolkit can use that same password without asking you to type it again.

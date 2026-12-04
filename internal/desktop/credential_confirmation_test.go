@@ -25,7 +25,15 @@ func TestCredentialConfirmationUsesExactQuotedMetadata(t *testing.T) {
 	if message, err = credentialConfirmationText(request); err != nil || !strings.Contains(message, "Not checked yet") || !strings.Contains(message, "asks you to trust it before this credential is sent") {
 		t.Fatal("an SSH destination saved before its server was reached did not explain the first-connect check")
 	}
-	request.Protocol = "ftp-explicit"
+	request.Protocol, request.Port = "telnet", 23
+	if message, err = credentialConfirmationText(request); err != nil || !strings.Contains(message, "WARNING: Telnet is not encrypted") || !strings.Contains(message, "plain text") {
+		t.Fatal("a Telnet destination's approval did not warn that the password is sent unencrypted")
+	}
+	request.Fingerprint = "SHA256:synthetic-fixture-fingerprint"
+	if _, err = credentialConfirmationText(request); err == nil {
+		t.Fatal("a Telnet destination accepted a server identity")
+	}
+	request.Protocol, request.Port, request.Fingerprint = "ftp-explicit", 2222, ""
 	if message, err = credentialConfirmationText(request); err != nil || !strings.Contains(message, "Normal TLS certificate and hostname verification") {
 		t.Fatal("unpinned FTPS verification was not explained")
 	}

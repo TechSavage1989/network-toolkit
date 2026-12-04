@@ -93,3 +93,61 @@ func TestCredentialReachableServerIsStillPinned(t *testing.T) {
 		t.Fatalf("reachable destination not pinned: %#v", entries)
 	}
 }
+
+// Owner decision (v1.21.102): a saved password signs in to Telnet, but only
+// for a Telnet destination approved on its own, and never an SSH key.
+func TestCredentialTelnetSignIn(t *testing.T) {
+	a := credentialTestApplication(t)
+	var shown []desktop.CredentialDestinationConfirmation
+	a.confirmCredentialDestination = func(_ context.Context, p desktop.CredentialDestinationConfirmation) (bool, error) {
+		shown = append(shown, p)
+		return true, nil
+	}
+	a.inspectCredentialDestination = func(context.Context, credentialBinding) (string, error) {
+		t.Fatal("a Telnet destination was probed for an SSH identity")
+		return "", nil
+	}
+	body := `{"name":"Lab switch","username":"operator","kind":"password","secret":"fixture-telnet-secret","bindings":[{"protocol":"telnet","host":"switch.example","username":"operator"}]}`
+	result := requestApp(a, http.MethodPost, "/api/credentials", body, true)
+	if result.Code != 200 || len(shown) != 1 || shown[0].Protocol != "telnet" || shown[0].Port != 23 {
+		t.Fatalf("Telnet destination not saved behind its approval: %d %s %#v", result.Code, result.Body.String(), shown)
+	}
+	id := a.credentials.list()[0].ID
+	telnet := terminal.ConnectRequest{Type: "telnet", Host: "switch.example", Port: 23, Username: "operator", CredentialID: id}
+	resolved, err := a.resolveTerminalCredential(context.Background(), telnet)
+	if err != nil || resolved.Password != "fixture-telnet-secret" || resolved.AuthMethod != "password" {
+		t.Fatalf("Telnet sign-in did not resolve: %v", err)
+	}
+	if resolved, err := a.resolveTerminalCredential(context.Background(), terminal.ConnectRequest{Type: "telnet", Host: "switch.example", Username: "operator", CredentialID: id}); err != nil || resolved.Password == "" {
+		t.Fatalf("default Telnet port not matched: %v", err)
+	}
+	for _, r := range []terminal.ConnectRequest{
+		{Type: "ssh", Host: "switch.example", Port: 23, Username: "operator", CredentialID: id},
+		{Type: "ssh", Host: "switch.example", Port: 22, Username: "operator", CredentialID: id},
+		{Type: "telnet", Host: "other.example", Port: 23, Username: "operator", CredentialID: id},
+		{Type: "telnet", Host: "switch.example", Port: 2323, Username: "operator", CredentialID: id},
+		{Type: "telnet", Host: "switch.example", Port: 23, Username: "admin", CredentialID: id},
+		{Type: "telnet", Host: "switch.example", Port: 23, Username: "operator", CredentialID: id, Password: "typed"},
+		{Type: "serial", SerialPort: "COM3", CredentialID: id},
+	} {
+		if _, err := a.resolveTerminalCredential(context.Background(), r); err == nil {
+			t.Fatalf("Telnet credential used outside its destination: %#v", r)
+		}
+	}
+	// An SSH-approved password is not a Telnet one.
+	ssh := fixtureCredential(t, a, fixtureBinding())
+	if _, err := a.resolveTerminalCredential(context.Background(), terminal.ConnectRequest{Type: "telnet", Host: "switch.example", Port: 22, Username: "operator", CredentialID: ssh.ID}); err == nil {
+		t.Fatal("an SSH destination authorized a Telnet sign-in")
+	}
+	// An SSH key never signs in to Telnet, and Telnet takes no pin.
+	key, err := a.credentials.put(credentialRecord{Name: "Key", Username: "operator", Kind: "ssh-key", Secret: `{"privateKey":"fixture"}`, Bindings: []credentialBinding{{Protocol: "telnet", Host: "switch.example", Port: 23, Username: "operator"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.resolveTerminalCredential(context.Background(), terminal.ConnectRequest{Type: "telnet", Host: "switch.example", Port: 23, Username: "operator", CredentialID: key.ID}); err == nil {
+		t.Fatal("an SSH key was sent as a Telnet password")
+	}
+	if _, err := normalizeCredentialBinding(credentialBinding{Protocol: "telnet", Host: "switch.example", Username: "operator", Fingerprint: fixtureBinding().Fingerprint}); err == nil {
+		t.Fatal("a Telnet destination accepted a pin")
+	}
+}

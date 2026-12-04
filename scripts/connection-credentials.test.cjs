@@ -170,3 +170,13 @@ test('a destination can be added before the first connection and says when its h
  const entry=await h.tool.saveConnection({...endpoint,name:'Offline switch',password:'fixture'});
  const prepared=await h.tool.prepare({...endpoint,credentialId:entry.id});assert.equal(prepared.credentialId,entry.id);
 });
+test('a Telnet password is saved for its own Telnet destination, never an SSH key (v1.21.102)',async()=>{
+ const h=harness(),telnet={type:'telnet',host:'switch.test',port:23,username:'operator'};
+ const entry=await h.tool.saveConnection({...telnet,name:'Lab switch',authMethod:'key',password:'fixture'});
+ const record=h.records.get(entry.id);assert.equal(record.kind,'password');
+ assert.deepEqual(JSON.parse(JSON.stringify(record.bindings)),[{protocol:'telnet',host:'switch.test',port:23,username:'operator'}]);
+ const prepared=await h.tool.prepare({...telnet,credentialId:entry.id});assert.equal(prepared.credentialId,entry.id);assert.equal(prepared.password,undefined);
+ await assert.rejects(()=>h.tool.prepare({...telnet,type:'ssh',port:23,credentialId:entry.id}),/not approved/);
+ const html=h.root.__test.editorHTML({id:entry.id,name:'Lab switch',username:'operator',kind:'password',bindings:record.bindings});
+ assert.match(html,/Telnet \(not encrypted\)/);assert.match(html,/not encrypted<\/li>/);
+});

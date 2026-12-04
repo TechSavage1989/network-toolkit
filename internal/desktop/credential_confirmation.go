@@ -28,7 +28,7 @@ func credentialConfirmationText(request CredentialDestinationConfirmation) (stri
 	if request.Port < 1 || request.Port > 65535 {
 		return "", errors.New("Invalid credential destination port")
 	}
-	if request.Protocol != "ssh" && request.Protocol != "ftp-explicit" && request.Protocol != "ftp-implicit" {
+	if request.Protocol != "ssh" && request.Protocol != "ftp-explicit" && request.Protocol != "ftp-implicit" && request.Protocol != "telnet" {
 		return "", errors.New("Unsupported credential destination protocol")
 	}
 	for _, field := range []struct {
@@ -49,7 +49,13 @@ func credentialConfirmationText(request CredentialDestinationConfirmation) (stri
 	}
 	identity := strconv.QuoteToASCII(request.Fingerprint)
 	identityAdvice := "Verify this fingerprint using a trusted independent source before approving."
-	if request.Fingerprint == "" && request.Protocol == "ssh" {
+	if request.Protocol == "telnet" {
+		if request.Fingerprint != "" {
+			return "", errors.New("A Telnet destination has no server identity")
+		}
+		identity = "None (Telnet does not verify the server)"
+		identityAdvice = "WARNING: Telnet is not encrypted. The saved password is sent as plain text to whatever answers at this address, and anyone on the network path can read it. Approve only for a device you trust on a network you trust."
+	} else if request.Fingerprint == "" && request.Protocol == "ssh" {
 		// Saved before the server could be reached (owner request, v1.21.101).
 		identity = "Not checked yet (the server could not be reached)"
 		identityAdvice = "The first connection shows the server's host key and asks you to trust it before this credential is sent."

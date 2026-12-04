@@ -204,8 +204,20 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 		return req, errors.New("port must be between 1 and 65535")
 	}
 	if req.Type == "telnet" {
-		req.Username, req.Password, req.PrivateKey, req.Passphrase = "", "", "", ""
-		req.CredentialID = ""
+		req.PrivateKey, req.Passphrase = "", ""
+		if req.CredentialID == "" {
+			// Only a saved credential, resolved by the application for an
+			// approved Telnet destination, signs in automatically.
+			req.Username, req.Password, req.AuthMethod = "", "", ""
+			return req, nil
+		}
+		if len(req.Username) > 256 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 {
+			return req, errors.New("enter a Telnet username of at most 256 bytes without control characters")
+		}
+		if len(req.Password) > 16*1024 || strings.ContainsAny(req.Password, "\r\n") {
+			return req, errors.New("the saved Telnet password is too long or contains a line break")
+		}
+		req.AuthMethod = "password"
 		return req, nil
 	}
 	if req.Username == "" || len(req.Username) > 256 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 {

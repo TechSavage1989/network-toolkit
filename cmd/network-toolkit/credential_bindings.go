@@ -32,9 +32,9 @@ type credentialBinding struct {
 func normalizeCredentialBinding(b credentialBinding) (credentialBinding, error) {
 	b.Protocol = strings.ToLower(strings.TrimSpace(b.Protocol))
 	switch b.Protocol {
-	case "ssh", "ftp-explicit", "ftp-implicit":
+	case "ssh", "ftp-explicit", "ftp-implicit", "telnet":
 	default:
-		return b, errors.New("Saved credentials require SSH or encrypted FTPS.")
+		return b, errors.New("Saved credentials require SSH, Telnet or encrypted FTPS.")
 	}
 	b.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(b.Host), "."))
 	if strings.HasPrefix(b.Host, "[") && strings.HasSuffix(b.Host, "]") {
@@ -60,6 +60,8 @@ func normalizeCredentialBinding(b credentialBinding) (credentialBinding, error) 
 	if b.Port == 0 {
 		if b.Protocol == "ssh" {
 			b.Port = 22
+		} else if b.Protocol == "telnet" {
+			b.Port = 23
 		} else if b.Protocol == "ftp-implicit" {
 			b.Port = 990
 		} else {
@@ -75,6 +77,9 @@ func normalizeCredentialBinding(b credentialBinding) (credentialBinding, error) 
 		return b, errors.New("Enter the destination username without control characters.")
 	}
 	b.Fingerprint = strings.TrimSpace(b.Fingerprint)
+	if b.Protocol == "telnet" && b.Fingerprint != "" {
+		return b, errors.New("A Telnet destination has no server identity to pin.")
+	}
 	if b.Fingerprint != "" {
 		if b.Protocol == "ssh" {
 			raw, err := base64.RawStdEncoding.DecodeString(strings.TrimPrefix(b.Fingerprint, "SHA256:"))
@@ -262,11 +267,28 @@ func (a *application) resolveTerminalCredential(ctx context.Context, request ter
 	if request.CredentialID == "" {
 		return request, nil
 	}
-	if request.Type != "" && request.Type != "ssh" {
-		return request, errors.New("Saved credentials may only authenticate SSH terminals.")
+	if request.Type != "" && request.Type != "ssh" && request.Type != "telnet" {
+		return request, errors.New("Saved credentials may only sign in to SSH and Telnet terminals.")
 	}
 	if request.Password != "" || request.PrivateKey != "" || request.Passphrase != "" {
 		return request, errors.New("Choose a saved credential or enter authentication details, not both.")
+	}
+	if request.Type == "telnet" {
+		// Telnet signs in by answering the device's login prompts (owner
+		// request, v1.21.102); only a password approved for this exact Telnet
+		// destination, whose approval warned that Telnet is unencrypted.
+		item, err := a.resolveCredential(ctx, request.CredentialID, credentialBinding{Protocol: "telnet", Host: request.Host, Port: request.Port, Username: request.Username})
+		if err != nil {
+			return request, err
+		}
+		if item.Kind != "password" {
+			return request, errors.New("Telnet sign-in needs a saved password, not an SSH key.")
+		}
+		if strings.ContainsAny(item.Secret, "\r\n") {
+			return request, errors.New("This saved password contains a line break, which Telnet cannot send as a password.")
+		}
+		request.AuthMethod, request.Password = "password", item.Secret
+		return request, nil
 	}
 	item, err := a.resolveCredential(ctx, request.CredentialID, credentialBinding{Protocol: "ssh", Host: request.Host, Port: request.Port, Username: request.Username})
 	if err != nil {
