@@ -31,6 +31,8 @@ Packet capture records this computer's network traffic while a problem happens, 
 2. While it records, try the failing website, app or device once. The recording panel shows the time, the packet count and what to do.
 3. Select **Stop and analyse**.
 
+On Windows versions without Windows Packet Monitor (Windows Server 2016, and Windows 10 before version 2004) capture records with Windows network tracing (`netsh trace`), which is built into Windows, so nothing has to be installed. Packets appear after you stop, and stopping can take up to a minute.
+
 The result starts with a verdict, such as *2 problems found* or *No problems found in this capture*. Each problem has a plain headline (for example *The name files.example.com does not exist*), what it usually means and what to check next. **Technical details** and **View example packets** keep the exact evidence.
 
 **Check a website or device** follows one name or address through the recording, step by step: finding its address, reaching it, connecting and its reply. It shows the step where it stopped. It reads the recording only; nothing is sent.

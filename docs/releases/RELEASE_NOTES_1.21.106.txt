@@ -1,0 +1,11 @@
+Network Toolkit 1.21.106
+
+## What's New
+
+- Packet capture now works on Windows Server 2016 and other Windows versions without Packet Monitor. It records with Windows' own network tracing, which is built in, so nothing needs to be installed.
+
+## Additional Details
+
+- On such a computer Start capture still asks for administrator approval. Packets appear in the list after you press Stop, and stopping can take up to a minute while Windows finishes the trace file. Live view still needs Packet Monitor (Windows Server 2019, Windows 10 2004 and later).
+- If another network trace is already running on the computer, capture says so and leaves that trace alone.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

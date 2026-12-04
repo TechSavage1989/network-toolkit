@@ -235,10 +235,15 @@ function scrollBottom(entry){setFollow(entry,true);withoutInput(entry,()=>{entry
 // In particular, a bare "Press Enter to continue" is ambiguous and is NOT paging.
 function matchPagerLine(text){
  const line=String(text||'').trim();if(!line||line.length>512)return null;
- const marker='(?:-{2,}\\s*More\\s*-{2,}|<---\\s*More\\s*--->|\\(more\\)|More:)';
- const help='(?:,\\s*next page:\\s*Space,\\s*next line:\\s*(?:Enter|Return(?: key)?),\\s*quit:\\s*(?:q|Control-C|Ctrl-C|\\^C))?';
+ const marker='(?:-{2,}\\s*More\\s*-{2,}|<-{2,}\\s*More\\s*-{2,}>|\\(more\\)|More:)';
+ // Vendor help after the marker: ArubaOS-Switch/ProCurve, AOS-CX, ICX/FastIron, Comware.
+ const help='(?:,?\\s*next\\s+page:\\s*(?:Space|<space>)(?:\\s+key)?,\\s*next\\s+line:\\s*(?:Enter|Return|<cr>)(?:\\s+key)?,\\s*quit:\\s*(?:q|Esc|Control-C|Ctrl-C|Ctrl\\+C|\\^C)|\\s+or\\s+\\(q\\)uit|\\s*\\(q\\)uit)?';
  if(new RegExp('^'+marker+help+'$','i').test(line)||/^---\(more(?:\s+\d{1,3}%)?\)---$/i.test(line)||/^--More--\(\d{1,3}%\)$/i.test(line))return {key:'space',signature:line};
+ // Cisco Small Business / SG: "More: <space>,  Quit: q or CTRL+Z, One line: <return>".
+ if(/^More:\s*<space>\s*,\s*Quit:\s*q(?:\s+or\s+CTRL\+Z)?\s*,\s*One\s+line:\s*<return>$/i.test(line))return {key:'space',signature:line};
  if(/^\[?Press\s+(?:the\s+)?space(?:bar)?\s+(?:to\s+continue,?\s*['"]?q['"]?\s+to\s+quit\.?|for\s+(?:the\s+)?(?:next\s+)?page)\]?$/i.test(line))return {key:'space',signature:line};
+ // ExtremeXOS: "Press <SPACE> to continue or <Q> to quit:".
+ if(/^Press\s+<SPACE>\s+to\s+continue\s+or\s+<Q>\s+to\s+quit:?$/i.test(line))return {key:'space',signature:line};
  if(/^Press\s+(?:Enter|Return)\s+(?:for\s+more|for\s+(?:the\s+)?next\s+(?:page|line))$/i.test(line))return {key:'enter',signature:line};
  return null;
 }
@@ -246,8 +251,14 @@ function matchPagerLine(text){
 // xterm remains authoritative for cells/selection/archive. This parser only recognizes
 // bounded pager lines, handling split UTF-8, CSI/OSC, CR overwrite and backspace.
 function createPagerRecognizer(){
- let cells=[],column=0,state='text',sequence='',overflow=false,epoch=0,used=-1,rewrite=false,decoder=new TextDecoder();
- const reset=()=>{cells=[];column=0;overflow=false;rewrite=false;epoch++;};
+ // row is the screen row the line was drawn on when a cursor position set it,
+ // null when unknown (a line feed may have scrolled the screen).
+ let cells=[],column=0,row=null,state='text',sequence='',overflow=false,epoch=0,used=-1,rewrite=false,decoder=new TextDecoder();
+ const reset=()=>{cells=[];column=0;row=null;overflow=false;rewrite=false;epoch++;};
+ // A cursor position on the line's own row (ProCurve parks the cursor at column 1
+ // of its -- MORE -- row with ESC[<row>;1H) moves within the line like CR; another
+ // row starts a new line. A row is never guessed: an unknown row keeps the line.
+ const place=(target,col)=>{if(row!==null&&row!==target){reset();}else{rewrite=true;}row=target;column=Math.max(0,Math.min(4096,col));};
  function csi(final){
   const values=sequence.split(';').map(n=>Number(n)||0),n=values[0]||1;
   if(final==='K'){
@@ -258,8 +269,9 @@ function createPagerRecognizer(){
   else if(final==='G'||final==='`')column=Math.max(0,n-1);
   else if(final==='D')column=Math.max(0,column-n);
   else if(final==='C')column=Math.min(4096,column+n);
-  else if(final==='H'||final==='f'){reset();column=Math.max(0,(values[1]||1)-1);}
-  else if('ABEFd'.includes(final)){reset();}
+  else if(final==='H'||final==='f'){place(values[0]||1,(values[1]||1)-1);}
+  else if(final==='d'){place(n,column);}
+  else if('ABEF'.includes(final)){reset();}
   else if(!'mhlcn'.includes(final)){reset();}
   // SGR, private modes and reports change no visible pager characters.
  }
