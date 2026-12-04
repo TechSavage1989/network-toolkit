@@ -88,6 +88,36 @@ func confirmCredentialDestination(ctx context.Context, request CredentialDestina
 	if err != nil {
 		return false, err
 	}
+	return confirmCredentialText(ctx, text, prompt)
+}
+
+// credentialPromptText is the native question before one of the approval
+// prompts for saved credentials is turned off. Turning a prompt on asks
+// nothing.
+func credentialPromptText(setting string) (string, error) {
+	switch setting {
+	case "approveDestinations":
+		return "Turn off the approval before a saved password or key is used for a new SSH or FTPS destination?\n\nAfter this, saving a credential for a device, or linking it to a connection, no longer asks you here. A saved credential still goes only to the exact host, port and username it was saved for.\n\nApprove only if you made this change in Network Toolkit's Password manager.", nil
+	case "approveTelnet":
+		return "Turn off the approval before a saved password is used for a new Telnet destination?\n\nWARNING: Telnet is not encrypted. The saved password is sent as plain text, and anyone on the network path can read it. After this, no warning is shown when you save a password for a Telnet device.\n\nApprove only if you made this change in Network Toolkit's Password manager.", nil
+	case "askNewHostKeys":
+		return "Trust new SSH host keys without asking?\n\nThe host-key question protects you from a device that pretends to be the one you meant (a man-in-the-middle): without it, the first key any server at that address shows is trusted and remembered, and a saved password is sent to it. A host key that CHANGES for a remembered device is still always refused until you check it.\n\nApprove only if you made this change in Network Toolkit's Password manager.", nil
+	}
+	return "", errors.New("Unknown approval prompt")
+}
+
+func confirmCredentialPrompt(ctx context.Context, setting string, prompt func(string) (bool, error)) (bool, error) {
+	if err := validateCredentialConfirmationContext(ctx); err != nil {
+		return false, err
+	}
+	text, err := credentialPromptText(setting)
+	if err != nil {
+		return false, err
+	}
+	return confirmCredentialText(ctx, text, prompt)
+}
+
+func confirmCredentialText(ctx context.Context, text string, prompt func(string) (bool, error)) (bool, error) {
 	if prompt == nil {
 		return false, errors.New("Native credential confirmation is unavailable")
 	}

@@ -1,0 +1,13 @@
+Network Toolkit 1.21.104
+
+## What's New
+
+- You can now turn off the approval prompts for saved passwords. Look under Password manager, Approval prompts. Every prompt is still on until you turn it off.
+- Asking before trusting a new SSH host key is a separate switch. It protects you from a device pretending to be the one you meant, so leave it on unless you are sure.
+
+## Additional Details
+
+- Three switches: the approval before a saved password or key is used for a new SSH or FTPS device, the approval and plain-text warning for a new Telnet device, and the question before trusting a new SSH host key.
+- Turning a prompt off asks Windows to confirm once. Turning it back on takes effect at once. The choices are shared by the main window and the separate Terminal and Text Editor programs.
+- A saved credential still goes only to the exact host, port and username it was saved for. A host key that changes for a device you already trust is always refused until you check it.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
