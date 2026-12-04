@@ -171,6 +171,25 @@ async function stableCredentialLayout(page){
   // Cancelled approval leaves the new destination unbound.
   denyNext=true;await page.locator('[data-credential-action="approve-current"]').click();await until(()=>responses.some(row=>row.path==='/api/credentials/legacy/bindings'&&row.status===403),'cancelled binding');assert.equal(records.get('legacy').bindings.length,1);
   await page.locator('#con-host').fill('legacy.test');await page.locator('#terminalConnectButton').click();await page.waitForFunction(()=>terminalSessions.has('security-session-1'));noAuth(posts('/api/terminals').at(-1).body);assert.equal(posts('/api/terminals').at(-1).body.credentialId,'legacy');
+  // Telnet (v1.21.102): a password typed in the Telnet form is saved for a
+  // telnet destination behind the approval, and the connection then carries
+  // only the credential reference and the username, never the password.
+  const savesBefore=posts('/api/credentials').length;
+  await page.evaluate(()=>openTerminalConnect({type:'telnet',host:'lab.test',port:23,credentialId:''}));
+  await page.locator('#con-username').fill('operator');await page.locator('#terminalPassword').fill('TYPED_TELNET_PASSWORD_104');
+  assert.match(await page.locator('#terminalCredentialStatus').textContent(),/unencrypted/);
+  if(output)await page.screenshot({path:path.join(output,'telnet-saved-password-form.png')});
+  await page.locator('[data-credential-action="save-current"]').click();
+  await until(()=>posts('/api/credentials').length>savesBefore,'Telnet credential save');
+  const telnetSave=posts('/api/credentials').at(-1).body;
+  assert.equal(telnetSave.kind,'password');assert.equal(telnetSave.secret,'TYPED_TELNET_PASSWORD_104');
+  assert.deepEqual(telnetSave.bindings,[{protocol:'telnet',host:'lab.test',port:23,username:'operator'}]);
+  await page.waitForFunction(()=>!!document.querySelector('#terminalCredentialId')?.value);
+  assert.equal(await page.locator('#terminalPassword').inputValue(),'','The typed Telnet password stays in the form after saving');
+  const telnetConnects=posts('/api/terminals').length;
+  await page.locator('#terminalConnectButton').click();await until(()=>posts('/api/terminals').length>telnetConnects,'Telnet connect');
+  const telnetConnect=posts('/api/terminals').at(-1).body;noAuth(telnetConnect);
+  assert.equal(telnetConnect.type,'telnet');assert.equal(telnetConnect.username,'operator');assert.equal(telnetConnect.credentialId,[...records.values()].find(r=>r.bindings?.[0]?.protocol==='telnet').id);
   // SFTP/FTPS exercise production request builders but all transport is mocked.
   for(const protocol of ['ssh','ftp']){
    const binding=protocol==='ssh'?ssh:ftps;
@@ -225,7 +244,7 @@ async function stableCredentialLayout(page){
   assert.equal((await vaultAction('recover')).ok,true);assert.equal(vaultGeneration,3);assert.equal(vault.state,'unlocked');await assertNativeOnlyEntry();
   denyNext=true;assert.equal((await vaultAction('cleanup-legacy')).ok,false);assert.equal(vault.legacyBackup,true);
   assert.equal((await vaultAction('cleanup-legacy')).ok,true);assert.equal(vault.legacyBackup,false);assert.equal(await page.locator('[data-vault-action="cleanup-legacy"]').count(),0);
-  denyNext=true;assert.equal((await vaultAction('delete-vault')).ok,false);assert.equal(records.size,4);assert.equal(vault.state,'unlocked');
+  denyNext=true;assert.equal((await vaultAction('delete-vault')).ok,false);assert.equal(records.size,5,'four from the manager checks and the Telnet one');assert.equal(vault.state,'unlocked');
   assert.equal((await vaultAction('delete-vault')).ok,true);assert.equal(vault.state,'setup-required');assert.equal(records.size,0);assert.equal(await page.locator('#credentialManagerForm').count(),0);await assertNativeOnlyEntry();
   for(const row of posts('/api/credential-vault'))assert.deepEqual(Object.keys(row.body).filter(key=>key!=='secret'||['setup','unlock','change-password','recover'].includes(row.body.action)).sort(),Object.keys(row.body).sort(),'a secret goes only with a vault form action');
   for(const secret of nativeCanaries)assert(!JSON.stringify({calls,responses,saved}).includes(secret),'Native secret crossed the UI/API fixture boundary');

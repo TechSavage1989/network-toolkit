@@ -23,6 +23,8 @@ type telnetTransport struct {
 	done      chan error
 	errMu     sync.Mutex
 	exitErr   error
+	login     *telnetLogin // saved-credential login, guarded by mu
+	now       func() time.Time
 }
 
 func openTelnet(ctx context.Context, req ConnectRequest, cb transportCallbacks) (transport, error) {
@@ -57,7 +59,11 @@ func openTelnet(ctx context.Context, req ConnectRequest, cb transportCallbacks) 
 // startTelnet also permits tests to use a loopback connection or net.Pipe.
 func startTelnet(ctx context.Context, conn net.Conn, req ConnectRequest, cb transportCallbacks) (*telnetTransport, error) {
 	lifetime, cancel := context.WithCancel(ctx)
-	t := &telnetTransport{conn: conn, ctx: lifetime, cancel: cancel, cb: cb, protocol: newTelnetProtocol(req.Cols, req.Rows, req.Terminal), done: make(chan error, 1)}
+	t := &telnetTransport{conn: conn, ctx: lifetime, cancel: cancel, cb: cb, protocol: newTelnetProtocol(req.Cols, req.Rows, req.Terminal), done: make(chan error, 1), now: time.Now}
+	t.login = newTelnetLogin(req, t.now())
+	if t.login != nil {
+		time.AfterFunc(telnetLoginWindow, func() { t.mu.Lock(); t.dropLoginLocked(); t.mu.Unlock() })
+	}
 	t.mu.Lock()
 	initial := t.protocol.initial()
 	go t.readLoop()
@@ -86,7 +92,13 @@ func (t *telnetTransport) stop(err error) {
 
 func (t *telnetTransport) Close() error {
 	var err error
-	t.closeOnce.Do(func() { t.cancel(); err = t.conn.Close() })
+	t.closeOnce.Do(func() {
+		t.cancel()
+		err = t.conn.Close()
+		t.mu.Lock()
+		t.dropLoginLocked()
+		t.mu.Unlock()
+	})
 	return err
 }
 
@@ -111,6 +123,9 @@ func (t *telnetTransport) readLoop() {
 			_, writeErr := t.writeWireLocked(reply)
 			if len(output) > 0 && t.cb.Output != nil {
 				t.cb.Output(output)
+			}
+			if len(output) > 0 && t.login != nil && t.login.observe(output) {
+				t.scheduleLoginLocked()
 			}
 			t.mu.Unlock()
 			if parseErr != nil {
@@ -199,4 +214,46 @@ func (t *telnetTransport) Resize(cols, rows int) error {
 		t.stop(fmt.Errorf("resize Telnet: %w", err))
 	}
 	return err
+}
+
+func (t *telnetTransport) dropLoginLocked() {
+	if t.login != nil {
+		t.login.clear()
+		t.login = nil
+	}
+}
+
+// scheduleLoginLocked answers the prompt the output ends with once the
+// output has been quiet for telnetLoginSettle.
+func (t *telnetTransport) scheduleLoginLocked() {
+	seq := t.login.seq
+	time.AfterFunc(telnetLoginSettle, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.login == nil || t.login.seq != seq || t.ctx.Err() != nil {
+			return
+		}
+		answer, done := t.login.answer(t.now())
+		if done {
+			t.dropLoginLocked()
+		}
+		if answer == nil {
+			return
+		}
+		defer clear(answer.text)
+		wire, _ := telnetEncode(answer.text, t.protocol.local[tnBinary] == qYes)
+		defer clear(wire)
+		if _, err := t.writeWireLocked(wire); err != nil {
+			t.dropLoginLocked()
+			if t.ctx.Err() == nil {
+				go t.stop(fmt.Errorf("write Telnet: %w", err))
+			}
+			return
+		}
+		// Only the username may be shown, and only where the device does not
+		// echo; the password is never written to the terminal output.
+		if answer.echo && t.protocol.remote[tnEcho] != qYes && t.cb.Output != nil {
+			t.cb.Output(telnetLocalEcho(answer.text))
+		}
+	})
 }

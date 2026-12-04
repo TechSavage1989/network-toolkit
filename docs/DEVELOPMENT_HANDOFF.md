@@ -1,3 +1,10 @@
+# v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
+
+Owner request: save passwords for injection before ever connecting. Saving a credential never contacts the device: an SSH destination is pinned only to an already trusted host key and otherwise saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
+
+Release channel: `beta` (unchanged). This removes the save-time probe that 1.21.101 extended to Legacy SSH: saving no longer contacts the device.
+
+Known limits: not yet checked by hand on Windows or against a real Telnet device; prompt recognition covers whole-line labels (login:, username:, password:, passcode: and similar), so a device with an unusual prompt still needs typing.
 # v1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
 
 Owner report on v1.21.97: an older switch that PuTTY reaches failed with "Could not inspect the SSH server identity" when its credential was saved. The credential binding's host-key inspection (`inspectCredentialDestination`, credential_bindings.go) always used the modern SSH algorithms; it now retries with the Legacy profile after a handshake failure and names the reason in the message. Numbered 1.21.101 because open PRs hold 1.21.98 to 1.21.100.
