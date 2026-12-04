@@ -46,6 +46,12 @@ type Config struct {
 	// and the native main window is verified visible. An error screen does not
 	// qualify. The callback must return promptly.
 	OnReady func()
+	// InstallRuntime, when set, lets the window that explains a missing
+	// WebView2 Runtime install it on the user's click (a button named for
+	// that action). It runs off the UI thread, may take minutes, installs
+	// the runtime and arranges this program's restart; on success the window
+	// closes so the restarted copy can open. Nil keeps the page button.
+	InstallRuntime func() error
 	// NativeFileDragObserver is an optional in-process diagnostic sink. Events
 	// contain only fixed kinds and numeric COM metadata, never source contents,
 	// paths or capabilities. The native host bounds each drag to 128 events.

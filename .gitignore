@@ -21,3 +21,4 @@ SHA256SUMS.txt
 /network-toolkit
 /network-toolkit.exe
 /test-results/
+cmd/network-toolkit/webview2_bootstrapper.exe

@@ -12,6 +12,14 @@ The embedded Windows window disables browser dialogs, password suggestions, deve
 
 ## Interface size
 
+### Own window on Windows Server
+
+Network Toolkit opens in its own window through Microsoft's WebView2 Runtime. Windows Server 2016, 2019 and 2022 never include it, even with Edge installed, so there the app opens in an Edge or Chrome window instead. **Setup installs the runtime** when it is missing, so an installed copy opens in its own window from the first start. A portable copy (or a Setup whose install was blocked) shows **Open in its own window** in the bottom-right corner: it uses Microsoft's small WebView2 installer, which the program carries (no extra file and no program download), checks that Windows confirms it is signed by Microsoft, installs it silently for your account (no administrator approval) and then offers **Restart now**. After that, every start on that computer opens in its own window. **Not now** hides the notice until the next start.
+
+On a server with neither the runtime nor Edge or Chrome, the window that says so offers **Install the WebView2 Runtime**, which does the same and then opens Network Toolkit.
+
+Microsoft's installer gets the runtime from Microsoft's update servers. If a network blocks those too, the notice says so: on a computer that can download it, get the **Evergreen Standalone Installer (x64)** from Microsoft's WebView2 page, copy `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` into the folder of `Network_Toolkit.exe` or into **Downloads** on the server, and choose **Open in its own window** again. The notice names the file it found. Microsoft keeps the runtime up to date afterwards.
+
 On a small or low-resolution display the app scales the whole window down so terminals, results and files get more room. **App settings → General → Interface size** is **Automatic** by default: 100% on displays of about 1920×1000 or larger (after Windows display scaling), smaller in 5% steps on smaller ones (about 65% on a 1280×800 screen), never below 60%. Choose 50% to 125% to set the size yourself. Everything scales together, like zooming a web page; the terminal and editor font sizes still apply on top. The setting is shared by the main window, the Terminal and the Text Editor and their separate windows. When the app opens in Edge or Chrome instead of its own window (Windows Server, or Windows without the WebView2 Runtime), the window opens at that size too, and a new choice applies the next time the app starts.
 
 ## Saved data

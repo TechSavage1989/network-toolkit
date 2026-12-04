@@ -59,6 +59,8 @@ var (
 	wndInvalidateRect   = wndUser32.NewProc("InvalidateRect")
 	wndMessageBox       = wndUser32.NewProc("MessageBoxW")
 	wndSendMessage      = wndUser32.NewProc("SendMessageW")
+	wndSetWindowText    = wndUser32.NewProc("SetWindowTextW")
+	wndEnableWindow     = wndUser32.NewProc("EnableWindow")
 	wndSetTimer         = wndUser32.NewProc("SetTimer")
 	wndKillTimer        = wndUser32.NewProc("KillTimer")
 	wndGetModuleHandle  = wndKernel.NewProc("GetModuleHandleW")
@@ -185,6 +187,7 @@ type hostWindow struct {
 	closeButton      uintptr
 	runtimeButton    uintptr // Opens Microsoft's WebView2 page; shown only when the runtime is missing.
 	runtimeShown     bool
+	runtimeInstalling bool
 	font             uintptr
 	headingFont      uintptr
 	view             *WebView
@@ -732,6 +735,14 @@ func (w *hostWindow) showStartupError(err error) {
 	w.runtimeShown = errors.Is(err, ErrWebViewRuntimeMissing)
 	if w.runtimeShown {
 		w.statusTitle, w.statusText = webViewRuntimeMissingTitle, err.Error()
+		if w.cfg.InstallRuntime != nil {
+			w.statusText = runtimeInstallMessage()
+			if w.runtimeButton != 0 {
+				label := utf16String(webViewInstallButton)
+				wndSetWindowText.Call(w.runtimeButton, uintptr(unsafe.Pointer(label)))
+				runtime.KeepAlive(label)
+			}
+		}
 	}
 	if w.view != nil {
 		observeNativeFileDrag(w.hwnd, "webview-close-enter")
@@ -902,6 +913,10 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 			wndPostMessage.Call(hwnd, wmClose, 0, 0)
 			return 0
 		}
+		if uint16(wparam) == windowRuntimeButton && w.runtimeShown && w.cfg.InstallRuntime != nil {
+			w.installRuntime()
+			return 0
+		}
 		if uint16(wparam) == windowRuntimeButton && w.runtimeShown {
 			if err := openRuntimeDownloadPage(); err != nil {
 				w.showMessage("Network Toolkit", "The browser could not be opened. Open "+WebViewRuntimeDownloadPage+" in a web browser to get the WebView2 Runtime.")
@@ -947,4 +962,35 @@ func nativeError(action string, err error) error {
 		return fmt.Errorf("%s failed", action)
 	}
 	return fmt.Errorf("%s: %w", action, err)
+}
+
+// installRuntime runs the host's runtime install off the UI thread on the
+// user's click, shows its progress in the window and, once it succeeded,
+// closes the window so the restarted copy opens in its own window.
+func (w *hostWindow) installRuntime() {
+	if w.runtimeInstalling || w.isClosing() {
+		return
+	}
+	w.runtimeInstalling = true
+	wndEnableWindow.Call(w.runtimeButton, 0)
+	w.statusTitle = "Installing the WebView2 Runtime"
+	w.statusText = "Microsoft's installer is running. This usually takes a minute or two; Network Toolkit opens again when it has finished."
+	wndInvalidateRect.Call(w.hwnd, 0, 1)
+	install := w.cfg.InstallRuntime
+	go func() {
+		err := install()
+		w.post(func() {
+			w.runtimeInstalling = false
+			if err == nil {
+				w.statusTitle, w.statusText = "The WebView2 Runtime is installed", "Network Toolkit is opening in its own window."
+				wndInvalidateRect.Call(w.hwnd, 0, 1)
+				wndPostMessage.Call(w.hwnd, wmClose, 0, 0)
+				return
+			}
+			w.statusTitle = "The WebView2 Runtime was not installed"
+			w.statusText = err.Error()
+			wndEnableWindow.Call(w.runtimeButton, 1)
+			wndInvalidateRect.Call(w.hwnd, 0, 1)
+		})
+	}()
 }

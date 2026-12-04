@@ -7,8 +7,9 @@ import (
 )
 
 // WebViewRuntimeDownloadPage is Microsoft's page with the WebView2 Runtime
-// installers. The window only opens it in the browser when the user chooses
-// to: the app never downloads or installs the runtime itself.
+// installers. The native window only opens it in the browser when the user
+// chooses to. (The browser window offers to install the runtime itself, on the
+// user's click: cmd/network-toolkit/webview_runtime_install.go.)
 const WebViewRuntimeDownloadPage = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 // ErrWebViewRuntimeMissing reports that no usable registered WebView2 Runtime
@@ -41,6 +42,18 @@ func runtimeMissingMessage(problems []string) string {
 		message += "\n\nDetails: " + strings.Join(problems, "; ")
 	}
 	return message
+}
+
+// webViewInstallButton names the button that installs the runtime when the
+// host can (Config.InstallRuntime).
+const webViewInstallButton = "Install the WebView2 Runtime"
+
+// runtimeInstallMessage explains the missing runtime when the window can
+// install it itself.
+func runtimeInstallMessage() string {
+	return "Network Toolkit opens in its own window through Microsoft's WebView2 Runtime, a free Windows component that Windows Server and some Windows 10 installations do not include. No Microsoft Edge or Google Chrome was found either.\n\n" +
+		"Choose " + webViewInstallButton + ": Network Toolkit runs Microsoft's installer, only after Windows confirms it is signed by Microsoft, installs the runtime for your account (no administrator approval) and opens again. " +
+		"Microsoft's installer downloads the runtime from Microsoft's update servers. Your settings and saved data stay as they are."
 }
 
 // browserHosted is set when the interface runs in an Edge or Chrome window

@@ -41,6 +41,7 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		Activate:             activate,
 		OnClosing:            onClosing,
 		OnReady:              onReady,
+		InstallRuntime:       appWebViewInstall,
 	})
 	if err != nil {
 		platform.NotifyFatal("Unable to open Network Toolkit.\n\n" + err.Error())

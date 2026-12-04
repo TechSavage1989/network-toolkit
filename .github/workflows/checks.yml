@@ -657,14 +657,22 @@ jobs:
         run: node --test scripts/*.test.cjs
       - name: Embed Windows icon and version resources
         run: python3 scripts/build_windows_resources.py
+      # A stand-in for Microsoft's WebView2 online installer, so the programs
+      # and Setup carry it as in a release (webview_bootstrapper_embed_windows.go,
+      # windows.nsi). It is not a runnable program: should a runner ever lack the
+      # runtime, both install paths fail to start it and say so.
+      - name: Make a stand-in for the WebView2 online installer
+        run: mkdir -p build && { printf 'MZ'; head -c 4094 /dev/zero; } > build/webview2-bootstrapper-standin.exe
       - name: Build Windows x64 GUI application and Linux x86_64/aarch64 programs
+        env:
+          NTK_WEBVIEW2_BOOTSTRAPPER: build/webview2-bootstrapper-standin.exe
         run: sh ./build.sh
       - name: Install the Windows setup compiler
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends nsis
       - name: Rehearse release packaging (Windows assets and Linux archives)
         run: |
           REVIEW_VERSION=$(node -p "require('./package.json').version")
-          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit
+          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit --webview2-bootstrapper build/webview2-bootstrapper-standin.exe
           python3 scripts/github_release.py verify --tag "v${REVIEW_VERSION}"
       - uses: actions/upload-artifact@v7
         with:

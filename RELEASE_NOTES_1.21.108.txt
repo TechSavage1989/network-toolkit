@@ -1,0 +1,13 @@
+Network Toolkit 1.21.108
+
+## What's New
+
+- On Windows Server, Network Toolkit now opens in its own window instead of a Microsoft Edge window. Setup installs the missing Microsoft component for you, and a portable copy offers Open in its own window, which installs it with one click and restarts the app.
+- The portable program carries the small Microsoft installer it needs, so there is nothing extra to copy. Only if a network also blocks Microsoft's update servers does the app tell you which Microsoft file to copy onto the server.
+
+## Additional Details
+
+- The missing component is Microsoft's WebView2 Runtime, which Windows Server never includes, even with Edge installed. Microsoft keeps it up to date once it is installed.
+- The installer runs only after Windows confirms it is signed by Microsoft, and installs for your account without administrator approval.
+- To install without downloading, put Microsoft's MicrosoftEdgeWebView2RuntimeInstallerX64.exe (Evergreen Standalone Installer, x64) next to Network_Toolkit.exe or in Downloads.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

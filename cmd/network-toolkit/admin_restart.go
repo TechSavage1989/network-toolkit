@@ -155,6 +155,26 @@ func (a *application) startAdminRestart() error {
 	case a.views != nil && a.views.count() > 0, a.editorViews != nil && a.editorViews.hasLiveViews():
 		return errAdminRestartWindows
 	}
+	return a.startReopen(a.launchAdminRestart)
+}
+
+// startPlainRestart starts this program again normally (no administrator
+// approval) through the same waiting copy: used after the WebView2 Runtime
+// was installed, so the new copy opens in its own window.
+func (a *application) startPlainRestart() error {
+	switch {
+	case !adminRestartSupported():
+		return errors.New("Restarting is available on Windows only.")
+	case a.windowMode != "main" && a.windowMode != "terminal" && a.windowMode != standaloneEditorMode:
+		return errors.New("Restart Network Toolkit from its main window.")
+	case a.views != nil && a.views.count() > 0, a.editorViews != nil && a.editorViews.hasLiveViews():
+		return errors.New("Close the popped-out Terminal and Text Editor windows first.")
+	}
+	return a.startReopen(a.launchPlainRestart)
+}
+
+// startReopen starts the one waiting copy of this process.
+func (a *application) startReopen(launch func() (string, error)) error {
 	s := &adminRestartState
 	s.mu.Lock()
 	if s.running {
@@ -168,7 +188,7 @@ func (a *application) startAdminRestart() error {
 	if previous != "" {
 		adminRestartCancelDir(previous)
 	}
-	dir, err := a.launchAdminRestart()
+	dir, err := launch()
 	s.mu.Lock()
 	s.running = false
 	s.dir = dir

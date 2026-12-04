@@ -103,8 +103,21 @@ jobs:
       - name: Embed Windows icon and version resources
         if: steps.release.outputs.publish == 'true'
         run: python3 scripts/build_windows_resources.py
+      # The Windows programs and Setup carry Microsoft's WebView2 online
+      # installer (the Evergreen Bootstrapper), so Windows Server opens the app
+      # in its own window without extra files. The sign-package job refuses it
+      # unless Windows reports a valid Microsoft signature, before anything is
+      # signed or published.
+      - name: Download Microsoft's WebView2 online installer
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          mkdir -p build/webview2
+          curl --fail --location --proto '=https' --max-redirs 5 --max-filesize 16777216 -o build/webview2/MicrosoftEdgeWebview2Setup.exe "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+          head -c 2 build/webview2/MicrosoftEdgeWebview2Setup.exe | grep -q MZ
       - name: Build Windows x64 GUI application and Linux x86_64/aarch64 programs
         if: steps.release.outputs.publish == 'true'
+        env:
+          NTK_WEBVIEW2_BOOTSTRAPPER: build/webview2/MicrosoftEdgeWebview2Setup.exe
         run: sh ./build.sh
       - name: Upload the built, unsigned programs for signing and packaging
         if: steps.release.outputs.publish == 'true'
@@ -117,6 +130,7 @@ jobs:
             build/Network_Toolkit_Terminal.exe
             build/linux-amd64/network-toolkit
             build/linux-arm64/network-toolkit
+            build/webview2/MicrosoftEdgeWebview2Setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -163,6 +177,19 @@ jobs:
         with:
           name: release-binaries
           path: build
+      # Setup carries Microsoft's WebView2 online installer (the Evergreen
+      # Bootstrapper) and runs it where the runtime is missing, so the app opens
+      # in its own window on Windows Server. Only a file Windows confirms is
+      # validly signed by Microsoft Corporation is carried.
+      - name: Verify Microsoft's signature on the WebView2 online installer the programs carry
+        shell: pwsh
+        run: |
+          $path = "build/webview2/MicrosoftEdgeWebview2Setup.exe"
+          $signature = Get-AuthenticodeSignature -FilePath $path
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') {
+            throw "The WebView2 installer is not validly signed by Microsoft: $($signature.Status) $($signature.SignerCertificate.Subject)"
+          }
+          Write-Host "WebView2 installer: $((Get-Item $path).Length) bytes, signed by $($signature.SignerCertificate.Subject)"
       - name: Sign in to Azure with OIDC (no stored password)
         uses: azure/login@v2
         with:
@@ -180,6 +207,7 @@ jobs:
           python scripts/github_release.py package --tag "$env:RELEASE_TAG" `
             --exe "build/Network_Toolkit.exe" --editor-exe "build/Network_Toolkit_TextEditor.exe" --terminal-exe "build/Network_Toolkit_Terminal.exe" `
             --linux-x86-64 "build/linux-amd64/network-toolkit" --linux-aarch64 "build/linux-arm64/network-toolkit" `
+            --webview2-bootstrapper "build/webview2/MicrosoftEdgeWebview2Setup.exe" `
             --sign "$sign"
           if (Test-Path "dist/Network_Toolkit_${env:RELEASE_VERSION}_Windows_x64_Setup.exe") {
             "windows_setup=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

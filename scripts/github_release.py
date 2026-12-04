@@ -277,6 +277,22 @@ def signer_from_command(command):
     return sign
 
 
+# Microsoft's WebView2 online installer (the Evergreen Bootstrapper) that Setup
+# carries and runs silently where the runtime is missing (Windows Server never
+# has it; windows.nsi, WEBVIEW2_BOOTSTRAPPER). The release workflow downloads
+# it from Microsoft's fixed link and checks its Microsoft signature first;
+# `package --sign` refuses to build Setup without it.
+WEBVIEW2_BOOTSTRAPPER = None
+WEBVIEW2_BOOTSTRAPPER_LIMIT = 16 * 1024 * 1024
+
+
+def check_webview2_bootstrapper(path):
+    data = Path(path).read_bytes()
+    require(data[:2] == b'MZ' and 0 < len(data) <= WEBVIEW2_BOOTSTRAPPER_LIMIT,
+            'The WebView2 bootstrapper must be a Windows program of at most 16 MiB')
+    return Path(path).resolve()
+
+
 def package_windows_setup(exe, current, output, programs=None, sign=None):
     setup = output / windows_setup_name(current)
     temporary = setup.with_name(setup.name + '.building')
@@ -287,6 +303,7 @@ def package_windows_setup(exe, current, output, programs=None, sign=None):
         subprocess.run(['makensis', option + 'WX', f'{option}DAPP_VERSION={current}', f'{option}DAPP_EXE={exe.resolve()}',
                         f'{option}DEDITOR_EXE={programs[EDITOR_EXE].resolve()}', f'{option}DTERMINAL_EXE={programs[TERMINAL_EXE].resolve()}',
                         f'{option}DSETUP_EXE={temporary.resolve()}', f'{option}DAPP_ICON={ROOT / "assets/Network_Toolkit_Icon.ico"}',
+                        *([f'{option}DWEBVIEW2_BOOTSTRAPPER={check_webview2_bootstrapper(WEBVIEW2_BOOTSTRAPPER)}'] if WEBVIEW2_BOOTSTRAPPER else []),
                         str(ROOT / 'scripts/installer/windows.nsi')], check=True, cwd=ROOT)
         if sign:
             sign(temporary)
@@ -548,6 +565,7 @@ def main():
                                      help=f'Linux {arch} executable')
             command.add_argument('--allow-untracked-source', action='store_true', help='Explicit local setup/testing only')
             command.add_argument('--sign', default='', help='Command that signs a Windows PE file in place: run as "<command> <path>" on each program and on Setup')
+            command.add_argument('--webview2-bootstrapper', type=Path, help="Microsoft's signed WebView2 online installer for Setup to carry (required with --sign)")
         if name == 'publish':
             command.add_argument('--repo', required=True)
     args = parser.parse_args()
@@ -560,6 +578,9 @@ def main():
             prepare(args.tag, args.default_branch, args.revision, args.expected_old_commit, args.expected_old_manifest, args.expected_new_commit)
     elif args.command == 'package':
         programs = {name: path for name, path in ((EDITOR_EXE, args.editor_exe), (TERMINAL_EXE, args.terminal_exe)) if path}
+        global WEBVIEW2_BOOTSTRAPPER
+        require(bool(args.webview2_bootstrapper) or not args.sign, 'A signed release Setup must carry the WebView2 bootstrapper: pass --webview2-bootstrapper')
+        WEBVIEW2_BOOTSTRAPPER = check_webview2_bootstrapper(args.webview2_bootstrapper) if args.webview2_bootstrapper else None
         package(args.exe, args.output_dir.resolve(), args.tag, args.allow_untracked_source,
                 {arch: getattr(args, 'linux_' + arch) for arch, _ in LINUX_ARCHES}, programs,
                 signer_from_command(args.sign))
