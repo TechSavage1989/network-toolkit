@@ -15,7 +15,7 @@ import (
 // 2004). Its events come from the Microsoft-Windows-NDIS-PacketCapture
 // provider. Event 1001 (packet fragment) carries, in order: MiniportIfIndex
 // (UInt32), LowerIfIndex (UInt32), FragmentSize (UInt32) and FragmentSize
-// bytes of the frame. The keywords say the media type, the direction and
+// bytes of the frame, then on newer Windows more fields that are not packet data. The keywords say the media type, the direction and
 // whether the event starts or ends a packet (only Windows before 8.1 split a
 // packet over several events). This mirrors Microsoft's etl2pcapng (MIT).
 var ndisCapProvider = [16]byte{0x6e, 0x00, 0xd6, 0x2e, 0x29, 0x47, 0x09, 0x46, 0xb4, 0x23, 0x3e, 0xe7, 0xbc, 0xd6, 0x78, 0xef} // {2ED6006E-4729-4609-B423-3EE7BCD678EF} as a Windows GUID in memory
@@ -61,7 +61,9 @@ func (a *ndisCapAssembler) add(ev ndisCapEvent) (capture.Record, bool) {
 	miniport := binary.LittleEndian.Uint32(ev.UserData)
 	lower := binary.LittleEndian.Uint32(ev.UserData[4:])
 	size := binary.LittleEndian.Uint32(ev.UserData[8:])
-	if uint64(size) != uint64(len(ev.UserData)-12) {
+	// Newer Windows versions add fields after the fragment (16 bytes on
+	// Windows Server 2022); only the fragment is the packet.
+	if uint64(size) > uint64(len(ev.UserData)-12) {
 		a.Lost++
 		a.pending = nil
 		return capture.Record{}, false
@@ -79,7 +81,7 @@ func (a *ndisCapAssembler) add(ev ndisCapEvent) (capture.Record, bool) {
 		a.pending = nil
 		return capture.Record{}, false
 	}
-	a.pending = append(a.pending, ev.UserData[12:]...)
+	a.pending = append(a.pending, ev.UserData[12:12+int(size)]...)
 	if ev.Keyword&ndisKeywordPacketEnd == 0 {
 		return capture.Record{}, false
 	}

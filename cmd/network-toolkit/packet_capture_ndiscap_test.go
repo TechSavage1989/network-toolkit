@@ -76,6 +76,11 @@ func TestNDISCaptureEventsBecomeRecords(t *testing.T) {
 	if !ok || string(r.Data) != string(frame) || r.Direction != "in" || r.Interface != "Interface 9" {
 		t.Fatalf("multi-event packet: ok=%v %+v", ok, r)
 	}
+	// Windows Server 2022 adds 16 bytes after the fragment.
+	trailing := append(ndisFragment(7, 7, frame), make([]byte, 16)...)
+	if r, ok := a.add(ndisCapEvent{Provider: ndisCapProvider, ID: 1001, Keyword: ndisKeywordPacketStart | ndisKeywordPacketEnd, UserData: trailing}); !ok || string(r.Data) != string(frame) {
+		t.Fatalf("fields after the fragment: ok=%v %d bytes", ok, len(r.Data))
+	}
 	// Wireless and mobile broadband media types.
 	if r, _ := a.add(ndisCapEvent{Provider: ndisCapProvider, ID: 1001, Keyword: ndisKeywordPacketStart | ndisKeywordPacketEnd | ndisKeyword80211, UserData: ndisFragment(7, 7, frame)}); r.LinkType != 105 {
 		t.Fatalf("802.11 link type %d", r.LinkType)
@@ -98,7 +103,7 @@ func TestNDISCaptureEventsBecomeRecords(t *testing.T) {
 	bad := ndisFragment(7, 7, frame)
 	binary.LittleEndian.PutUint32(bad[8:], uint32(len(frame)+1))
 	if _, ok := a.add(ndisCapEvent{Provider: ndisCapProvider, ID: 1001, Keyword: ndisKeywordPacketStart | ndisKeywordPacketEnd, UserData: bad}); ok || a.Lost != lost+1 {
-		t.Fatal("a fragment whose size disagrees with its data must be counted lost")
+		t.Fatal("a fragment larger than its data must be counted lost")
 	}
 	if _, ok := a.add(ndisCapEvent{Provider: ndisCapProvider, ID: 1001, Keyword: ndisKeywordPacketEnd, UserData: []byte{1, 2}}); ok || a.Lost != lost+2 {
 		t.Fatal("a truncated event must be counted lost")
