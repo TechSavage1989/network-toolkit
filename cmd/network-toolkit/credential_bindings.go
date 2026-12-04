@@ -17,6 +17,8 @@ import (
 	"networktoolkit/internal/diag"
 	"networktoolkit/internal/model"
 	"networktoolkit/internal/terminal"
+
+	"golang.org/x/crypto/ssh"
 )
 
 const maxCredentialBindings = 32
@@ -124,11 +126,35 @@ func inspectCredentialDestination(ctx context.Context, b credentialBinding) (str
 	if b.Protocol != "ssh" {
 		return "", nil
 	}
-	probe, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	result, err := diag.Run(probe, model.Request{Tool: "sftp", Target: b.Host, Options: map[string]any{"operation": "fingerprint", "port": b.Port, "timeoutMs": 10000}}, nil)
+	// Older switches offer only the key exchanges, host-key algorithms or
+	// ciphers of the Terminal's Legacy compatibility. A binding has no
+	// compatibility of its own, so when the modern handshake fails the
+	// inspection asks again with the legacy one. Such a server usually just
+	// closes the connection when nothing matches, so any handshake failure
+	// (not a failed dial or a cancel) counts. Only the host key is read and
+	// nothing is authenticated. Legacy appends to the modern lists, so a server
+	// that both profiles reach presents the same key to either.
+	var result model.Result
+	var err error
+	var reason error
+	for _, compatibility := range []string{terminal.SSHCompatibilityModern, terminal.SSHCompatibilityLegacy} {
+		probe, cancel := context.WithTimeout(ctx, 12*time.Second)
+		result, err = diag.Run(probe, model.Request{Tool: "sftp", Target: b.Host, Options: map[string]any{"operation": "fingerprint", "port": b.Port, "timeoutMs": 10000, "sshCompatibility": compatibility}}, nil)
+		cancel()
+		if err == nil {
+			break
+		}
+		var negotiation *ssh.AlgorithmNegotiationError
+		if reason == nil || errors.As(err, &negotiation) {
+			reason = err
+		}
+		var dial *net.OpError
+		if ctx.Err() != nil || (errors.As(err, &dial) && dial.Op == "dial") {
+			break
+		}
+	}
 	if err != nil {
-		return "", errors.New("Could not inspect the SSH server identity. Verify the target and try approving it again.")
+		return "", fmt.Errorf("Could not inspect the SSH server identity (%s). Verify the target and try approving it again.", inspectFailureReason(reason))
 	}
 	data, ok := result.Data.(map[string]any)
 	if !ok {
@@ -139,6 +165,35 @@ func inspectCredentialDestination(ctx context.Context, b credentialBinding) (str
 		return "", errors.New("SSH server did not supply a host-key fingerprint.")
 	}
 	return fingerprint, nil
+}
+
+// inspectFailureReason names why the identity probe failed in plain words,
+// without the address (the user already sees the target).
+func inspectFailureReason(err error) string {
+	var negotiation *ssh.AlgorithmNegotiationError
+	switch {
+	case errors.As(err, &negotiation):
+		offered := strings.Join(negotiation.RequestedAlgorithms, ", ")
+		if len(offered) > 200 {
+			offered = offered[:200] + "…"
+		}
+		return "no common SSH " + negotiation.What + " algorithm; the server offers " + offered
+	case errors.Is(err, context.DeadlineExceeded):
+		return "the server did not answer in time"
+	}
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "refused"):
+		return "the connection was refused"
+	case strings.Contains(text, "timeout") || strings.Contains(text, "timed out"):
+		return "the server did not answer in time"
+	case strings.Contains(text, "EOF") || strings.Contains(text, "reset"):
+		return "the server closed the connection during the SSH handshake"
+	}
+	if len(text) > 200 {
+		text = text[:200] + "…"
+	}
+	return text
 }
 
 func (a *application) hydrateCredentialBindings(ctx context.Context, before, after []credentialBinding) ([]credentialBinding, error) {

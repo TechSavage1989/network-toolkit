@@ -1,3 +1,9 @@
+## 1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
+
+- Owner report on v1.21.97 (Windows Server 2016, an older switch that PuTTY reaches over SSH): "Could not inspect the SSH server identity. Verify the target and try approving it again." in both Modern and Legacy. Saving a credential binding inspects the SSH host key through the SFTP `fingerprint` probe, which never passed `sshCompatibility` and so always used the modern algorithms; a device that offers only legacy key exchanges, `ssh-rsa` or `aes128-cbc` failed there whatever the terminal's choice. `inspectCredentialDestination` now asks again with the Legacy profile after any handshake failure that is not a failed dial or a cancel (such servers usually close the connection rather than report a mismatch). Legacy only appends to the modern lists, so a server both profiles reach presents the same key.
+- The message now carries the reason (`inspectFailureReason`: no common algorithm with what the server offers, closed during the handshake, refused, no answer in time), never the address.
+- Checks: `TestCredentialInspectionReachesLegacyOnlyServers` (a server with only `diffie-hellman-group14-sha1` and `aes128-cbc`; fails on 1.21.97), `TestCredentialInspectionNamesWhyItFailed`, `TestInspectFailureReasonNamesTheServerOffer`.
+
 ## 1.21.100 Beta 1 - Settings save again after a display-name revision refusal
 
 - Owner report on v1.21.97 (Windows Server 2016): "Your last changes are not saved: Display-name revision is newer than the stored record. Reload settings before saving." stayed on screen. A session without a saved-connection id at the endpoint of one saved connection was given the revision of a newer recent entry (`terminalDisplaySession` took the highest revision of either list); the page's `sync` stored it on the saved connection, and `reconcileTerminalDisplayNames` refused every later save until a restart.

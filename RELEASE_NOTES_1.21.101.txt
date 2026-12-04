@@ -1,0 +1,11 @@
+Network Toolkit 1.21.101
+
+## What's New
+
+- Saving a password for an older switch or router that only speaks older SSH settings (PuTTY connects, Network Toolkit said "Could not inspect the SSH server identity") now works: the app reads the device's identity with its Legacy SSH settings when the modern ones fail.
+- When the identity still cannot be read, the message now says why, for example that the server closed the connection or which settings the server offers.
+
+## Additional Details
+
+- Saving a credential for an SSH device reads the device's host-key fingerprint first, so you can approve it. That check always used the modern SSH settings, even for devices that need Legacy, and failed before the connection could start. It now tries Legacy when the modern handshake fails. Only the host key is read; no user name or password is sent.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
