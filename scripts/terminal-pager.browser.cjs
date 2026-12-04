@@ -80,6 +80,19 @@ async function shot(name,fullPage=false){if(!out)return;const file=path.join(out
  await page.evaluate(()=>entry._ntSessionPrefs.pagerKey='enter');await receive('\r\x1b[2KTHIRD\r\n'+"-- MORE --, next page: Space, next line: Enter, quit: Control-C");assert.deepEqual(await keys(),[' ',' ','\r']);
  pass('Cisco IOS/ASA and ArubaOS-Switch-style prompts use default Space and explicit Enter override');
 
+ {
+  // ArubaOS-Switch / ProCurve over Telnet (owner report on v1.21.97): the prompt is drawn on the
+  // bottom row and the cursor is parked at that row's first column with a cursor position.
+  await fresh();const rows=await page.evaluate(()=>entry.xterm.rows),at='\x1b['+rows+';1H',more='-- MORE --, next page: Space, next line: Enter, quit: Control-C';
+  await command('show logging');await receive('\r\nI 01/01/90 00:01:08 ports: port D3 is now on-line\r\n'+at+'\x1b[2K'+more+at+'\x1b[?25h');
+  assert.deepEqual(await keys(),[' '],'The parked cursor must not hide the prompt');
+  await receive(at);assert.deepEqual(await keys(),[' '],'Parking the cursor again is the same prompt');
+  await receive(at+'\x1b[2KI 01/01/90 00:01:08 ports: port D2 is now on-line\r\n'+at+more+at);assert.deepEqual(await keys(),[' ',' ']);
+  await receive(at+'\x1b[2KI 01/01/90 00:01:09 ports: port E19 is now on-line\r\nswitch# ');
+  const text=await capture();assert(!/MORE/.test(text),'The pager line stays out of the output: '+text);assert(/port D3[\s\S]*port D2[\s\S]*port E19/.test(text),text);
+  pass('ArubaOS-Switch / ProCurve Telnet prompt with the cursor parked on its row advances once per page');
+ }
+
  for(const key of ['Space','Enter','q','Control+c']){
   await fresh({autoPager:false});await command('show paged');await receive('\r\nBEFORE\r\n'+prompt);await page.keyboard.press(key);await settle();assert.equal(await count(),1);assert.equal(await page.evaluate(()=>!!entry._ntInputDraft),false,'Manual '+key+' must not start another command draft');
   await receive('\r\x1b[2KAFTER\r\nswitch# ');assert.equal(await capture(),'BEFORE\nAFTER');assert.deepEqual(await keys(),[]);

@@ -1,3 +1,11 @@
+# v1.21.107 Beta 1 - Auto pager pages ProCurve output over Telnet
+
+Owner report on v1.21.97: Auto pager stopped at the ArubaOS-Switch (ProCurve) "-- MORE --, next page: Space, next line: Enter, quit: Control-C" prompt over Telnet. The switch parks the cursor on the prompt row with `ESC[<row>;1H`, which the pager recognizer treated as a new line. The recognizer now tracks the row a cursor position set and only starts a new line on a different row. A few more vendor prompts are recognized.
+
+Release channel: `beta` (unchanged). Versions 1.21.98 to 1.21.106 went to other work.
+
+Known limits: the exact ProCurve byte sequence is inferred from the screenshot (cursor parked at column 1 of the prompt row) and known ProCurve output; not checked against a live switch. A prompt drawn after a line feed and then left by a cursor position to another row keeps counting as the current line until new text is written.
+
 # v1.21.106 Beta 1 - Packet capture on Windows without Packet Monitor
 
 Owner report on v1.21.97: packet capture was unavailable on Windows Server 2016, which has no Packet Monitor; the owner needs capture on any server without setup. Without Packet Monitor, capture now records through `netsh trace` (built in) and reads the ETL file with the Windows event trace API. Nothing is installed. Numbered 1.21.106 because open PRs hold 1.21.103 to 1.21.105.

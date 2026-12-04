@@ -1,0 +1,12 @@
+Network Toolkit 1.21.107
+
+## What's New
+
+- Auto pager now pages through ArubaOS-Switch (ProCurve) output such as show logging over Telnet, where it used to stop at "-- MORE --, next page: Space, next line: Enter, quit: Control-C".
+- Auto pager also recognizes a few more switch prompts, such as "--More-- or (q)uit" and "Press <SPACE> to continue or <Q> to quit:".
+
+## Additional Details
+
+- These switches move the cursor back to the start of the MORE line after drawing it. Auto pager now treats a cursor move within the same line like a carriage return, so the prompt is still seen, and it still advances only once per prompt.
+- Newly recognized prompts: Dell, EdgeSwitch and Netgear "--More-- or (q)uit", Cisco Small Business "More: <space>,  Quit: q or CTRL+Z, One line: <return>", ExtremeXOS "Press <SPACE> to continue or <Q> to quit:", and "quit: Ctrl+C" or "Return key" in the Aruba-style help text. A prompt must fill the whole line, so ordinary output and yes/no questions are never answered.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
