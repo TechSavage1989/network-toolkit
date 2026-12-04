@@ -56,6 +56,10 @@ type knownHostStore struct {
 	// lock orders changes to the file between those apps (nil in tests of a
 	// single store). It is held only while the file is read and replaced.
 	lock func() (func(), error)
+	// trustNew, when it says so, trusts and remembers a host key never seen
+	// for its address without asking (the Password manager's "Ask before
+	// trusting a new SSH host key" turned off). A changed key always asks.
+	trustNew func() bool
 }
 
 func loadKnownHostStore(dataDir string) (*knownHostStore, error) {
@@ -208,6 +212,17 @@ func decodeKnownHosts(raw []byte, entries map[string]knownHostEntry) error {
 	return nil
 }
 
+// SetTrustNewHostKeys sets the choice of trusting new SSH host keys without
+// asking. A changed host key is never affected.
+func (m *Manager) SetTrustNewHostKeys(trust func() bool) {
+	if m.known == nil {
+		return
+	}
+	m.known.mu.Lock()
+	m.known.trustNew = trust
+	m.known.mu.Unlock()
+}
+
 // SetKnownHostLock supplies the lock that orders changes to the trust file
 // between the apps of one data folder.
 func (m *Manager) SetKnownHostLock(lock func() (func(), error)) {
@@ -313,8 +328,13 @@ func (s *knownHostStore) verify(ctx context.Context, endpoint string, key ssh.Pu
 		challenge.PreviousFingerprints = []string{previous.Fingerprint}
 		challenge.Actions = []string{"reject", "replace"}
 	}
-	reply, err := prompt(ctx, challenge)
-	if err != nil {
+	s.mu.Lock()
+	trustNew := s.trustNew
+	s.mu.Unlock()
+	var reply PromptReply
+	if !exists && trustNew != nil && trustNew() {
+		reply = PromptReply{Action: "save"}
+	} else if reply, err = prompt(ctx, challenge); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
