@@ -21,7 +21,7 @@ import (
 
 func TestSSHCompatibilityPolicyIsFinitePerConnection(t *testing.T) {
 	baseline := ssh.SupportedAlgorithms()
-	modern := sshAlgorithmPolicy(SSHCompatibilityModern)
+	modern := sshAlgorithmPolicy(SSHCompatibilityStrict)
 	wantHosts := []string{}
 	for _, algorithm := range baseline.HostKeys {
 		if !strings.Contains(algorithm, "-cert-") {
@@ -30,51 +30,53 @@ func TestSSHCompatibilityPolicyIsFinitePerConnection(t *testing.T) {
 	}
 	if !reflect.DeepEqual(modern.KeyExchanges, baseline.KeyExchanges) || !reflect.DeepEqual(modern.Ciphers, baseline.Ciphers) ||
 		!reflect.DeepEqual(modern.MACs, baseline.MACs) || !reflect.DeepEqual(modern.HostKeys, wantHosts) {
-		t.Fatal("modern policy changed")
+		t.Fatal("strict policy changed")
 	}
-	legacy := sshAlgorithmPolicy(SSHCompatibilityLegacy)
+	auto := sshAlgorithmPolicy(SSHCompatibilityAuto)
 	wantKex := append(slices.Clone(modern.KeyExchanges), ssh.InsecureKeyExchangeDH14SHA1, ssh.InsecureKeyExchangeDHGEXSHA1, ssh.InsecureKeyExchangeDH1SHA1)
-	if !reflect.DeepEqual(legacy.KeyExchanges, wantKex) ||
-		!reflect.DeepEqual(legacy.Ciphers, append(slices.Clone(modern.Ciphers), ssh.InsecureCipherAES128CBC)) ||
-		!reflect.DeepEqual(legacy.HostKeys, append(slices.Clone(modern.HostKeys), ssh.KeyAlgoRSA)) ||
-		!reflect.DeepEqual(legacy.MACs, modern.MACs) {
-		t.Fatal("legacy profile did not append exactly its finite allowlist")
+	if !reflect.DeepEqual(auto.KeyExchanges, wantKex) ||
+		!reflect.DeepEqual(auto.Ciphers, append(slices.Clone(modern.Ciphers), ssh.InsecureCipherAES128CBC, ssh.InsecureCipherTripleDESCBC)) ||
+		!reflect.DeepEqual(auto.HostKeys, append(slices.Clone(modern.HostKeys), ssh.KeyAlgoRSA, ssh.InsecureKeyAlgoDSA)) ||
+		!reflect.DeepEqual(auto.MACs, append(slices.Clone(modern.MACs), ssh.InsecureHMACSHA196)) {
+		t.Fatal("automatic policy did not append exactly its finite list after the modern algorithms")
 	}
-	for _, denied := range []string{ssh.InsecureKeyAlgoDSA, ssh.InsecureCertAlgoDSAv01, ssh.CertAlgoRSAv01, ssh.InsecureCipherTripleDESCBC, ssh.InsecureCipherRC4, ssh.InsecureCipherRC4128, ssh.InsecureCipherRC4256, ssh.InsecureHMACSHA196} {
-		for _, list := range [][]string{legacy.KeyExchanges, legacy.HostKeys, legacy.Ciphers, legacy.MACs} {
+	for _, denied := range []string{ssh.InsecureCertAlgoDSAv01, ssh.CertAlgoRSAv01, ssh.InsecureCipherRC4, ssh.InsecureCipherRC4128, ssh.InsecureCipherRC4256, "none"} {
+		for _, list := range [][]string{auto.KeyExchanges, auto.HostKeys, auto.Ciphers, auto.MACs} {
 			if slices.Contains(list, denied) {
-				t.Fatalf("legacy policy included forbidden algorithm %q", denied)
+				t.Fatalf("automatic policy included forbidden algorithm %q", denied)
 			}
 		}
 	}
-	legacy.KeyExchanges[0], legacy.Ciphers[0], legacy.HostKeys[0], legacy.MACs[0] = "changed", "changed", "changed", "changed"
-	if !reflect.DeepEqual(sshAlgorithmPolicy(SSHCompatibilityModern), modern) || !reflect.DeepEqual(ssh.SupportedAlgorithms(), baseline) {
+	// Every value an earlier version saved means Automatic.
+	for _, saved := range []string{"", "modern", "legacy"} {
+		if !reflect.DeepEqual(sshAlgorithmPolicy(saved), sshAlgorithmPolicy(SSHCompatibilityAuto)) {
+			t.Fatalf("saved value %q is not Automatic", saved)
+		}
+	}
+	auto.KeyExchanges[0], auto.Ciphers[0], auto.HostKeys[0], auto.MACs[0] = "changed", "changed", "changed", "changed"
+	if !reflect.DeepEqual(sshAlgorithmPolicy(SSHCompatibilityStrict), modern) || !reflect.DeepEqual(ssh.SupportedAlgorithms(), baseline) {
 		t.Fatal("a per-connection policy changed library or subsequent connection defaults")
 	}
 }
 
 func TestSSHCompatibilityNormalizationAndSessionPolicy(t *testing.T) {
-	for _, profile := range []string{"", SSHCompatibilityModern, SSHCompatibilityLegacy} {
+	for profile, want := range map[string]string{"": SSHCompatibilityAuto, "modern": SSHCompatibilityAuto, "legacy": SSHCompatibilityAuto, SSHCompatibilityAuto: SSHCompatibilityAuto, SSHCompatibilityStrict: SSHCompatibilityStrict} {
 		req := terminalRequest()
 		req.SSHCompatibility = profile
 		got, err := normalizeRequest(req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := profile
-		if want == "" {
-			want = SSHCompatibilityModern
-		}
 		if got.SSHCompatibility != want {
-			t.Fatalf("normalized profile %q, want %q", got.SSHCompatibility, want)
+			t.Fatalf("normalized profile %q to %q, want %q", profile, got.SSHCompatibility, want)
 		}
 		req.Type = "telnet"
 		got, err = normalizeRequest(req)
-		if err != nil || got.SSHCompatibility != SSHCompatibilityModern {
-			t.Fatalf("non-SSH retained active legacy policy: %+v, %v", got, err)
+		if err != nil || got.SSHCompatibility != SSHCompatibilityAuto {
+			t.Fatalf("non-SSH kept an SSH policy: %+v, %v", got, err)
 		}
 	}
-	for _, invalid := range []string{"auto", "LEGACY", " legacy", "all", "insecure"} {
+	for _, invalid := range []string{"AUTO", "Strict", " legacy", "all", "insecure"} {
 		req := terminalRequest()
 		req.SSHCompatibility = invalid
 		if _, err := normalizeRequest(req); err == nil {
@@ -82,19 +84,19 @@ func TestSSHCompatibilityNormalizationAndSessionPolicy(t *testing.T) {
 		}
 	}
 	m := testManager(t, func(ctx context.Context, req ConnectRequest, _ transportCallbacks) (transport, error) {
-		if req.SSHCompatibility != SSHCompatibilityLegacy {
+		if req.SSHCompatibility != SSHCompatibilityStrict {
 			return nil, errors.New("profile not delivered to transport")
 		}
 		<-ctx.Done()
 		return nil, ctx.Err()
 	})
 	req := terminalRequest()
-	req.SSHCompatibility = SSHCompatibilityLegacy
+	req.SSHCompatibility = SSHCompatibilityStrict
 	info, err := m.Connect(req)
-	if err != nil || info.SSHCompatibility != SSHCompatibilityLegacy {
+	if err != nil || info.SSHCompatibility != SSHCompatibilityStrict {
 		t.Fatalf("session did not publish selected policy: %+v %v", info, err)
 	}
-	if got := m.List(); len(got) != 1 || got[0].SSHCompatibility != SSHCompatibilityLegacy {
+	if got := m.List(); len(got) != 1 || got[0].SSHCompatibility != SSHCompatibilityStrict {
 		t.Fatalf("restored snapshot lost policy: %+v", got)
 	}
 }
@@ -110,26 +112,29 @@ func TestSSHLegacyDiagnosisRequiresTypedRelevantOverlap(t *testing.T) {
 		{"host key", []string{ssh.KeyAlgoRSA}, true},
 		{"client to server cipher", []string{ssh.InsecureCipherAES128CBC}, true},
 		{"server to client cipher", []string{ssh.InsecureCipherAES128CBC}, true},
-		{"host key", []string{ssh.InsecureKeyAlgoDSA, ssh.CertAlgoRSAv01}, false},
+		{"host key", []string{ssh.InsecureKeyAlgoDSA, ssh.CertAlgoRSAv01}, true},
+		{"host key", []string{ssh.CertAlgoRSAv01}, false},
 		{"key exchange", []string{"vendor-unknown-kex"}, false},
-		{"client to server cipher", []string{ssh.InsecureCipherTripleDESCBC, ssh.InsecureCipherRC4}, false},
-		{"client to server MAC", []string{ssh.InsecureHMACSHA196}, false},
+		{"client to server cipher", []string{ssh.InsecureCipherTripleDESCBC, ssh.InsecureCipherRC4}, true},
+		{"client to server cipher", []string{ssh.InsecureCipherRC4}, false},
+		{"client to server MAC", []string{ssh.InsecureHMACSHA196}, true},
+		{"client to server MAC", []string{"hmac-md5"}, false},
 		{"host key", []string{ssh.InsecureKeyExchangeDH1SHA1}, false},
 		{"key exchange", []string{ssh.KeyAlgoRSA}, false},
 	} {
 		original := fmt.Errorf("SSH handshake: %w", &ssh.AlgorithmNegotiationError{What: test.what, RequestedAlgorithms: test.peer, SupportedAlgorithms: []string{"modern-fixture"}})
 		var typed *sshLegacyRequiredError
-		got := diagnoseSSHHandshake(original, SSHCompatibilityModern)
+		got := diagnoseSSHHandshake(original, SSHCompatibilityStrict)
 		if errors.As(got, &typed) != test.want || got.Error() != original.Error() || !errors.Is(got, original) {
 			t.Fatalf("incorrect diagnosis for %s %v: %T %v", test.what, test.peer, got, got)
 		}
-		if errors.As(diagnoseSSHHandshake(original, SSHCompatibilityLegacy), &typed) {
-			t.Fatal("legacy mode suggested enabling itself")
+		if errors.As(diagnoseSSHHandshake(original, SSHCompatibilityAuto), &typed) {
+			t.Fatal("automatic mode suggested enabling itself")
 		}
 	}
 	for _, original := range []error{errors.New("ssh: no common algorithm for key exchange; peer offered diffie-hellman-group1-sha1"), errors.New("authentication refused"), context.Canceled} {
 		var typed *sshLegacyRequiredError
-		if errors.As(diagnoseSSHHandshake(original, SSHCompatibilityModern), &typed) {
+		if errors.As(diagnoseSSHHandshake(original, SSHCompatibilityStrict), &typed) {
 			t.Fatal("classified an untyped error by its message")
 		}
 	}
@@ -178,19 +183,21 @@ func TestSSHLegacyKEXRequiresExplicitOptIn(t *testing.T) {
 		t.Run(kex, func(t *testing.T) {
 			f := newSSHFixture(t, func(config *ssh.ServerConfig) { config.KeyExchanges = []string{kex} }, true)
 			m := sshManager(t, t.TempDir())
-			info, err := m.Connect(f.request())
+			strict := f.request()
+			strict.SSHCompatibility = SSHCompatibilityStrict
+			info, err := m.Connect(strict)
 			if err != nil {
 				t.Fatal(err)
 			}
 			failed := awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "error" })
-			if failed.ErrorCode != "ssh_legacy_required" || failed.SSHCompatibility != SSHCompatibilityModern || !strings.Contains(failed.Error, kex) || !strings.Contains(failed.Error, "peer offered") {
+			if failed.ErrorCode != "ssh_legacy_required" || failed.SSHCompatibility != SSHCompatibilityStrict || !strings.Contains(failed.Error, kex) || !strings.Contains(failed.Error, "peer offered") {
 				t.Fatalf("missing typed negotiation diagnosis: %+v", failed)
 			}
 			if f.auth.Load() != 0 {
 				t.Fatal("default connection bypassed negotiation policy")
 			}
 			req := f.request()
-			req.SSHCompatibility = SSHCompatibilityLegacy
+			req.SSHCompatibility = SSHCompatibilityAuto
 			info, err = m.Connect(req)
 			if err != nil {
 				t.Fatal(err)
@@ -201,7 +208,7 @@ func TestSSHLegacyKEXRequiresExplicitOptIn(t *testing.T) {
 			}
 			acceptCurrentPrompt(t, m, info.ID, "once")
 			connected := awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
-			if connected.SSHCompatibility != SSHCompatibilityLegacy || connected.ErrorCode != "" || fixtureAlgorithms(t, f).KeyExchange != kex {
+			if connected.SSHCompatibility != SSHCompatibilityAuto || connected.ErrorCode != "" || fixtureAlgorithms(t, f).KeyExchange != kex {
 				t.Fatalf("wrong legacy session policy or selected KEX: %+v", connected)
 			}
 		})
@@ -223,7 +230,7 @@ func TestSSHModernKEXCanonicalVendorCompatibility(t *testing.T) {
 			}
 			acceptCurrentPrompt(t, m, info.ID, "once")
 			connected := awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
-			if connected.SSHCompatibility != SSHCompatibilityModern || fixtureAlgorithms(t, f).KeyExchange != kex {
+			if connected.SSHCompatibility != SSHCompatibilityAuto || fixtureAlgorithms(t, f).KeyExchange != kex {
 				t.Fatalf("modern connection failed to negotiate the supported key exchange %q", kex)
 			}
 		})
@@ -240,6 +247,7 @@ func TestSSHLegacyExactDeviceOfferRSAAndCBC(t *testing.T) {
 	}, true)
 	m := sshManager(t, t.TempDir())
 	req := f.request()
+	req.SSHCompatibility = SSHCompatibilityStrict
 	info, err := m.Connect(req)
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +256,7 @@ func TestSSHLegacyExactDeviceOfferRSAAndCBC(t *testing.T) {
 	if failed.ErrorCode != "ssh_legacy_required" || !strings.Contains(failed.Error, ssh.InsecureKeyExchangeDHGEXSHA1) || !strings.Contains(failed.Error, ssh.InsecureKeyExchangeDH1SHA1) {
 		t.Fatalf("exact peer offer was not preserved: %+v", failed)
 	}
-	req.SSHCompatibility = SSHCompatibilityLegacy
+	req.SSHCompatibility = SSHCompatibilityAuto
 	info, err = m.Connect(req)
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +284,7 @@ func TestSSHLegacyStillPrefersModernAlgorithms(t *testing.T) {
 	}, true)
 	m := sshManager(t, t.TempDir())
 	req := f.request()
-	req.SSHCompatibility = SSHCompatibilityLegacy
+	req.SSHCompatibility = SSHCompatibilityAuto
 	info, err := m.Connect(req)
 	if err != nil {
 		t.Fatal(err)
@@ -297,9 +305,9 @@ func TestSSHLegacyRSAClientSignatureOptInAndPreference(t *testing.T) {
 		server  []string
 		want    string
 	}{
-		{"modern rejects SHA1", SSHCompatibilityModern, []string{ssh.KeyAlgoRSA}, ""},
-		{"legacy allows SHA1", SSHCompatibilityLegacy, []string{ssh.KeyAlgoRSA}, ssh.KeyAlgoRSA},
-		{"legacy prefers SHA512", SSHCompatibilityLegacy, []string{ssh.KeyAlgoRSA, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}, ssh.KeyAlgoRSASHA512},
+		{"modern rejects SHA1", SSHCompatibilityStrict, []string{ssh.KeyAlgoRSA}, ""},
+		{"legacy allows SHA1", SSHCompatibilityAuto, []string{ssh.KeyAlgoRSA}, ssh.KeyAlgoRSA},
+		{"legacy prefers SHA512", SSHCompatibilityAuto, []string{ssh.KeyAlgoRSA, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}, ssh.KeyAlgoRSASHA512},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			verified := make(chan string, 1)
@@ -370,7 +378,7 @@ func TestSSHLegacyTrustCancellationAndChangedKey(t *testing.T) {
 				}
 			}
 			req := f.request()
-			req.SSHCompatibility = SSHCompatibilityLegacy
+			req.SSHCompatibility = SSHCompatibilityAuto
 			info, err := m.Connect(req)
 			if err != nil {
 				t.Fatal(err)

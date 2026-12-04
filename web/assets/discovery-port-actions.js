@@ -32,7 +32,7 @@
    if(root.NetworkToolkitSavedSessions?.openPort?.(key,port,protocol))return;
    closeModal();navigate('terminal');
    // Do not inherit another destination's saved identity or authentication.
-   openTerminalConnect(safeTerminalConfig({type:protocol,host:row.host,port:row.endpointPort,credentialId:'',username:'',authMethod:'password',sshCompatibility:'modern'}));return;
+   openTerminalConnect(safeTerminalConfig({type:protocol,host:row.host,port:row.endpointPort,credentialId:'',username:'',authMethod:'password',sshCompatibility:'auto'}));return;
   }
   if(['ftp','ftps','sftp'].includes(protocol)){
    const browser=root.NetworkToolkitRemoteBrowser;if(!browser?.prepareDeviceConnection){toast('The file client is unavailable.','error');return;}

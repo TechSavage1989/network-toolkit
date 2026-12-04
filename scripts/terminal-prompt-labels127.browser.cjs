@@ -11,8 +11,8 @@ const fixtureLabelPolicy=(()=>{const scope={window:{}};vm.runInNewContext(fs.rea
   {...base,id:'synthetic-label-two',host:'192.0.2.6',label:'SSH 192.0.2.6:22',state:'connected',cols:90,rows:24},
   {...base,id:'synthetic-label-three',host:'192.0.2.7',label:'SSH 192.0.2.7:22',state:'connected',cols:90,rows:24},
   {...base,id:'synthetic-label-four',host:'192.0.2.8',label:'SSH 192.0.2.8:22',state:'connected',cols:90,rows:24}];
- const profile=(suffix,host,name)=>({...base,id:'profile-'+suffix,host,name,credentialId:'synthetic-credential-'+suffix,authMethod:'key',sshCompatibility:'legacy'});
- const recent=(suffix,host,name)=>({...base,id:'recent-'+suffix,host,name,credentialId:'synthetic-credential-'+suffix,authMethod:'key',sshCompatibility:'legacy',lastUsed:1});
+ const profile=(suffix,host,name)=>({...base,id:'profile-'+suffix,host,name,credentialId:'synthetic-credential-'+suffix,authMethod:'key',sshCompatibility:'strict'});
+ const recent=(suffix,host,name)=>({...base,id:'recent-'+suffix,host,name,credentialId:'synthetic-credential-'+suffix,authMethod:'key',sshCompatibility:'strict',lastUsed:1});
  let saved={activePage:'terminal',appUpdatePreferences:{enabled:false},terminalSidebarTab:'saved',terminalProfiles:[profile('one',base.host,'Custom West'),profile('two','192.0.2.6','192.0.2.6'),profile('three','192.0.2.7','192.0.2.7')],terminalRecent:[recent('one',base.host,'Custom West'),recent('two','192.0.2.6','SSH 192.0.2.6:22'),recent('three','192.0.2.7','192.0.2.7')]};
  let nameRevision=0,staleEvents=[],staleDeliveries=0,holdLatest=false;const heldFeeds=[];
  const sameEndpoint=(a,b)=>a.type===b.type&&a.host===b.host&&a.port===b.port&&a.username===b.username;
@@ -63,7 +63,7 @@ const fixtureLabelPolicy=(()=>{const scope={window:{}};vm.runInNewContext(fs.rea
  for(const rows of [saved.terminalProfiles,saved.terminalRecent]){
   assert.equal(rows.length,3);assert.equal(rows[0].name,'Manual East <rack>');
   assert.equal(rows[0].host,base.host);assert.equal(rows[0].port,22);assert.equal(rows[0].username,'operator');
-  assert.equal(rows[0].credentialId,'synthetic-credential-one');assert.equal(rows[0].authMethod,'key');assert.equal(rows[0].sshCompatibility,'legacy');
+  assert.equal(rows[0].credentialId,'synthetic-credential-one');assert.equal(rows[0].authMethod,'key');assert.equal(rows[0].sshCompatibility,'strict');
  }
  assert(saved.terminalPromptNames.some(x=>x.name==='7300'));assert(saved.terminalPromptNames.some(x=>x.name==='LAB-PRINTER'));
  const staleB=JSON.parse(JSON.stringify(sessions));

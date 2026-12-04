@@ -26,26 +26,39 @@ function limitReadOnlyControls(area,m){if(!m.readOnly)return;for(const button of
 function identity(entry){return entry.info.id+'|'+entry.info.host+'|'+entry.info.port+'|'+terminalSessionRevision(entry.info.id)}
 function current(entry){if(!eligible(entry))return null;const existing=sessions.get(entry.info.id);return existing&&existing.identity===identity(entry)?existing:null}
 function notify(){root.NetworkToolkitSessionSidebar?.render?.()}
+// The SFTP check opens a second channel on the SSH connection, so it runs
+// only when the user opens Files (or Browse), never when a session connects:
+// some switches (HP ProCurve/Aruba OS-Switch, as MobaXterm's SSH browser
+// shows) close the whole connection when a second channel or the SFTP
+// subsystem is requested. PuTTY opens nothing beside the shell either.
 function sync(entry){
  if(!eligible(entry))return false;
  const id=entry.info.id,key=identity(entry);
  let m=sessions.get(id);
- if(m&&m.identity===key)return m.status==='supported';
- m={id,identity:key,status:'checking',folder:'.',home:'',entries:[],selected:'',filter:'',loading:false,busy:false,error:'',loaded:false,readOnly:typeof DETACHED_TERMINAL!=='undefined'&&DETACHED_TERMINAL};
+ if(m&&m.identity===key)return true;
+ m={id,identity:key,status:'idle',folder:'.',home:'',entries:[],selected:'',filter:'',loading:false,busy:false,error:'',loaded:false,readOnly:typeof DETACHED_TERMINAL!=='undefined'&&DETACHED_TERMINAL};
  sessions.set(id,m);
- // A timeout or failed SFTP handshake simply leaves the Files tab absent.
+ return true;
+}
+function probe(m){
+ if(!m||m.status!=='idle')return;
+ m.status='checking';
+ const id=m.id;
+ // A timeout or failed SFTP handshake leaves a note in the Files tab.
  // The terminal remains usable regardless of this result.
  void api('/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:id}).then(result=>{
   if(sessions.get(id)!==m)return;
   m.status=result.supported===true?'supported':'unsupported';
   m.readOnly=m.readOnly||result.readOnly===true;
-  // Load the directory only after the user opens the SFTP sidebar tab.
  }).catch(()=>{if(sessions.get(id)===m)m.status='unsupported';}).finally(()=>{
-  if(sessions.get(id)===m)notify();
+  if(sessions.get(id)!==m)return;
+  // Show the result in the Files tab that asked, then let the sidebar update.
+  const panel=host(),entry=active();
+  if(panel?.dataset.tsftpState?.startsWith(m.id+'|')&&current(entry)===m)render(panel,entry);
+  notify();
  });
- return false;
 }
-function available(entry){return current(entry)?.status==='supported';}
+function available(entry){return !!current(entry);}
 async function request(id,action,extra={}){
  const m=sessions.get(id);if(!m||m.status!=='supported')throw Error('This SSH session does not support SFTP browsing.');
  if(m.readOnly&&!readOnlyRequests.has(action))throw Error('This detached SFTP browser is read-only. Drag files to Windows Explorer to copy them.');
@@ -90,7 +103,17 @@ async function load(id,location){
 function render(panel,entry){
  if(!panel)return;
  const m=current(entry);
- if(!m||m.status!=='supported'){panel.innerHTML='';delete panel.dataset.tsftpSession;return;}
+ if(!m){panel.innerHTML='';delete panel.dataset.tsftpSession;delete panel.dataset.tsftpState;return;}
+ if(m.status!=='supported'){
+  probe(m);
+  const state=m.id+'|'+m.status;
+  if(panel.dataset.tsftpState!==state){
+   delete panel.dataset.tsftpSession;panel.dataset.tsftpState=state;
+   panel.innerHTML='<div class="tsftp-check"><div data-tsftp-note class="tsftp-notice'+(m.status==='unsupported'?' error':'')+'" role="status">'+(m.status==='unsupported'?'This device does not offer SFTP file browsing on this connection.':'Checking whether this device offers SFTP file browsing…')+'</div></div>';
+  }
+  return;
+ }
+ delete panel.dataset.tsftpState;
  if(panel.dataset.tsftpSession!==m.id){
   panel.dataset.tsftpSession=m.id;
   panel.innerHTML='<div class="tsftp-browser" aria-label="SFTP browser for '+escaped(entry.info.label||entry.info.host)+'">'+
