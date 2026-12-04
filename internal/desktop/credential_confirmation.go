@@ -31,9 +31,6 @@ func credentialConfirmationText(request CredentialDestinationConfirmation) (stri
 	if request.Protocol != "ssh" && request.Protocol != "ftp-explicit" && request.Protocol != "ftp-implicit" {
 		return "", errors.New("Unsupported credential destination protocol")
 	}
-	if request.Protocol == "ssh" && request.Fingerprint == "" {
-		return "", errors.New("SSH credential destination approval requires a verified server fingerprint")
-	}
 	for _, field := range []struct {
 		value    string
 		maximum  int
@@ -52,7 +49,11 @@ func credentialConfirmationText(request CredentialDestinationConfirmation) (stri
 	}
 	identity := strconv.QuoteToASCII(request.Fingerprint)
 	identityAdvice := "Verify this fingerprint using a trusted independent source before approving."
-	if request.Fingerprint == "" {
+	if request.Fingerprint == "" && request.Protocol == "ssh" {
+		// Saved before the server could be reached (owner request, v1.21.101).
+		identity = "Not checked yet (the server could not be reached)"
+		identityAdvice = "The first connection shows the server's host key and asks you to trust it before this credential is sent."
+	} else if request.Fingerprint == "" {
 		identity = "Normal TLS certificate and hostname verification (no custom pin)"
 		identityAdvice = "The server must pass normal TLS certificate and hostname verification."
 	}

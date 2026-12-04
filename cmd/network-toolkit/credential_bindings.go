@@ -165,15 +165,16 @@ func (a *application) hydrateCredentialBindings(ctx context.Context, before, aft
 				}
 			}
 		}
-		if b.Protocol == "ssh" && b.Fingerprint == "" {
-			if a.inspectCredentialDestination == nil {
-				return nil, errors.New("SSH identity inspection is unavailable.")
+		if b.Protocol == "ssh" && b.Fingerprint == "" && a.inspectCredentialDestination != nil {
+			// A credential may be saved before the server was ever reached (owner
+			// request, v1.21.101). An unreachable server leaves the identity
+			// unpinned: the first connection then verifies the host key through the
+			// normal trust prompt before the saved secret is sent.
+			if fingerprint, err := a.inspectCredentialDestination(ctx, b); err == nil {
+				b.Fingerprint = fingerprint
+			} else if cause := ctx.Err(); cause != nil {
+				return nil, cause
 			}
-			fingerprint, err := a.inspectCredentialDestination(ctx, b)
-			if err != nil {
-				return nil, err
-			}
-			b.Fingerprint = fingerprint
 		}
 		var err error
 		out[i], err = normalizeCredentialBinding(b)
@@ -247,9 +248,9 @@ func (a *application) resolveCredential(ctx context.Context, id string, binding 
 	}
 	for _, approved := range item.Bindings {
 		if sameCredentialTarget(approved, wanted) {
-			if approved.Protocol == "ssh" && approved.Fingerprint == "" {
-				return credentialRecord{}, errors.New("Approve the SSH server identity before using this credential.")
-			}
+			// An SSH destination without a pin was saved before its server was
+			// reached; the connection verifies the host key through known hosts
+			// and its trust prompt before any secret is sent.
 			item.Bindings = []credentialBinding{approved}
 			return item, nil
 		}
@@ -302,10 +303,14 @@ func (a *application) resolveRemoteCredential(ctx context.Context, r remoteBrows
 		if err != nil {
 			return r, err
 		}
-		if r.Fingerprint != "" && r.Fingerprint != request.ExpectedHostFingerprint {
-			return r, errors.New("The requested SSH identity differs from the approved credential destination.")
+		if request.ExpectedHostFingerprint != "" {
+			if r.Fingerprint != "" && r.Fingerprint != request.ExpectedHostFingerprint {
+				return r, errors.New("The requested SSH identity differs from the approved credential destination.")
+			}
+			r.Fingerprint = request.ExpectedHostFingerprint
 		}
-		r.Fingerprint = request.ExpectedHostFingerprint
+		// Without a pin (saved before the server was reached) the browser's own
+		// fingerprint, which the user verified before connecting, is used.
 		r.AuthMode, r.Password, r.PrivateKey, r.Passphrase = request.AuthMethod, request.Password, request.PrivateKey, request.Passphrase
 		return r, nil
 	}

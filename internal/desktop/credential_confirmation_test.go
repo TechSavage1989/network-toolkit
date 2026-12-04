@@ -21,7 +21,11 @@ func TestCredentialConfirmationUsesExactQuotedMetadata(t *testing.T) {
 	if message, err = credentialConfirmationText(request); err != nil || !strings.HasPrefix(message, "Remove") {
 		t.Fatal("removal did not have distinct native consent text")
 	}
-	request.Protocol, request.Fingerprint = "ftp-explicit", ""
+	request.Action, request.Fingerprint = "allow", ""
+	if message, err = credentialConfirmationText(request); err != nil || !strings.Contains(message, "Not checked yet") || !strings.Contains(message, "asks you to trust it before this credential is sent") {
+		t.Fatal("an SSH destination saved before its server was reached did not explain the first-connect check")
+	}
+	request.Protocol = "ftp-explicit"
 	if message, err = credentialConfirmationText(request); err != nil || !strings.Contains(message, "Normal TLS certificate and hostname verification") {
 		t.Fatal("unpinned FTPS verification was not explained")
 	}
@@ -87,7 +91,6 @@ func TestCredentialConfirmationRejectsInvalidMetadataAndCancelledContext(t *test
 		func(r *CredentialDestinationConfirmation) { r.Protocol = "" },
 		func(r *CredentialDestinationConfirmation) { r.Fingerprint = strings.Repeat("x", 129) },
 		func(r *CredentialDestinationConfirmation) { r.Fingerprint = "fingerprint\nYes" },
-		func(r *CredentialDestinationConfirmation) { r.Fingerprint = "" },
 	}
 	for _, mutate := range mutations {
 		request := base
