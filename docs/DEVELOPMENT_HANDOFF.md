@@ -1,3 +1,11 @@
+# v1.21.106 Beta 1 - Packet capture on Windows without Packet Monitor
+
+Owner report on v1.21.97: packet capture was unavailable on Windows Server 2016, which has no Packet Monitor; the owner needs capture on any server without setup. Without Packet Monitor, capture now records through `netsh trace` (built in) and reads the ETL file with the Windows event trace API. Nothing is installed. Numbered 1.21.106 because open PRs hold 1.21.103 to 1.21.105.
+
+Release channel: `beta` (unchanged).
+
+Known limits: packets appear only after Stop on such computers (no live view); verified on the hosted Windows Server 2022 runner, not yet by hand on Server 2016.
+
 # v1.21.105 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
 
 Owner question: why choose Legacy or Modern when PuTTY never asks. SSH negotiation is now Automatic by default (modern algorithms first, a finite list of older ones after them) with Modern only (strict) as the option; every earlier saved value becomes Automatic. The SFTP availability check, which opened a second channel as soon as an SSH session connected, now runs only when the Files tab is opened; it is the likely cause of the owner's HP E3800 dropping right after sign-in (MobaXterm's SSH browser does the same).
