@@ -4,6 +4,14 @@ Open Terminal to connect to a permitted device using SSH, Telnet or serial acces
 
 Saved and recent connections, saved credentials, trusted SSH host keys, macros and all Terminal settings are the same in the main window's Terminal page and in the separate **Network Toolkit Terminal** window, and a change in one appears in the other within a few seconds. See [One set of settings and saved data for all apps](settings-and-updates.md#one-set-of-settings-and-saved-data-for-all-apps).
 
+## Save a password before you connect
+
+You can save a password or SSH key for a device before you have ever connected to it. In **Password manager**, add the credential and enter the device's host, port and username under **Approved destinations**, or fill in the **New terminal connection** form (host, username and password) and choose **Save / update credential**. Windows asks you to approve the destination.
+
+Saving never contacts the device. If you already trust its SSH host key, the destination is pinned to it; otherwise it is saved with "host key checked on first connect": the first connection shows the server's host key and asks you to trust it, and only then is the saved password sent. After that, connections with the saved credential sign in on their own.
+
+**Telnet:** a saved password can sign in to Telnet too. In the **New terminal connection** form for Telnet, enter the username and password and choose **Save / update credential**, or add a **Telnet (not encrypted)** destination in Password manager. Windows' approval warns that Telnet sends the password as plain text. With the credential linked, the terminal answers the device's first username prompt (`login:`, `Username:`, `User:`) and its first password prompt (`Password:`) once, during the first minute of the connection; a device that asks only for a password gets only the password. A rejected login is never repeated: you finish it by hand. The password is never shown in the terminal. Use it only for devices you trust on networks you trust.
+
 ## SSH passwords and interactive prompts
 
 Choose **Password** authentication and select a saved credential or enter the login password. If the SSH server uses a standard interactive password prompt, including on ESXi, Network Toolkit can use that same password without asking you to type it again.

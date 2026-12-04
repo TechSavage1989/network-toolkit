@@ -14,8 +14,15 @@ test('manual password and private-key authentication remain transient request in
  body=c.terminalConnectPayload({...config,authMethod:'key'},{privateKey:'key-canary',passphrase:'passphrase-canary'});assert.equal(body.privateKey,'key-canary');assert.equal(body.passphrase,'passphrase-canary');assert.equal(Object.hasOwn(body,'credentialId'),false);
  assert(!JSON.stringify(c.safeTerminalConfig({...config,password:'manual-canary'})).includes('manual-canary'));
 });
+test('Telnet carries only a saved credential reference, never a typed secret (v1.21.102)',()=>{
+ const c=context(),linked=c.terminalConnectPayload({type:'telnet',host:'test',credentialId:'saved-id',username:'operator',sshAutoContinueNotices:true},{password:'secret'});
+ assert.equal(linked.credentialId,'saved-id');assert.equal(linked.username,'operator');
+ for(const field of ['password','privateKey','passphrase','sshAutoContinueNotices'])assert.equal(Object.hasOwn(linked,field),false);
+ const typed=c.terminalConnectPayload({type:'telnet',host:'test',username:'operator'},{password:'secret'});
+ for(const field of ['password','privateKey','passphrase','credentialId','username'])assert.equal(Object.hasOwn(typed,field),false);
+});
 test('non-SSH payloads discard saved credential references and all remote secrets',()=>{
- const c=context();for(const type of ['telnet','serial','cmd','powershell']){const body=c.terminalConnectPayload({type,host:'test',credentialId:'saved-id',username:'operator',sshAutoContinueNotices:true},{password:'secret'});for(const field of ['password','privateKey','passphrase','credentialId','sshAutoContinueNotices'])assert.equal(Object.hasOwn(body,field),false);}
+ const c=context();for(const type of ['serial','cmd','powershell']){const body=c.terminalConnectPayload({type,host:'test',credentialId:'saved-id',username:'operator',sshAutoContinueNotices:true},{password:'secret'});for(const field of ['password','privateKey','passphrase','credentialId','sshAutoContinueNotices'])assert.equal(Object.hasOwn(body,field),false);}
 });
 test('native session bootstrap accepts only a 64-character lowercase hex capability',()=>{
  const line=html.match(/^const SESSION=.*$/m)[0];
