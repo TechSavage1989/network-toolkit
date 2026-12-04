@@ -1,3 +1,9 @@
+## 1.21.98 Beta 1 - Auto pager pages ProCurve output over Telnet
+
+- Owner report on v1.21.97: Auto pager did not advance "-- MORE --, next page: Space, next line: Enter, quit: Control-C" on an ArubaOS-Switch (ProCurve) over Telnet (show logging). The switch parks the cursor at column 1 of the prompt row with a cursor position (`ESC[<row>;1H`), and the pager recognizer (`createPagerRecognizer` in terminal-extras.js) started a new line on every cursor position, losing the prompt. It now remembers the row a cursor position set: a position on the same row (or an unknown row) moves within the line like CR, another row starts a new line; `ESC[<row>d` likewise.
+- `matchPagerLine` also accepts whole-line "--More-- or (q)uit", Cisco Small Business "More: <space>, Quit: q or CTRL+Z, One line: <return>", ExtremeXOS "Press <SPACE> to continue or <Q> to quit:", longer `<---- More ---->` arrows and more quit/next-line words in the Aruba-style help.
+- Checks: scripts/terminal-pager.test.cjs (four ProCurve byte sequences, once per prompt, other-row reset, new variants and anchored negatives; the ProCurve test fails on 1.21.97), scripts/terminal-pager.browser.cjs (real xterm, ProCurve paging and captured output).
+
 ## 1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 
 - Owner report on v1.21.96: "when i'm inputting text into any input, if i drag to select existing text … and the mouse drags past the input box, the whole input menu closes" (it closed on release). The browser fires `click` on the common ancestor of the press and the release, which was the dialog's backdrop. `app-interaction.js` now drops such a click in a window capture listener (`strayClick`), so dialogs, popovers and menus close only on a press and release both outside them.
