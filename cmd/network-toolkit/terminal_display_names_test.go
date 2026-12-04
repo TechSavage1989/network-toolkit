@@ -119,9 +119,54 @@ func TestDisplayNames128StaleWritesProtectOnlyDisplayFields(t *testing.T) {
 	if p["nameRevision"] != uint64(4) || r["nameRevision"] != uint64(4) || r["name"] != "Parent next" {
 		t.Fatalf("equal revision edit not propagated: %+v", incoming)
 	}
+	// A revision the data folder never handed out is not kept: an unchanged
+	// name keeps the stored revision, a changed one gets the next revision.
+	incoming = displayState128(t, displayFixture128)
+	p = terminalNameRows(incoming, "terminalProfiles")[0]
 	p["nameRevision"] = float64(100)
-	if reconcileTerminalDisplayNames(incoming, current) == nil {
-		t.Fatal("future revision accepted")
+	if err := reconcileTerminalDisplayNames(incoming, current); err != nil {
+		t.Fatalf("future revision of an unchanged name refused: %v", err)
+	}
+	if p["nameRevision"] != uint64(3) || p["name"] != "Original" {
+		t.Fatalf("future revision kept: %+v", p)
+	}
+	incoming = displayState128(t, displayFixture128)
+	p = terminalNameRows(incoming, "terminalProfiles")[0]
+	p["nameRevision"] = float64(100)
+	p["name"] = "Typed later"
+	if err := reconcileTerminalDisplayNames(incoming, current); err != nil {
+		t.Fatalf("future revision of a changed name refused: %v", err)
+	}
+	if p["nameRevision"] != uint64(4) || p["name"] != "Typed later" || incoming["terminalNameRevision"] != uint64(4) {
+		t.Fatalf("changed name not given the next revision: %+v", incoming)
+	}
+}
+
+// Owner report on v1.21.97: "Your last changes are not saved: Display-name
+// revision is newer than the stored record" stayed on screen. A session with
+// no saved-connection id at the endpoint of one saved connection was given the
+// revision of a newer recent entry; the page stored it on the saved
+// connection, and every save after that was refused.
+func TestDisplayNamesSessionTakesTheSavedConnectionsOwnRevision(t *testing.T) {
+	state := displayState128(t, displayFixture128)
+	recent := terminalNameRows(state, "terminalRecent")[0]
+	recent["nameRevision"] = float64(9)
+	recent["name"] = "Quick connect"
+	state["terminalNameRevision"] = float64(9)
+	raw, _ := json.Marshal(state)
+	a := &application{state: raw}
+	got := a.terminalDisplaySession(terminal.SessionInfo{ID: "quick", Type: "ssh", Host: "192.0.2.73", Port: 22, Username: "operator"})
+	if got.NameRevision != 3 || got.ManualName != "Original" {
+		t.Fatalf("session not named by its saved connection: %+v", got)
+	}
+	// What the page did with the old answer is saved without a refusal.
+	incoming := displayState128(t, string(raw))
+	terminalNameRows(incoming, "terminalProfiles")[0]["nameRevision"] = float64(9)
+	if err := reconcileTerminalDisplayNames(incoming, state); err != nil {
+		t.Fatalf("save refused: %v", err)
+	}
+	if p := terminalNameRows(incoming, "terminalProfiles")[0]; p["nameRevision"] != uint64(3) || p["name"] != "Original" {
+		t.Fatalf("saved connection changed: %+v", p)
 	}
 }
 

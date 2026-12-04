@@ -6,6 +6,14 @@ Release channel: `beta` (unchanged).
 
 Known limits: Legacy still leaves out `ssh-dss`, `3des-cbc` and `hmac-sha1-96`, and Go refuses RSA host keys under 1024 bits; a device that needs one of those still fails, now with a reason. Not yet checked by hand on the owner's device.
 
+# v1.21.100 Beta 1 - Settings save again after a display-name revision refusal
+
+Owner report on v1.21.97: a permanent "Display-name revision is newer than the stored record" save error. The terminal session projection handed a recent entry's newer revision to a session that the page names by its saved connection; the page stored it there and every save was refused. The projection now prefers the one matching saved connection, and the engine no longer refuses an existing record's future revision (it keeps the stored one, or assigns the next one for a changed name).
+
+Release channel: `beta` (unchanged). Versions 1.21.98 and 1.21.99 were taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows.
+
 # v1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 
 Owner reports on v1.21.96: drag-selecting text in a field and releasing outside the dialog closed it, and Tab stopped on each field's Clear (X) button. A window capture listener in `app-interaction.js` drops the click the browser fires on the backdrop after such a drag (`strayClick`), and the Clear button is out of the tab order.

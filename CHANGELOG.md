@@ -4,6 +4,12 @@
 - The message now carries the reason (`inspectFailureReason`: no common algorithm with what the server offers, closed during the handshake, refused, no answer in time), never the address.
 - Checks: `TestCredentialInspectionReachesLegacyOnlyServers` (a server with only `diffie-hellman-group14-sha1` and `aes128-cbc`; fails on 1.21.97), `TestCredentialInspectionNamesWhyItFailed`, `TestInspectFailureReasonNamesTheServerOffer`.
 
+## 1.21.100 Beta 1 - Settings save again after a display-name revision refusal
+
+- Owner report on v1.21.97 (Windows Server 2016): "Your last changes are not saved: Display-name revision is newer than the stored record. Reload settings before saving." stayed on screen. A session without a saved-connection id at the endpoint of one saved connection was given the revision of a newer recent entry (`terminalDisplaySession` took the highest revision of either list); the page's `sync` stored it on the saved connection, and `reconcileTerminalDisplayNames` refused every later save until a restart.
+- The session now takes the one matching saved connection's own name and revision (as the page's `profileFor` does), and a revision newer than the stored record is not kept: an unchanged name keeps the stored revision, a changed one gets the next revision. A new record that claims a revision still needs a reload.
+- Checks: `TestDisplayNamesSessionTakesTheSavedConnectionsOwnRevision`, `TestDisplayNames128StaleWritesProtectOnlyDisplayFields`, `TestSharedClosingSaveWaitsBrieflyAndPermanentRefusalsAreMarked`.
+
 ## 1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 
 - Owner report on v1.21.96: "when i'm inputting text into any input, if i drag to select existing text … and the mouse drags past the input box, the whole input menu closes" (it closed on release). The browser fires `click` on the common ancestor of the press and the release, which was the dialog's backdrop. `app-interaction.js` now drops such a click in a window capture listener (`strayClick`), so dialogs, popovers and menus close only on a press and release both outside them.
