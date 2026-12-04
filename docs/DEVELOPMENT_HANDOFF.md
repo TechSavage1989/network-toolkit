@@ -1,3 +1,11 @@
+# v1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
+
+Owner report on v1.21.97: an older switch that PuTTY reaches failed with "Could not inspect the SSH server identity" when its credential was saved. The credential binding's host-key inspection (`inspectCredentialDestination`, credential_bindings.go) always used the modern SSH algorithms; it now retries with the Legacy profile after a handshake failure and names the reason in the message. Numbered 1.21.101 because open PRs hold 1.21.98 to 1.21.100.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Legacy still leaves out `ssh-dss`, `3des-cbc` and `hmac-sha1-96`, and Go refuses RSA host keys under 1024 bits; a device that needs one of those still fails, now with a reason. Not yet checked by hand on the owner's device.
+
 # v1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 
 Owner reports on v1.21.96: drag-selecting text in a field and releasing outside the dialog closed it, and Tab stopped on each field's Clear (X) button. A window capture listener in `app-interaction.js` drops the click the browser fires on the backdrop after such a drag (`strayClick`), and the Clear button is out of the tab order.

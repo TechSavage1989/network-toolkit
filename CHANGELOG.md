@@ -1,3 +1,9 @@
+## 1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
+
+- Owner report on v1.21.97 (Windows Server 2016, an older switch that PuTTY reaches over SSH): "Could not inspect the SSH server identity. Verify the target and try approving it again." in both Modern and Legacy. Saving a credential binding inspects the SSH host key through the SFTP `fingerprint` probe, which never passed `sshCompatibility` and so always used the modern algorithms; a device that offers only legacy key exchanges, `ssh-rsa` or `aes128-cbc` failed there whatever the terminal's choice. `inspectCredentialDestination` now asks again with the Legacy profile after any handshake failure that is not a failed dial or a cancel (such servers usually close the connection rather than report a mismatch). Legacy only appends to the modern lists, so a server both profiles reach presents the same key.
+- The message now carries the reason (`inspectFailureReason`: no common algorithm with what the server offers, closed during the handshake, refused, no answer in time), never the address.
+- Checks: `TestCredentialInspectionReachesLegacyOnlyServers` (a server with only `diffie-hellman-group14-sha1` and `aes128-cbc`; fails on 1.21.97), `TestCredentialInspectionNamesWhyItFailed`, `TestInspectFailureReasonNamesTheServerOffer`.
+
 ## 1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 
 - Owner report on v1.21.96: "when i'm inputting text into any input, if i drag to select existing text … and the mouse drags past the input box, the whole input menu closes" (it closed on release). The browser fires `click` on the common ancestor of the press and the release, which was the dialog's backdrop. `app-interaction.js` now drops such a click in a window capture listener (`strayClick`), so dialogs, popovers and menus close only on a press and release both outside them.
