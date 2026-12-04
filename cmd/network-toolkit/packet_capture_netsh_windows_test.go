@@ -61,15 +61,39 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 			time.Sleep(150 * time.Millisecond)
 		}
 	}()
+	type kind struct {
+		provider [16]byte
+		id       uint16
+	}
+	seen := map[kind]int{}
+	var sample []byte
+	packetNetshObserve = func(ev ndisCapEvent) {
+		seen[kind{ev.Provider, ev.ID}]++
+		if ev.Provider == ndisCapProvider && ev.ID == ndisCapFragmentEvent && sample == nil {
+			sample = append([]byte(nil), ev.UserData[:min(len(ev.UserData), 32)]...)
+			t.Logf("first fragment event: keyword=%#x userData=%d bytes, starts %x", ev.Keyword, len(ev.UserData), sample)
+		}
+	}
+	defer func() { packetNetshObserve = nil }()
 	var packets []capture.Record
+	var lost uint64
+	notes := []string{}
 	ready := false
 	e := packetCaptureNetsh(ctx, o, func(m packetCaptureMessage) error {
 		if m.Type == "ready" {
 			ready = true
 		}
 		packets = append(packets, m.Packets...)
+		lost += m.Lost
+		if m.Note != "" {
+			notes = append(notes, m.Note)
+		}
 		return nil
 	})
+	for k, n := range seen {
+		t.Logf("events: provider %x id %d: %d", k.provider, k.id, n)
+	}
+	t.Logf("lost=%d notes=%q", lost, notes)
 	if e != nil {
 		t.Fatal(e)
 	}

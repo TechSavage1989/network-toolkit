@@ -82,6 +82,9 @@ func packetNetshOwns(ctx context.Context, etl string) (bool, error) {
 	return strings.Contains(strings.ToLower(status), strings.ToLower(etl)), nil
 }
 
+// packetNetshObserve sees every event of the trace file (hosted check only).
+var packetNetshObserve func(ndisCapEvent)
+
 func packetCaptureNetsh(ctx context.Context, o capture.Options, emit func(packetCaptureMessage) error) error {
 	adapters, e := packetReadSystemAdapters(ctx)
 	if e != nil {
@@ -161,6 +164,9 @@ func packetCaptureNetsh(ctx context.Context, o capture.Options, emit func(packet
 	total := 0
 	full := false
 	if e = readETLFile(etl, func(ev ndisCapEvent) {
+		if packetNetshObserve != nil {
+			packetNetshObserve(ev)
+		}
 		if full {
 			return
 		}
