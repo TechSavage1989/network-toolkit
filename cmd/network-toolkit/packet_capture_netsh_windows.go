@@ -74,12 +74,44 @@ func packetNetshStartArgs(etl string, o capture.Options, minimal bool) []string 
 	return args
 }
 
+// packetNetshOwns says whether the running trace writes to etl. "netsh trace
+// show status" exits with an error when no trace runs, so only its text counts.
 func packetNetshOwns(ctx context.Context, etl string) (bool, error) {
 	status, e := packetNetshRun(ctx, 30*time.Second, "trace", "show", "status")
-	if e != nil {
+	if e != nil && status == "" {
 		return false, e
 	}
 	return strings.Contains(strings.ToLower(status), strings.ToLower(etl)), nil
+}
+
+// packetNetshStart starts the trace. A start can fail for a moment while
+// Windows sets up packet capture, and an older build may not know an optional
+// argument, so it tries up to three times (the last with the arguments every
+// supported Windows accepts). A start that reports an error but left our trace
+// running counts as started.
+func packetNetshStart(ctx context.Context, etl string, o capture.Options) error {
+	var first error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return first
+			case <-time.After(2 * time.Second):
+			}
+		}
+		_, e := packetNetshRun(ctx, 2*time.Minute, packetNetshStartArgs(etl, o, attempt == 2)...)
+		if e == nil {
+			return nil
+		}
+		if first == nil {
+			first = e
+		}
+		owned, statusError := packetNetshOwns(context.Background(), etl)
+		if statusError == nil && owned {
+			return nil
+		}
+	}
+	return fmt.Errorf("%v If another network trace is running, stop it with \"netsh trace stop\" in an administrator prompt, then try again.", first)
 }
 
 // packetNetshObserve sees every event of the trace file (hosted check only).
@@ -100,17 +132,8 @@ func packetCaptureNetsh(ctx context.Context, o capture.Options, emit func(packet
 	}
 	defer os.RemoveAll(dir)
 	etl := filepath.Join(dir, "capture.etl")
-	if _, e = packetNetshRun(ctx, 2*time.Minute, packetNetshStartArgs(etl, o, false)...); e != nil {
-		// Older builds may not know an optional argument. Retry once with
-		// the arguments every supported Windows accepts, but only when the
-		// first attempt left no trace of ours running.
-		owned, statusError := packetNetshOwns(context.Background(), etl)
-		if statusError != nil || owned {
-			return e
-		}
-		if _, retry := packetNetshRun(ctx, 2*time.Minute, packetNetshStartArgs(etl, o, true)...); retry != nil {
-			return fmt.Errorf("%v Another network trace may already be running: stop it with \"netsh trace stop\" in an administrator prompt, then try again.", e)
-		}
+	if e = packetNetshStart(ctx, etl, o); e != nil {
+		return e
 	}
 	owned := true
 	stop := func() error {

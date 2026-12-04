@@ -95,6 +95,8 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 	}
 	t.Logf("lost=%d notes=%q", lost, notes)
 	if e != nil {
+		status, statusError := packetNetshRun(context.Background(), 30*time.Second, "trace", "show", "status")
+		t.Logf("netsh trace show status (%v):\n%s", statusError, status)
 		t.Fatal(e)
 	}
 	if !ready || len(packets) == 0 {
