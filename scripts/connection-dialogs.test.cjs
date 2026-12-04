@@ -20,7 +20,7 @@ function harness(module){
  return {root,state,document,questions,writes,requests,notes,mount};
 }
 const ftp=(id='ftp-one')=>({id,name:'Files',host:'files.example.test',port:21,username:'operator',security:'explicit',fingerprint:'',credentialId:'credential-one',folder:'Branch'});
-const ssh=(id='ssh-one')=>({id,name:'Switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password',sshCompatibility:'modern',folder:'Branch'});
+const ssh=(id='ssh-one')=>({id,name:'Switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password',sshCompatibility:'auto',folder:'Branch'});
 
 for(const [kind,key,profile,method] of [['ftp','ftpProfiles',ftp,'saveFTPProfile'],['ssh','terminalProfiles',ssh,'saveSharedSSHProfile']]){
  test(kind+' profile naming waits for an app dialog and rejects a changed destination or saved row',async()=>{

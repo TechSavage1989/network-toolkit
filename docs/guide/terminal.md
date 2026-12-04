@@ -12,6 +12,12 @@ Saving never contacts the device. If you already trust its SSH host key, the des
 
 **Telnet:** a saved password can sign in to Telnet too. In the **New terminal connection** form for Telnet, enter the username and password and choose **Save / update credential**, or add a **Telnet (not encrypted)** destination in Password manager. Windows' approval warns that Telnet sends the password as plain text. With the credential linked, the terminal answers the device's first username prompt (`login:`, `Username:`, `User:`) and its first password prompt (`Password:`) once, during the first minute of the connection; a device that asks only for a password gets only the password. A rejected login is never repeated: you finish it by hand. The password is never shown in the terminal. Use it only for devices you trust on networks you trust.
 
+## SSH negotiation and older devices
+
+You never have to choose an SSH version or method. **SSH negotiation** in the connection form is **Automatic** by default, as in PuTTY: the app offers modern methods first and older ones (SHA-1 key exchange, `ssh-rsa` and DSA host keys, CBC ciphers) after them, so a device that supports a modern method always gets it and an older switch still connects. Host-key verification works the same either way. Choose **Modern only (strict)** to refuse older methods for a connection; such a connection to an older device stops with **Use Automatic negotiation**. Connections saved by earlier versions (Modern or Legacy devices) are Automatic.
+
+The **Files** tab of an SSH session checks for SFTP only when you open it. Some switches (for example HP ProCurve / Aruba OS-Switch with file transfer turned off) close the whole connection when a client asks for SFTP, so connecting never asks on its own.
+
 ## SSH passwords and interactive prompts
 
 Choose **Password** authentication and select a saved credential or enter the login password. If the SSH server uses a standard interactive password prompt, including on ESXi, Network Toolkit can use that same password without asking you to type it again.
