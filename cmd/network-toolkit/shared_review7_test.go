@@ -147,9 +147,15 @@ func TestSharedClosingSaveWaitsBrieflyAndPermanentRefusalsAreMarked(t *testing.T
 	if r := requestApp(main.app, "PUT", "/api/state?closing=1", body, true); r.Code != 200 {
 		t.Fatalf("a closing save: %d %s", r.Code, r.Body.String())
 	}
-	// A display-name record that is newer than the stored one.
+	// A display-name record that is newer than the stored one is saved (its
+	// revision is not kept), never refused for good.
 	row := main.row("terminalProfiles", "a")
 	row["nameRevision"] = float64(99)
+	if code, answer := main.trySave(); code != 200 {
+		t.Fatalf("a save with a future display-name revision: %d %s", code, answer)
+	}
+	// A new record that claims a revision still needs a reload.
+	main.add("terminalProfiles", map[string]any{"id": "new", "name": "N", "type": "ssh", "host": "192.0.2.9", "port": float64(22), "nameRevision": float64(5)})
 	code, answer := main.trySave()
 	if code != 409 || !strings.Contains(answer, `"code":"settings-reload-required"`) {
 		t.Fatalf("a save that needs a reload: %d %s", code, answer)

@@ -170,7 +170,13 @@ func (a *application) terminalDisplaySession(s terminal.SessionInfo) terminal.Se
 		// another profile/recent at the same endpoint. Keep this explicit tab name.
 		return s
 	}
-	var selected *terminalDisplayNameRecord
+	// One saved connection at this endpoint names the session, as it does in
+	// the page (profileFor). Its revision is the one the page gives that saved
+	// connection, so it must be the saved connection's own: a recent entry is
+	// created later with a newer revision, and handing that out made the page
+	// store a revision the saved connection never had on disk, which every
+	// later save refused ("Display-name revision is newer than the stored
+	// record").
 	for _, collection := range [][]terminalDisplayNameRecord{state.Profiles, state.Recent} {
 		matches := []terminalDisplayNameRecord{}
 		for _, p := range collection {
@@ -178,15 +184,12 @@ func (a *application) terminalDisplaySession(s terminal.SessionInfo) terminal.Se
 				matches = append(matches, p)
 			}
 		}
-		if len(matches) == 1 && matches[0].NameRevision >= s.NameRevision {
-			candidate := matches[0]
-			if selected == nil || candidate.NameRevision > selected.NameRevision {
-				selected = &candidate
+		if len(matches) == 1 {
+			if matches[0].NameRevision >= s.NameRevision {
+				return apply(matches[0].manual(), "saved", matches[0].NameRevision)
 			}
+			return s
 		}
-	}
-	if selected != nil {
-		return apply(selected.manual(), "saved", selected.NameRevision)
 	}
 
 	return s
@@ -306,9 +309,12 @@ func reconcileTerminalDisplayNames(incoming, current map[string]any) error {
 				}
 				continue
 			}
-			if got > want {
-				return errors.New("Display-name revision is newer than the stored record. Reload settings before saving.")
-			}
+			// A revision newer than the stored one was never written by this
+			// data folder (only the engine hands revisions out). It is not kept:
+			// the row is compared with the stored record like one at that
+			// record's revision, so a changed name gets a fresh revision and an
+			// unchanged one keeps the stored revision. Refusing it instead left
+			// every later save refused until the app restarted.
 			if got < want {
 				terminalCopyName(row, before)
 				continue
