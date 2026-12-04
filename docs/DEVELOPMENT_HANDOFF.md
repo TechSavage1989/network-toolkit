@@ -1,3 +1,11 @@
+# v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
+
+Owner request: save passwords for injection before ever connecting. An SSH credential destination whose server cannot be reached is now saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
+
+Release channel: `beta` (unchanged). Version 1.21.101 is taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows or against a real Telnet device; prompt recognition covers whole-line labels (login:, username:, password:, passcode: and similar), so a device with an unusual prompt still needs typing.
+
 # v1.21.100 Beta 1 - Settings save again after a display-name revision refusal
 
 Owner report on v1.21.97: a permanent "Display-name revision is newer than the stored record" save error. The terminal session projection handed a recent entry's newer revision to a session that the page names by its saved connection; the page stored it there and every save was refused. The projection now prefers the one matching saved connection, and the engine no longer refuses an existing record's future revision (it keeps the stored one, or assigns the next one for a changed name).
