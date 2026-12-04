@@ -52,7 +52,7 @@ const root=path.resolve(__dirname,'..'),version=require('../package.json').versi
  try{
   if(output)fs.mkdirSync(output,{recursive:true});
   // 1. SSH link with a password and an exact saved match, delivered at startup.
-  push({type:'ssh',host:'core.test',port:2222,username:'operator',authMethod:'password',sshCompatibility:'modern',timeoutMs:10000,serialPort:'',baudRate:9600,dataBits:8,stopBits:'1',parity:'none',flowControl:'none',localEcho:false,lineEnding:'crlf'},{scheme:'ssh',passwordIgnored:true});
+  push({type:'ssh',host:'core.test',port:2222,username:'operator',authMethod:'password',sshCompatibility:'auto',timeoutMs:10000,serialPort:'',baudRate:9600,dataBits:8,stopBits:'1',parity:'none',flowControl:'none',localEcho:false,lineEnding:'crlf'},{scheme:'ssh',passwordIgnored:true});
   await page.goto('http://toolkit.local/');await page.waitForFunction(()=>window.__networkToolkitStartupState===1&&online);
   await form().waitFor({state:'visible'});await notice().waitFor({state:'visible'});
   assert.equal(await page.locator('#con-type').inputValue(),'ssh');

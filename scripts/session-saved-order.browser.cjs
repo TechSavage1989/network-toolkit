@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {handleEditorActivityMetadata}=require('./editor-activity-fixture.cjs');
 const root=path.resolve(__dirname,'..'),output=process.env.TOOLKIT_TEST_OUTPUT,origin='https://saved-order.toolkit.test',report={passed:false,checks:[],errors:[]};
-const profile=(id,name,host)=>({id,name,type:'ssh',host,port:22,username:'operator',authMethod:'password',sshCompatibility:'modern',timeoutMs:10000});
+const profile=(id,name,host)=>({id,name,type:'ssh',host,port:22,username:'operator',authMethod:'password',sshCompatibility:'auto',timeoutMs:10000});
 (async()=>{if(output)fs.mkdirSync(output,{recursive:true});const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:1280,height:800}}),page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>report.errors.push(e.message));

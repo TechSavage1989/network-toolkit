@@ -36,24 +36,32 @@ function harness(options={}){
  return {api:root.NetworkToolkitTerminalSFTP,root,document,entry,calls,notes,state,timers,pointer,emit,selected:e=>{selected=e;},revision:()=>{revision++;}};
 }
 async function ready(options={}){const h=harness(options);h.panel=h.document.getElementById('terminalSidebarSFTP');h.api.sync(h.entry);await settle();h.api.render(h.panel,h.entry);await settle();h.row=h.panel.querySelector('[data-tsftp-item="./startup.cfg"]');h.folder=h.panel.querySelector('[data-tsftp-item="./configs"]');for(const row of [h.row,h.folder]){row.draggable=true;row.setPointerCapture=()=>{};row.hasPointerCapture=()=>true;row.releasePointerCapture=()=>{};}return h;}
-test('dynamic SFTP tab probes only the authenticated current SSH session, without asking for credentials or listing files',async()=>{
+test('SFTP is checked only when the Files tab is opened, on the authenticated current SSH session, without asking for credentials',async()=>{
  const h=harness(),p=h.document.getElementById('terminalSidebarSFTP');
- assert.equal(h.api.sync(h.entry),false);
+ assert.equal(h.api.sync(h.entry),true);
  await settle();assert.equal(h.api.available(h.entry),true);
- assert.equal(h.calls.length,1);assert.deepEqual(h.calls[0],[ '/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:'ssh-one'} ]);
- h.api.render(p,h.entry);await settle();
+ // Connecting opens no second channel: some switches drop the connection.
+ assert.equal(h.calls.length,0);
+ h.api.render(p,h.entry);
+ assert.deepEqual(h.calls[0],[ '/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:'ssh-one'} ]);
+ assert(p.textContent.includes('Checking'));
+ await settle();
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1);
  assert.equal(h.calls.filter(x=>x[2]?.action==='list').length,1);
  assert.equal(p.dataset.tsftpSession,'ssh-one');
  assert(p.textContent.includes('startup.cfg'));assert(p.textContent.includes('configs'));
  const originalRow=p.querySelector('[data-tsftp-item="./startup.cfg"]');h.api.render(p,h.entry);assert.equal(p.querySelector('[data-tsftp-item="./startup.cfg"]'),originalRow,'refreshing the panel must retain focused file row elements');
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1,'the check runs once per session');
  assert.equal(h.calls.every(x=>!('password' in x[2]||'username' in x[2]||'privateKey' in x[2])),true);
 });
 test('unsupported SSH or non-SSH sessions never expose SFTP browser tools',async()=>{
  const h=harness({unsupported:true}),panel=h.document.getElementById('terminalSidebarSFTP');
- assert.equal(h.api.sync(h.entry),false);await settle();
- assert.equal(h.api.available(h.entry),false);h.api.render(panel,h.entry);
- assert.equal(panel.textContent,'');assert.equal(h.calls.length,1);
- h.entry.info.type='telnet';assert.equal(h.api.sync(h.entry),false);
+ assert.equal(h.api.sync(h.entry),true);await settle();assert.equal(h.calls.length,0);
+ h.api.render(panel,h.entry);await settle();
+ assert(panel.textContent.includes('does not offer SFTP'));assert.equal(panel.querySelector('[data-tsftp]'),null);assert.equal(panel.querySelector('[data-tsftp-list]'),null);
+ h.api.render(panel,h.entry);await settle();assert.equal(h.calls.length,1,'a failed check is not repeated');
+ await assert.rejects(h.api.request('ssh-one','list',{path:'.'}));
+ h.entry.info.type='telnet';assert.equal(h.api.sync(h.entry),false);assert.equal(h.api.available(h.entry),false);
  h.entry.info.type='ssh';h.entry.info.state='closed';assert.equal(h.api.available(h.entry),false);
 });
 test('SFTP file operations use a separate subsystem channel and keep the terminal connected',async()=>{
@@ -73,7 +81,7 @@ test('SFTP sidebar follows the selected SSH session and invalidates disconnected
  const h=harness(),panel=h.document.getElementById('terminalSidebarSFTP');
  h.api.sync(h.entry);await settle();h.api.render(panel,h.entry);await settle();
  const other={info:{id:'ssh-two',type:'ssh',state:'connected',host:'192.0.2.32',port:2222,username:'operator'}};
- h.selected(other);assert.equal(h.api.sync(other),false);await settle();
+ h.selected(other);assert.equal(h.api.sync(other),true);await settle();
  assert.equal(h.api.available(other),true);h.api.render(panel,other);await settle();assert.equal(panel.dataset.tsftpSession,'ssh-two');
  other.info.state='closed';assert.equal(h.api.available(other),false);h.api.render(panel,other);
  assert.equal(panel.textContent,'');

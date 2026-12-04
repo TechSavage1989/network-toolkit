@@ -8,24 +8,24 @@ import (
 	"networktoolkit/internal/sshpolicy"
 )
 
-// sshAlgorithmPolicy starts with the existing modern policy for every
-// connection. Legacy is an explicit per-connection opt-in, never a retry or a
-// process-wide default. Keep this list finite rather than adding everything in
-// ssh.InsecureAlgorithms. Certificates and host-key trust are unchanged.
+// sshAlgorithmPolicy returns the connection's lists: Automatic (the default)
+// offers modern algorithms first and a finite list of older ones after them, as
+// PuTTY does; Strict offers modern ones only. Certificates and host-key trust
+// are unchanged.
 func sshAlgorithmPolicy(compatibility string) ssh.Algorithms {
 	return sshpolicy.Algorithms(compatibility)
 }
 
 // This typed diagnosis preserves the original error and offered algorithm
-// lists. It means the explicit compatibility profile has an alternative for
-// this failed category, not that a retry will necessarily authenticate.
+// lists. It means Automatic has an alternative for this failed category of a
+// Strict connection, not that a retry will necessarily authenticate.
 type sshLegacyRequiredError struct{ cause error }
 
 func (e *sshLegacyRequiredError) Error() string { return e.cause.Error() }
 func (e *sshLegacyRequiredError) Unwrap() error { return e.cause }
 
 func diagnoseSSHHandshake(err error, compatibility string) error {
-	if err == nil || compatibility == SSHCompatibilityLegacy {
+	if err == nil || compatibility != SSHCompatibilityStrict {
 		return err
 	}
 	var negotiation *ssh.AlgorithmNegotiationError
@@ -35,11 +35,13 @@ func diagnoseSSHHandshake(err error, compatibility string) error {
 	var additions []string
 	switch negotiation.What {
 	case "key exchange":
-		additions = []string{ssh.InsecureKeyExchangeDH14SHA1, ssh.InsecureKeyExchangeDHGEXSHA1, ssh.InsecureKeyExchangeDH1SHA1}
+		additions = sshpolicy.OlderKeyExchanges
 	case "host key":
-		additions = []string{ssh.KeyAlgoRSA}
+		additions = sshpolicy.OlderHostKeys
 	case "client to server cipher", "server to client cipher":
-		additions = []string{ssh.InsecureCipherAES128CBC}
+		additions = sshpolicy.OlderCiphers
+	case "client to server MAC", "server to client MAC":
+		additions = sshpolicy.OlderMACs
 	default:
 		return err
 	}

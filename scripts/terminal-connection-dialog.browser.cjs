@@ -4,7 +4,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'..'),version=require('../package.json').version,output=process.env.TOOLKIT_TEST_OUTPUT;
 (async()=>{
  let saved={appUpdatePreferences:{enabled:false},terminalSidebarTab:'settings',terminalSidebarSide:'right',terminalSidebarWidth:300,terminalProfiles:[
-  {id:'core',name:'Core switch',folder:'MDF',type:'ssh',host:'core.test',port:2222,username:'operator',credentialId:'vault-reference',sshCompatibility:'legacy'},
+  {id:'core',name:'Core switch',folder:'MDF',type:'ssh',host:'core.test',port:2222,username:'operator',credentialId:'vault-reference',sshCompatibility:'strict'},
   {id:'telnet',name:'Lab Telnet',folder:'Lab',type:'telnet',host:'telnet.test',port:23},
   {id:'serial',name:'Console',folder:'MDF',type:'serial',serialPort:'COM4',baudRate:115200,dataBits:8,stopBits:'1',parity:'none',flowControl:'none',lineEnding:'cr',localEcho:true}
  ]},rejectNext=false,sessionNumber=0;
@@ -68,7 +68,7 @@ const root=path.resolve(__dirname,'..'),version=require('../package.json').versi
   await page.locator('#terminalPassword').fill('switched-dialog-secret');await page.locator('#terminalConnectProfileSelect').selectOption('serial');
   assert.equal(await page.locator('#con-serialPort').inputValue(),'COM4');assert.equal(await page.locator('#con-baudRate').inputValue(),'115200');assert.equal(await page.locator('#con-lineEnding').inputValue(),'cr');assert.equal(await page.locator('#con-localEcho').isChecked(),true);assert.equal(await page.locator('[data-terminal-secret]').count(),0);
   await page.locator('#terminalConnectProfileSelect').selectOption('core');assert.equal(await page.locator('#terminalPassword').inputValue(),'');
-  assert.equal(await page.locator('#terminalProfileFolder').inputValue(),'MDF');assert.equal(await page.locator('#con-sshCompatibility').inputValue(),'legacy');await page.waitForFunction(()=>document.querySelector('#terminalCredentialId')?.value==='vault-reference');
+  assert.equal(await page.locator('#terminalProfileFolder').inputValue(),'MDF');assert.equal(await page.locator('#con-sshCompatibility').inputValue(),'strict');await page.waitForFunction(()=>document.querySelector('#terminalCredentialId')?.value==='vault-reference');
   await page.locator('#con-host').fill('updated-core.test');await page.locator('[data-terminal-action="save-profile"]').click();
   assert.deepEqual(await page.evaluate(()=>{const row=state.terminalProfiles.find(p=>p.id==='core');return {host:row.host,folder:row.folder,credentialId:row.credentialId};}),{host:'updated-core.test',folder:'MDF',credentialId:'vault-reference'});
   await cancel();
