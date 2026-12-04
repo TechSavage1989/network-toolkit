@@ -1,8 +1,8 @@
-# v1.21.103 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
+# v1.21.105 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
 
 Owner question: why choose Legacy or Modern when PuTTY never asks. SSH negotiation is now Automatic by default (modern algorithms first, a finite list of older ones after them) with Modern only (strict) as the option; every earlier saved value becomes Automatic. The SFTP availability check, which opened a second channel as soon as an SSH session connected, now runs only when the Files tab is opened; it is the likely cause of the owner's HP E3800 dropping right after sign-in (MobaXterm's SSH browser does the same).
 
-Release channel: `beta` (unchanged).
+Release channel: `beta` (unchanged). Numbered 1.21.105 because open PRs hold 1.21.103 and 1.21.104.
 
 Known limits: the HP E3800 fix is not confirmed on the device; if it still drops, the next suspects are the 30-second `keepalive@openssh.com` request and the pty size or terminal type. Go still refuses RSA host keys under 1024 bits.
 
