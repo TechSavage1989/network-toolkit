@@ -1,8 +1,14 @@
-## 1.21.98 Beta 1 - Auto pager pages ProCurve output over Telnet
+## 1.21.103 Beta 1 - Auto pager pages ProCurve output over Telnet
 
 - Owner report on v1.21.97: Auto pager did not advance "-- MORE --, next page: Space, next line: Enter, quit: Control-C" on an ArubaOS-Switch (ProCurve) over Telnet (show logging). The switch parks the cursor at column 1 of the prompt row with a cursor position (`ESC[<row>;1H`), and the pager recognizer (`createPagerRecognizer` in terminal-extras.js) started a new line on every cursor position, losing the prompt. It now remembers the row a cursor position set: a position on the same row (or an unknown row) moves within the line like CR, another row starts a new line; `ESC[<row>d` likewise.
 - `matchPagerLine` also accepts whole-line "--More-- or (q)uit", Cisco Small Business "More: <space>, Quit: q or CTRL+Z, One line: <return>", ExtremeXOS "Press <SPACE> to continue or <Q> to quit:", longer `<---- More ---->` arrows and more quit/next-line words in the Aruba-style help.
 - Checks: scripts/terminal-pager.test.cjs (four ProCurve byte sequences, once per prompt, other-row reset, new variants and anchored negatives; the ProCurve test fails on 1.21.97), scripts/terminal-pager.browser.cjs (real xterm, ProCurve paging and captured output).
+
+## 1.21.100 Beta 1 - Settings save again after a display-name revision refusal
+
+- Owner report on v1.21.97 (Windows Server 2016): "Your last changes are not saved: Display-name revision is newer than the stored record. Reload settings before saving." stayed on screen. A session without a saved-connection id at the endpoint of one saved connection was given the revision of a newer recent entry (`terminalDisplaySession` took the highest revision of either list); the page's `sync` stored it on the saved connection, and `reconcileTerminalDisplayNames` refused every later save until a restart.
+- The session now takes the one matching saved connection's own name and revision (as the page's `profileFor` does), and a revision newer than the stored record is not kept: an unchanged name keeps the stored revision, a changed one gets the next revision. A new record that claims a revision still needs a reload.
+- Checks: `TestDisplayNamesSessionTakesTheSavedConnectionsOwnRevision`, `TestDisplayNames128StaleWritesProtectOnlyDisplayFields`, `TestSharedClosingSaveWaitsBrieflyAndPermanentRefusalsAreMarked`.
 
 ## 1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 

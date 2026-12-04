@@ -1,10 +1,18 @@
-# v1.21.98 Beta 1 - Auto pager pages ProCurve output over Telnet
+# v1.21.103 Beta 1 - Auto pager pages ProCurve output over Telnet
 
 Owner report on v1.21.97: Auto pager stopped at the ArubaOS-Switch (ProCurve) "-- MORE --, next page: Space, next line: Enter, quit: Control-C" prompt over Telnet. The switch parks the cursor on the prompt row with `ESC[<row>;1H`, which the pager recognizer treated as a new line. The recognizer now tracks the row a cursor position set and only starts a new line on a different row. A few more vendor prompts are recognized.
 
-Release channel: `beta` (unchanged).
+Release channel: `beta` (unchanged). Versions 1.21.98 to 1.21.102 went to other work.
 
 Known limits: the exact ProCurve byte sequence is inferred from the screenshot (cursor parked at column 1 of the prompt row) and known ProCurve output; not checked against a live switch. A prompt drawn after a line feed and then left by a cursor position to another row keeps counting as the current line until new text is written.
+
+# v1.21.100 Beta 1 - Settings save again after a display-name revision refusal
+
+Owner report on v1.21.97: a permanent "Display-name revision is newer than the stored record" save error. The terminal session projection handed a recent entry's newer revision to a session that the page names by its saved connection; the page stored it there and every save was refused. The projection now prefers the one matching saved connection, and the engine no longer refuses an existing record's future revision (it keeps the stored one, or assigns the next one for a changed name).
+
+Release channel: `beta` (unchanged). Versions 1.21.98 and 1.21.99 were taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows.
 
 # v1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
 
