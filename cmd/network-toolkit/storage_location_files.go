@@ -38,6 +38,8 @@ var storagePortableFiles = []struct {
 	{credentialVaultFilename, 2 << 20},
 	{credentialVaultV2Filename, 4 << 20},
 	{"Network_Toolkit.ssh_known_hosts.json", 4 << 20},
+	// The approval prompt choices of the Password manager (credential_prompts.go).
+	{credentialPromptsFilename, credentialPromptsLimit},
 	{"Network_Toolkit.vendors.json.gz", 24 << 20},
 	{"Network_Toolkit.window.json", 64 << 10},
 	// Shared app data (shared_migration.go): the record of what was brought

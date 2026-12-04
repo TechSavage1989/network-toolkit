@@ -176,6 +176,11 @@ func (a *application) approveCredentialBindings(ctx context.Context, name string
 		if hasCredentialBinding(before, candidate) {
 			continue
 		}
+		if !a.credentialDestinationNeedsApproval(candidate.Protocol) {
+			// The user turned this approval off in Password manager (itself
+			// behind a native confirmation).
+			continue
+		}
 		if a.confirmCredentialDestination == nil {
 			return errors.New("Native destination approval is unavailable. No credential destination was changed.")
 		}
