@@ -71,6 +71,8 @@ type viewsState struct {
 	Outgoing  []transferInfo    `json:"outgoing"`
 	Owned     map[string]uint64 `json:"owned"`
 	Recovery  []DocSnapshot     `json:"recovery"`
+	Views     []viewInfo        `json:"views"`
+	Instance  string            `json:"ownerInstanceId"`
 	// ExplorerRequests: detached windows asking for SFTP access (main window).
 	ExplorerRequests []explorerRequest `json:"explorerRequests"`
 }
@@ -152,7 +154,13 @@ type windowSync struct {
 	closeAfter bool
 	sending    int
 	stop       chan struct{}
-	every      time.Duration
+	// views, incoming and err: the other windows, receives in progress and
+	// the last problem (Move / merge); instance is the engine's instance.
+	views    []viewInfo
+	incoming int
+	err      string
+	instance string
+	every    time.Duration
 }
 
 func newWindowSync(e *Editor, sh *app.Shell, self string) *windowSync {
@@ -316,6 +324,14 @@ func (w *windowSync) poll() {
 	}
 	w.onUI(func() {
 		w.available = st.Available
+		w.views, w.instance = st.Views, st.Instance
+		w.incoming = 0
+		for _, t := range st.Incoming {
+			if !w.handled[t.ID] {
+				w.incoming++
+			}
+		}
+		defer w.e.syncWindowButtons()
 		if w.self == "" {
 			w.e.syncExplorerRequests(st.ExplorerRequests)
 		}

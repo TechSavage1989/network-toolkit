@@ -121,6 +121,13 @@ type Shell struct {
 	postMu  sync.Mutex
 	post    func(func())
 	waiting []func()
+	// WindowAt names the app window under point p of this window (an
+	// Alt+drag of a Text Editor tab): its engine's port, "main" or the first
+	// 7 hex digits of an editor view id, and whether it is this window;
+	// port 0 when it is no editor window. Set by the Windows host, else nil.
+	WindowAt func(p nativeui.Point) (port int, view string, self bool)
+	// EnginePort is this window's engine port (0 when unknown).
+	EnginePort int
 	// explorerDrag is the host's Explorer file drag (SetExplorerDrag).
 	explorerDrag ExplorerDragHost
 	// view is set in a detached window (NewViewShell).

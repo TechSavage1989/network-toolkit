@@ -44,6 +44,12 @@ type TabStrip struct {
 	// with "start" once the pressed icon moved 5 px and with "end" when
 	// the button is released or the next press begins.
 	OnFileDrag func(x *Ctx, i int, phase string)
+	// OnDragAway, when set, reports a tab dragged away from the strip
+	// (editor-drag.js: 24 px above or below it, 40 px beside it) with
+	// "move" while it is away, "back" when it returns and "drop" when it
+	// is released away; at is in window coordinates. A drag that began with
+	// Alt held (alt true) never reorders and is reported wherever it is.
+	OnDragAway func(x *Ctx, i int, at Point, phase string, alt bool)
 
 	scroll float64
 	file   int // tab whose icon is pressed (-1 none)
@@ -52,6 +58,10 @@ type TabStrip struct {
 	press  int // tab index pressed, for a drag reorder
 	drag   bool
 	dragX  float64
+	dragY  float64
+	alt    bool // the pressed tab's drag began with Alt
+	away   bool // the dragged tab is away from the strip
+	dead   bool // the drag was cancelled; its release does nothing
 }
 
 const (
@@ -350,8 +360,20 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 			return true
 		}
 		if t.press >= 0 && e.Button == 0 {
-			if math.Abs(e.Pos.X-t.dragX) > 5 {
+			if math.Abs(e.Pos.X-t.dragX) > 5 || (t.OnDragAway != nil && math.Hypot(e.Pos.X-t.dragX, e.Pos.Y-t.dragY) >= 6) {
 				t.drag = true
+			}
+			if t.drag && t.OnDragAway != nil {
+				if t.awayAt(e.Pos) {
+					t.away = true
+					t.OnDragAway(x, t.press, e.Pos, "move", t.alt)
+					x.Invalidate()
+					return true
+				}
+				if t.away {
+					t.away = false
+					t.OnDragAway(x, t.press, e.Pos, "back", false)
+				}
 			}
 			if t.drag {
 				if i, part := t.hit(x, e.Pos); part == "tab" && i != t.press && i >= 0 {
@@ -374,6 +396,10 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		return true
 	case MouseDown:
 		t.endFile(x)
+		if t.away && t.press >= 0 {
+			t.OnDragAway(x, t.press, e.Pos, "back", false)
+		}
+		t.away, t.dead = false, false
 		i, part := t.hit(x, e.Pos)
 		if e.Button == ButtonMiddle && i >= 0 {
 			t.call(t.OnClose, i)
@@ -397,7 +423,8 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		}
 		if part == "tab" {
 			t.call(t.OnSelect, i)
-			t.press, t.drag, t.dragX = i, false, e.Pos.X
+			t.press, t.drag, t.dragX, t.dragY = i, false, e.Pos.X, e.Pos.Y
+			t.alt, t.away = e.Alt() && t.OnDragAway != nil, false
 		}
 		x.Capture(t)
 		return true
@@ -412,9 +439,22 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 			}
 			return true
 		}
+		if t.dead {
+			t.dead = false
+			return true
+		}
 		pressed := t.press
 		dragged := t.drag
-		t.press, t.drag = -1, false
+		alt := t.alt
+		t.press, t.drag, t.alt = -1, false, false
+		if t.away {
+			t.away = false
+			if pressed >= 0 && e.Button == ButtonLeft && t.awayAt(e.Pos) {
+				t.OnDragAway(x, pressed, e.Pos, "drop", alt)
+			} else {
+				t.OnDragAway(x, pressed, e.Pos, "back", false)
+			}
+		}
 		if dragged || e.Button != ButtonLeft {
 			return true
 		}
@@ -439,6 +479,24 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		return true
 	}
 	return false
+}
+
+// CancelDrag ends a tab drag without moving anything (Escape); the
+// release that follows does nothing.
+func (t *TabStrip) CancelDrag() {
+	if t.press < 0 {
+		return
+	}
+	t.press, t.drag, t.alt, t.away, t.dead = -1, false, false, false, true
+}
+
+// awayAt reports a drag point that leaves the strip (or any point of an
+// Alt drag).
+func (t *TabStrip) awayAt(p Point) bool {
+	if t.alt {
+		return true
+	}
+	return !t.Bounds.Inset(Insets{Left: -40, Right: -40, Top: -24, Bottom: -24}).Contains(p)
 }
 
 // endFile ends an icon press, telling OnFileDrag when its drag started.
@@ -514,5 +572,13 @@ func (t *TabStrip) paintTerminalName(x *Ctx, c Canvas, tab Rect, it StripTab, f 
 	}
 	if it.Alert {
 		Icon(c, "alert", Rect{X: bx, Y: cy - 7, W: 14, H: 14}, th.Warn)
+	}
+}
+
+// DashedBorder draws a dashed border of width w just inside r (CSS
+// border-style: dashed), as the Text Editor's detach target uses.
+func DashedBorder(c Canvas, r Rect, rad, w float64, col Color) {
+	for i := 0.0; i < w; i++ {
+		dashedRect(c, Rect{X: r.X + i, Y: r.Y + i, W: r.W - 2*i, H: r.H - 2*i}, math.Max(0, rad-i), col)
 	}
 }

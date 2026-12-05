@@ -78,11 +78,15 @@ type Editor struct {
 	preferred *preferredSource
 	// sendTerm opens the Terminal's Send to terminal (terminal.SendFromEditor).
 	sendTerm func(terminal.EditorSend) error
+	// winMenu is the open Move or merge box.
+	winMenu *windowMenu
 	// accessRows and accessBar: detached windows asking for SFTP access.
 	accessRows []explorerRequest
 	accessBar  ui.Widget
 	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
 	dragAPI *tabDragAPI
+	// away is the tab being dragged away from its strip (tabmove.go).
+	away    *tabAway
 	tabDrag *tabDrag
 	// insertBar is the pick-a-position bar of Send to Text Editor.
 	insertBar ui.Widget
@@ -169,6 +173,8 @@ func (e *Editor) buildToolbar() {
 		b("saveAs", "saveAs", "Save as", "Save as", "Save as (Ctrl+Shift+S)", func() { e.Save(true) }),
 		b("reload", "refresh", "Reload", "Reload", "Reload", e.Reload),
 		b("compare", "compare", "Compare documents", "Compare", "Compare documents", e.toggleCompare),
+		b("detach", "external", "Detach editor", "Detach", "Detach editor", e.detachEditor),
+		b("moveMerge", "moveMerge", "Move or merge documents", "Move / merge", "Move or merge documents. Move a tab or all documents without creating competing copies.", e.toggleWindowMenu),
 		b("split", "split", "Split view", "Split", "Split view", e.toggleSplit),
 		rule(),
 		b("undo", "undo", "Undo", "Undo", "Undo (Ctrl+Z)", func() { e.history(false) }),
@@ -294,6 +300,7 @@ func (e *Editor) focusIn(w ui.Widget) {
 func (e *Editor) Paint(x *ui.Ctx, c ui.Canvas) {
 	e.x = x
 	e.Box.Paint(x, c)
+	e.paintAway(x, c)
 }
 
 func (e *Editor) invalidate() {
@@ -341,6 +348,7 @@ func (e *Editor) refresh() {
 			b.Disabled = d == nil || d.Loading
 		}
 	}
+	e.syncWindowButtons()
 	if d != nil {
 		e.eol.Value = d.Format.EOL
 		if d.Format.EOL == "Mixed" {
@@ -757,6 +765,9 @@ func (e *Editor) goLine(d *Document, n int64) {
 // Event takes the editor's shortcuts from any control inside it.
 func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 	e.x = x
+	if ev.Kind == ui.KeyDown && ev.Key == ui.KeyEscape && e.cancelAway() {
+		return true
+	}
 	if ev.Kind == ui.KeyDown && e.find.key(x, ev) {
 		return true
 	}
@@ -873,6 +884,7 @@ func (e *Editor) newTabsFor(side int) *ui.TabStrip {
 		e.moveTab(e.indexOf(a), e.indexOf(b))
 	}
 	t.OnFileDrag = e.tabFileDragFor(side)
+	t.OnDragAway = e.tabAwayFor(side)
 	t.OnClickActive = func(x *ui.Ctx, i int) {
 		if d := at(i); d != nil && d != e.active {
 			e.activate(d)
