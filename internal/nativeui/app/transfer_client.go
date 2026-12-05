@@ -144,6 +144,8 @@ type rbClient struct {
 	creds       []rbCredential
 	clip        *rbClip
 	overwrite   bool
+	credHooked  bool
+	savingCred  bool
 
 	view       *rbView   // the File Transfer page's view
 	views      []*rbView // every view showing this client (page, editor panels)
@@ -1038,6 +1040,123 @@ func (c *rbClient) rememberRecent() {
 	st.Set(key, out)
 }
 
+// credentials is the shared Password manager, when it is linked in.
+func (c *rbClient) credentials() CredentialService {
+	if CredentialsFor == nil || c.page.shell == nil {
+		return nil
+	}
+	return CredentialsFor(c.page.shell)
+}
+
+func (c *rbClient) takeCredentials(svc CredentialService) {
+	c.creds = nil
+	for _, e := range svc.Entries() {
+		c.creds = append(c.creds, rbCredential{ID: e.ID, Name: e.Name, Username: e.Username, Kind: e.Kind})
+	}
+	for _, v := range c.views {
+		v.syncCredentials()
+	}
+}
+
+func (c *rbClient) credentialTarget() CredentialTarget {
+	return CredentialTarget{Protocol: c.k, Security: c.cfg.Security, Host: strings.TrimSpace(c.cfg.Host), Port: c.cfg.Port, Username: strings.TrimSpace(c.cfg.Username), Fingerprint: strings.TrimSpace(c.cfg.Fingerprint)}
+}
+
+// approveCredential is approveConnectionCredential(): Windows confirms the
+// selected credential's new destination.
+func (c *rbClient) approveCredential() {
+	svc := c.credentials()
+	if svc == nil {
+		return
+	}
+	id := c.identity()
+	svc.Approve(c.cfg.CredentialID, c.credentialTarget(), func(err error) {
+		if id != c.identity() {
+			return
+		}
+		if err != nil {
+			c.setNote(err.Error(), "error")
+			return
+		}
+		c.setNote("Credential destination approved. Connect when ready.", "success")
+	})
+}
+
+// saveCredential is storeConnectionCredential(): the typed secret is saved
+// (or updates the linked credential), approved for this destination, and
+// then cleared.
+func (c *rbClient) saveCredential() {
+	svc := c.credentials()
+	if svc == nil {
+		return
+	}
+	cfg := &c.cfg
+	if strings.TrimSpace(cfg.Username) == "" {
+		c.setNote("Enter the username before saving a credential.", "error")
+		return
+	}
+	if c.savingCred {
+		return
+	}
+	id := c.identity()
+	auth := "password"
+	if c.k == "ssh" && cfg.AuthMode == "key" {
+		auth = "key"
+	}
+	name := cfg.ProfileName
+	if name == "" {
+		name = cfg.Host
+	}
+	save := func(key string) {
+		if id != c.identity() {
+			c.savingCred = false
+			c.setNote("Connection settings changed. Review the destination before saving a credential.", "error")
+			return
+		}
+		svc.SaveConnection(cfg.CredentialID, name, auth, c.credentialTarget(), CredentialSecret{Password: cfg.password, PrivateKey: key, Passphrase: cfg.passphrase}, func(saved string, err error) {
+			c.savingCred = false
+			if err != nil {
+				c.setNote(err.Error(), "error")
+				return
+			}
+			if id != c.identity() {
+				c.setNote("Connection settings changed. Select the saved credential for this connection.", "error")
+				return
+			}
+			cfg.CredentialID = saved
+			cfg.password, cfg.privateKey, cfg.passphrase = "", "", ""
+			c.remember()
+			for _, v := range c.views {
+				v.clearSecretFields()
+				v.syncCredentials()
+			}
+			c.setNote("Credential saved and linked to this connection. Save the profile to reuse these settings.", "success")
+		})
+	}
+	c.savingCred = true
+	if auth == "key" && cfg.privateKey == "" && cfg.KeyPath != "" {
+		path := cfg.KeyPath
+		Go(c.page.shell, func() (string, error) {
+			var d struct {
+				Content string `json:"content"`
+			}
+			ctx, cancel := c.ctx()
+			defer cancel()
+			err := c.page.shell.Engine.Post(ctx, "/api/file-editor/local", map[string]any{"action": "read-text", "path": path}, &d)
+			return d.Content, err
+		}, func(key string, err error) {
+			if err != nil {
+				c.savingCred = false
+				c.setNote(err.Error(), "error")
+				return
+			}
+			save(key)
+		})
+		return
+	}
+	save(cfg.privateKey)
+}
+
 func (c *rbClient) credential(id string) *rbCredential {
 	for i := range c.creds {
 		if c.creds[i].ID == id {
@@ -1048,6 +1167,14 @@ func (c *rbClient) credential(id string) *rbCredential {
 }
 
 func (c *rbClient) refreshCredentials() {
+	if svc := c.credentials(); svc != nil {
+		if !c.credHooked {
+			c.credHooked = true
+			svc.OnChange(func() { c.takeCredentials(svc) })
+		}
+		svc.Refresh(nil)
+		return
+	}
 	Go(c.page.shell, func() ([]rbCredential, error) {
 		var v struct {
 			Entries []rbCredential `json:"entries"`

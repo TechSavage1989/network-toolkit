@@ -389,8 +389,29 @@ func (v *rbView) buildConnection() {
 		kind = "password"
 	}
 	v.credSel = ui.NewSelect(nil, cfg.CredentialID, func(s string) {
+		// Choosing a saved credential clears typed secrets and takes its
+		// username and sign-in (the [data-rb-credential] change handler).
 		cfg.CredentialID = s
+		cfg.password, cfg.privateKey, cfg.passphrase = "", "", ""
+		if cr := c.credential(s); cr != nil {
+			if strings.TrimSpace(cfg.Username) == "" {
+				cfg.Username = cr.Username
+			}
+			if c.k == "ssh" {
+				cfg.AuthMode = map[bool]string{true: "key", false: "password"}[cr.Kind == "ssh-key"]
+			}
+		}
 		c.remember()
+		for _, x := range c.views {
+			x.clearSecretFields()
+			if f := x.fields["username"]; f != nil {
+				f.SetValue(cfg.Username)
+			}
+			if x.authSel != nil {
+				x.authSel.Value = cfg.AuthMode
+			}
+		}
+		c.refreshView()
 	})
 	v.credSel.Label = "Saved credential"
 	_ = kind
@@ -398,6 +419,23 @@ func (v *rbView) buildConnection() {
 	items := []ui.Widget{
 		ui.Field("Connection source", v.sourceSel, ""), srcRow, profiles,
 		nameBox, hostRow, userBox, authBox, pwBox, credBox,
+	}
+	if c.credentials() != nil {
+		small := func(text string, fn func()) *ui.Button {
+			b := ui.NewButton(text, "", ui.BtnGhost, fn)
+			b.Small = true
+			return b
+		}
+		credRow := ui.HBox(6,
+			small("Save / update credential", func() { c.saveCredential() }),
+			small("Approve destination", func() { c.approveCredential() }),
+			small("Password manager", func() {
+				if svc := c.credentials(); svc != nil {
+					svc.Show(c.page.x)
+				}
+			}))
+		credRow.Wrap = true
+		items = append(items, credRow)
 	}
 	if c.k == "ssh" {
 		v.compatSel = ui.NewSelect([]ui.Option{{Value: "auto", Text: "Automatic (recommended)"}, {Value: "strict", Text: "Modern only (strict)"}}, cfg.SSHCompatibility, func(s string) {
@@ -467,6 +505,16 @@ func (v *rbView) buildConnection() {
 	v.connBox.Align = ui.AlignStretch
 	v.syncFields()
 	v.syncSource()
+}
+
+// clearSecretFields empties the typed password, passphrase and key.
+func (v *rbView) clearSecretFields() {
+	if f := v.fields["password"]; f != nil {
+		f.SetValue("")
+	}
+	if v.keyArea != nil {
+		v.keyArea.SetValue("")
+	}
 }
 
 // syncFields shows the fields that apply (key or password authentication).
