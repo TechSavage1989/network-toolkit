@@ -58,10 +58,10 @@ func esc(s string) string { return escReplacer.Replace(s) }
 
 var (
 	reCamelD = regexp.MustCompile(`([a-z\d])([A-Z])`)
-	reSeps  = regexp.MustCompile(`[_-]+`)
-	reDNS   = regexp.MustCompile(`\bDns\b`)
-	reTCP   = regexp.MustCompile(`\bTcp\b`)
-	reIP    = regexp.MustCompile(`\bIp\b`)
+	reSeps   = regexp.MustCompile(`[_-]+`)
+	reDNS    = regexp.MustCompile(`\bDns\b`)
+	reTCP    = regexp.MustCompile(`\bTcp\b`)
+	reIP     = regexp.MustCompile(`\bIp\b`)
 )
 
 // zoneLabel is local, UTC or the chosen zone's name.
@@ -1030,4 +1030,3 @@ func reportText(report jv) string {
 	s = reControl.ReplaceAllString(s, "")
 	return strings.ReplaceAll(s, "\n", "\r\n") + "\r\n"
 }
-

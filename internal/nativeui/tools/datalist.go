@@ -421,10 +421,10 @@ type DataList struct {
 	sortSel *ui.Select
 	// statusSel is the status filter (StatusOptions).
 	statusSel *ui.Select
-	count   *ui.Label
-	content *ui.Box
-	foot    *ui.Box
-	table   *listTable
+	count     *ui.Label
+	content   *ui.Box
+	foot      *ui.Box
+	table     *listTable
 }
 
 func (e *env) dataList(cfg *ListConfig) *DataList {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"networktoolkit/internal/nativeui/app"
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/app"
 )
 
 // The golden files are report-export.js's own output for testdata/report.json
