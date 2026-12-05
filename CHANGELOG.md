@@ -4,6 +4,11 @@
 - Release tooling: `github_release.py` (one-time revision request) and `revise_release.py` accept either owner through `MAIN_REPOSITORIES`, and read main from the running repository. checks.yml's self-hosted runner condition accepts either owner.
 - Checks: `TestOrgMove*` (old owner, new owner, the `/repositories/<id>` redirect, and another owner refused), `revise_release_test.py`.
 
+## 1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+
+- Owner report on v1.21.109 (TOBDC1): **Open in its own window** still stopped with 0x800B0109. The installer's time stamp chains to Microsoft Root Certificate Authority 2010 (Microsoft Time-Stamp PCA 2010), and 1.21.109 looked only at the signer's chain. The installer the program carries is now recognised by its exact bytes on the held file (`webViewIsCarried`) and started without asking this computer's out-of-date certificate list: this program's own signature covers those bytes and the release workflow checked Microsoft's signature on them. A file the user placed, or a download, is still checked by `WinVerifyTrust`; its 0x800B0109 is accepted only when the signer chain and every time stamp chain is trusted or ends in a pinned Microsoft root (Root CA 2010 added), and a refusal now names each chain's status.
+- Checks: `TestWebViewIsCarried`, `TestWebViewChainAcceptable`, `TestWebViewTimeStampChainEndsAtAPinnedRoot`, `TestWebViewPinnedRoots`.
+
 ## 1.21.111 Beta 1 - Readable interface on 1280×800 screens
 
 - Owner report on v1.21.108 (Windows Server over ScreenConnect at 1280×800): "i basically cant read this on a 1280x 800 screen", then "i need the clarity to be at least as good as the likes of mobaxterm here on lower resolution". Automatic Interface size had chosen 65% there. `autoUIScale` now keeps 100% from a 1280×720 DIP work area (MobaXterm's Autodetect also keeps its normal size there), then 5% steps down to 75%. The Edge app window gets no `--force-device-scale-factor` at 100%, so its text is not resampled.

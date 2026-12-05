@@ -117,13 +117,40 @@ func webViewSigner(path string, handle syscall.Handle) (string, error) {
 		}
 	}
 	if status != 0 {
-		// The signature and every certificate in its chain checked out, but
-		// the chain ends in a root this computer does not list (a server
-		// that cannot reach Windows Update's root list). Accept it only when
-		// that root is one of Microsoft's own, pinned in this program.
+		// The signature and every certificate checked out, but a chain ends
+		// in a root this computer does not list (a server that cannot reach
+		// Windows Update's root list). The signer's chain and the time
+		// stamp's chain (Microsoft Root Certificate Authority 2010) are both
+		// checked: each must be trusted, or have only that problem with a
+		// root pinned in this program.
 		sgnr := (*providerSigner)(unsafe.Pointer(signer))
-		if sgnr.Size < uint32(unsafe.Sizeof(*sgnr)) || !webViewChainEndsAtMicrosoftRoot(sgnr.Chain) {
+		if sgnr.Size < uint32(unsafe.Sizeof(*sgnr)) {
 			return "", refused
+		}
+		chains := []uintptr{sgnr.Chain}
+		if sgnr.CounterCount > 0 && sgnr.CounterCount <= 8 && sgnr.CounterSigners != 0 {
+			for _, counter := range unsafe.Slice((*providerSigner)(unsafe.Pointer(sgnr.CounterSigners)), sgnr.CounterCount) {
+				if counter.Size < uint32(unsafe.Sizeof(counter)) {
+					return "", refused
+				}
+				chains = append(chains, counter.Chain)
+			}
+		}
+		var states []string
+		accepted := true
+		for i, chain := range chains {
+			root, chainStatus, ok := webViewChainRoot(chain)
+			label := "signer"
+			if i > 0 {
+				label = "time stamp"
+			}
+			states = append(states, fmt.Sprintf("%s chain 0x%X", label, chainStatus))
+			if !ok || !webViewChainAcceptable(chainStatus, root) {
+				accepted = false
+			}
+		}
+		if !accepted {
+			return "", fmt.Errorf("Windows did not accept the signature of %s (code 0x%08X; %s).", filepath.Base(path), uint32(status), strings.Join(states, ", "))
 		}
 	}
 	// CRYPT_PROVIDER_CERT: cbStruct, then pCert.
@@ -150,14 +177,6 @@ func webViewSigner(path string, handle syscall.Handle) (string, error) {
 
 // webViewObserveChain lets the hosted check read the chain Windows built.
 var webViewObserveChain func(root []byte, status uint32, ok bool)
-
-// webViewChainEndsAtMicrosoftRoot reads the chain Windows built for the
-// signer (CERT_CHAIN_CONTEXT): one simple chain whose only problem is an
-// untrusted root, ending in a certificate pinned by webViewPinnedRoot.
-func webViewChainEndsAtMicrosoftRoot(chain uintptr) bool {
-	root, status, ok := webViewChainRoot(chain)
-	return ok && webViewOnlyUntrustedRoot(status) && webViewPinnedRoot(root)
-}
 
 // webViewChainRoot returns the encoded last certificate of a chain context
 // with exactly one simple chain of at least two certificates, and the trust
@@ -216,12 +235,18 @@ func webViewRunVerified(ctx context.Context, path string) error {
 		return fmt.Errorf("The WebView2 installer could not be opened: %w", err)
 	}
 	defer held.Close()
-	signer, err := webViewSigner(path, syscall.Handle(held.Fd()))
+	carried, err := webViewIsCarried(held)
 	if err != nil {
-		return err
+		return fmt.Errorf("The WebView2 installer could not be read: %w", err)
 	}
-	if signer != webViewMicrosoftSigner {
-		return errWebViewNotMicrosoft
+	if !carried {
+		signer, err := webViewSigner(path, syscall.Handle(held.Fd()))
+		if err != nil {
+			return err
+		}
+		if signer != webViewMicrosoftSigner {
+			return errWebViewNotMicrosoft
+		}
 	}
 	process, err := webViewStart(path)
 	if err != nil {
