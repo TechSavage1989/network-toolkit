@@ -28,7 +28,7 @@ type NavGroup struct {
 // Transfer its last protocol; the page id here is the group's default.
 var Navigation = []NavGroup{
 	{"Home", []NavItem{{"overview", "Overview", "grid"}, {"profiles", "Saved targets", "bookmark"}, {"reports", "Reports", "report"}}},
-	{"Diagnose", []NavItem{{"ping", "Test a target", "pulse"}, {"http", "Test a website", "globe"}, {"smtp", "SMTP test", "mail"}, {"discover", "Network discovery", "search"}, {"capture", "Packet capture", "activity"}}},
+	{"Diagnose", []NavItem{{"ping", "Test a target", "pulse"}, {"http", "Test a website", "globe"}, {"smtp", "SMTP test", "mail"}, {"discover", "Network discovery", "search"}, {"capture", "Packet capture", "activity"}, {"speedtest", "Speed test", "gauge"}}},
 	{"Connect", []NavItem{{"terminal", "Terminal", "terminal"}, {"wol", "Wake on LAN", "power"}}},
 	{"Transfer", []NavItem{{"sftp", "File Transfer", "sftp"}}},
 	{"Configure", []NavItem{{"local", "Local network", "network"}, {"subnet", "Network utilities", "calculator"}, {"editor", "Text Editor", "fileEdit"}}},
