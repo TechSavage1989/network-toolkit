@@ -284,3 +284,71 @@ func TestTableIsVirtualized(t *testing.T) {
 		t.Fatalf("painted %d cells for one screen", cells)
 	}
 }
+
+func TestTextAreaEditsLinesAndSubmits(t *testing.T) {
+	submitted := 0
+	a := NewTextArea("", nil)
+	a.Mono = true
+	a.OnSubmit = func() { submitted++ }
+	u, h := newTestUI(VBox(0, a))
+	a.SetValue("show run\r\nshow ver")
+	u.Layout()
+	u.SetFocus(a)
+	if a.Value != "show run\nshow ver" || a.caret != len([]rune(a.Value)) {
+		t.Fatalf("value %q caret %d", a.Value, a.caret)
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyEnter})
+	for _, r := range "exit" {
+		u.Dispatch(&Event{Kind: Char, Rune: r})
+	}
+	if a.Value != "show run\nshow ver\nexit" {
+		t.Fatalf("typed %q", a.Value)
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyArrowUp})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyHome})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyEnd, Mods: ModShift})
+	if a.Selected() != "show ver" {
+		t.Fatalf("selected %q", a.Selected())
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyC, Mods: ModCtrl})
+	if h.clip != "show ver" {
+		t.Fatalf("copied %q", h.clip)
+	}
+	h.clip = "a\r\nb"
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyV, Mods: ModCtrl})
+	if a.Value != "show run\na\nb\nexit" {
+		t.Fatalf("paste %q", a.Value)
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyZ, Mods: ModCtrl})
+	if a.Value != "show run\nshow ver\nexit" {
+		t.Fatalf("undo %q", a.Value)
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyEnter, Mods: ModCtrl})
+	if submitted != 1 || strings.Count(a.Value, "\n") != 2 {
+		t.Fatal("Ctrl+Enter")
+	}
+}
+
+func TestTextAreaWrapsAndScrolls(t *testing.T) {
+	a := NewTextArea("", nil)
+	a.Rows = 3
+	u, _ := newTestUI(VBox(0))
+	a.SetValue(strings.Repeat("word ", 200))
+	a.Layout(&u.Ctx, Rect{0, 0, 200, 80})
+	if len(a.rows) < 20 {
+		t.Fatalf("only %d rows", len(a.rows))
+	}
+	for _, r := range a.rows[:len(a.rows)-1] {
+		if a.runes[r.end-1] != ' ' {
+			t.Fatal("broke mid-word")
+		}
+	}
+	if a.offset <= 0 {
+		t.Fatal("did not scroll to the caret at the end")
+	}
+	c := &rec{}
+	a.Paint(&u.Ctx, c)
+	if c.clips != 0 {
+		t.Fatal("unbalanced clips")
+	}
+}
