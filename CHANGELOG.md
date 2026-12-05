@@ -1,3 +1,8 @@
+## 1.21.110 Beta 1 - Readable interface on 1280×800 screens
+
+- Owner report on v1.21.108 (Windows Server over ScreenConnect at 1280×800): "i basically cant read this on a 1280x 800 screen", then "i need the clarity to be at least as good as the likes of mobaxterm here on lower resolution". Automatic Interface size had chosen 65% there. `autoUIScale` now keeps 100% from a 1280×720 DIP work area (MobaXterm's Autodetect also keeps its normal size there), then 5% steps down to 75%. The Edge app window gets no `--force-device-scale-factor` at 100%, so its text is not resampled.
+- Checks: `TestAutoUIScale`, `TestBrowserScale`.
+
 ## 1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 
 - Owner report on v1.21.108 (Windows Server): **Open in its own window** stopped with "Windows did not accept the signature of MicrosoftEdgeWebview2Setup.exe (code 0x800B0109)". CERT_E_UNTRUSTEDROOT: the installer's chain (Microsoft Code Signing PCA 2024 → Microsoft Root Certificate Authority 2011) ends in a root the server never received, because it cannot reach Windows Update's root list. `webViewSigner` now accepts exactly that answer when the chain Windows built (the signer's `pChainContext`) has one simple chain whose only error is `CERT_TRUST_IS_UNTRUSTED_ROOT` and whose root is one of Microsoft's code signing roots pinned by SHA-256 (`webViewMicrosoftRoots`: Root CA 2011, Identity Verification Root CA 2020); the signer must still be Microsoft Corporation. Every other WinVerifyTrust answer still refuses. Nothing is added to the computer's certificate stores.

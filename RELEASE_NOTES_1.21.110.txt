@@ -1,0 +1,11 @@
+Network Toolkit 1.21.110
+
+## What's New
+
+- On a 1280×800 screen the interface now stays at its normal size, so text is as clear as in other desktop tools. Before, Automatic shrank it to 65% and it was hard to read.
+
+## Additional Details
+
+- App settings → General → Interface size: Automatic now keeps 100% on displays of about 1280×720 or larger (after Windows display scaling) and only scales down on smaller ones, never below 75%. You can still choose a smaller size yourself.
+- In the Edge or Chrome window used on Windows Server, the new size applies the next time Network Toolkit starts.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

@@ -1,3 +1,11 @@
+# v1.21.110 Beta 1 - Readable interface on 1280×800 screens
+
+Owner report on v1.21.108: at 1280×800 (Windows Server over ScreenConnect) the 65% Automatic Interface size was unreadable; the owner's bar is MobaXterm's clarity at that resolution. Automatic now keeps 100% from a 1280×720 logical work area and scales down in 5% steps only below it, never under 75% (`internal/desktop/ui_scale.go`). Room on small screens should come from denser layouts, not smaller text.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's server. In the Edge window a size change applies at the next start.
+
 # v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 
 Owner report on v1.21.108: on Windows Server, Open in its own window failed with signature code 0x800B0109 (untrusted root). The server lacks Microsoft Root Certificate Authority 2011 because it cannot reach Windows Update's root list. The app now accepts Microsoft's installer when Windows verified the signature and the whole chain and the only problem is that root, and the root is one of Microsoft's own pinned in the program. Nothing is installed into the certificate store.
