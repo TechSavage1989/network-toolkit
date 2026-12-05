@@ -127,7 +127,13 @@ func toolMessage(template, scope string, lines bool, count int64, where string) 
 
 var hashComment = map[string]bool{}
 var braceLanguages = map[string]bool{}
-var formatParsers = map[string]bool{}
+
+// formatParsers is the page's parsers table: language id → Prettier parser.
+var formatParsers = map[string]string{
+	"javascript": "babel", "jsx": "babel", "typescript": "typescript", "tsx": "typescript",
+	"json": "json", "jsonc": "jsonc", "json5": "json5", "html": "html", "vue": "vue",
+	"css": "css", "scss": "scss", "less": "less", "markdown": "markdown", "yaml": "yaml", "graphql": "graphql",
+}
 
 func init() {
 	for _, id := range strings.Fields("powershell python bash ruby perl yaml toml ini r nim julia docker makefile cmake hcl nginx apacheconf network properties systemd git ignore editorconfig gherkin elixir graphql nix") {
@@ -135,9 +141,6 @@ func init() {
 	}
 	for _, id := range strings.Fields("c cpp csharp java objectivec powershell go rust swift d kotlin scala groovy hcl bicep") {
 		braceLanguages[id] = true
-	}
-	for _, id := range strings.Fields("javascript jsx typescript tsx json jsonc json5 html vue css scss less markdown yaml graphql") {
-		formatParsers[id] = true
 	}
 }
 
@@ -182,7 +185,7 @@ func commentStyle(id string) []string {
 // formatKind is "format" (a formatter), "indent" (brace indenting) or "".
 func formatKind(id string) string {
 	switch {
-	case formatParsers[id]:
+	case formatParsers[id] != "":
 		return "format"
 	case braceLanguages[id]:
 		return "indent"
@@ -380,9 +383,7 @@ func (e *Editor) toolEnabled(t *textTool) bool {
 	editable := d != nil && !d.Loading && !d.Binary && !d.locked
 	switch t.id {
 	case "format":
-		// The page formats only documents it holds itself; every native
-		// document is held by the engine (as the page's disk-backed ones).
-		return false
+		return e.formatAvailable(d)
 	case "comment", "duplicate":
 		return editable
 	}
@@ -658,7 +659,7 @@ func (e *Editor) decodeBefore() {
 
 func (e *Editor) pageTool(d *Document, t *textTool) {
 	if t.id == "format" {
-		e.setMessage("Automatic formatting is unavailable for this language.", false)
+		e.formatDocument(d)
 		return
 	}
 	if s := e.toolBlocked(d); s != "" {

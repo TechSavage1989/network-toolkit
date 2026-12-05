@@ -41,6 +41,21 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 	h.HandleFunc("/api/credentials", func(w http.ResponseWriter, r *http.Request) {
 		write(w, map[string]any{"entries": []map[string]any{{"id": "cred1", "name": "Lab switch", "username": "operator", "kind": "password"}}})
 	})
+	// Saved connections of the Text Editor's Connections panel.
+	h.HandleFunc("/api/editor-views/saved-connections", func(w http.ResponseWriter, r *http.Request) {
+		write(w, map[string]any{"profiles": []map[string]any{
+			{"id": "ssh:s1", "name": "Core", "protocol": "ssh", "host": "192.0.2.12", "port": 22},
+			{"id": "ftp:f9", "name": "Backups", "protocol": "ftps", "host": "192.0.2.40", "port": 21},
+		}, "pendingRequest": ""})
+	})
+	h.HandleFunc("/api/editor-views/saved-connections/request", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		posts = append(posts, map[string]any{"savedRequest": body["id"]})
+		mu.Unlock()
+		write(w, map[string]any{"requestId": "0123456789abcdef0123456789abcdef", "pending": true})
+	})
 	h.HandleFunc("/api/remote-browser", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			write(w, map[string]any{"sessions": []any{}})

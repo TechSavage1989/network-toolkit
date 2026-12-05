@@ -30,13 +30,27 @@ type op func(ctx context.Context)
 // thread only; the worker goroutine talks to the engine and posts results
 // back with post.
 type Document struct {
-	UID, ID  string
-	Path     string
-	Source   string
-	Kind     string // binding: "local" or "localDraft"
-	Untitled bool
-	Lease    uint64
-	Format   Format
+	UID, ID string
+	Path    string
+	Source  string
+	Kind    string // binding: "local", "localDraft" or "terminal"
+	// SessionID and Revision are a terminal binding's session.
+	SessionID string
+	// ConnectionID is an SFTP connection of the File Transfer client (kind
+	// "sshConnection").
+	ConnectionID string
+	// remote gives an FTP document's connection settings, asked afresh
+	// (off the UI thread) for open, save and reload; it fails once the
+	// browser's connection changed.
+	remote func() (map[string]any, error)
+	// saveFailed is set by a failed save until the next one succeeds.
+	saveFailed bool
+	Revision   uint64
+	// afterSave runs after each save (the SFTP sidebar lists its folder again).
+	afterSave func()
+	Untitled  bool
+	Lease     uint64
+	Format    Format
 	// Meta is the engine's metadata after the last answered request.
 	Meta Metadata
 
@@ -91,6 +105,11 @@ type Document struct {
 	rev uint64
 	// locked refuses edits while Replace All runs in the engine.
 	locked bool
+	// formatting is set while Format document runs (d.formatting).
+	formatting bool
+	// frozen refuses edits while the document moves to another window;
+	// moved means another window owns its buffer now (never released here).
+	frozen, moved bool
 	// onEdit follows each local edit: the lines [line, line+removed] became
 	// [line, line+inserted] and [from, to) became length units (from < 0:
 	// an edit whose place is not known, such as Undo).
@@ -177,7 +196,15 @@ func (d *Document) identity() Identity {
 	if enc == "" {
 		enc = "UTF-8"
 	}
-	return Identity{ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source, Binding: Binding{Kind: d.Kind}, Encoding: enc, EOL: eol, SavedEOL: eol, SavedEnc: enc, BOM: d.Format.BOM, Untitled: d.Untitled, Undo: []string{}, Redo: []string{}}
+	return Identity{ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source, Binding: Binding{Kind: d.Kind, SessionID: d.SessionID, Revision: d.Revision, ConnectionID: d.ConnectionID}, Encoding: enc, EOL: eol, SavedEOL: eol, SavedEnc: enc, BOM: d.Format.BOM, Untitled: d.Untitled, Undo: []string{}, Redo: []string{}}
+}
+
+// remoteDetails is the FTP connection of the document, nil for any other.
+func (d *Document) remoteDetails() (map[string]any, error) {
+	if d.remote == nil {
+		return nil, nil
+	}
+	return d.remote()
 }
 
 // open asks the engine for the buffer, waits until it has read the file and
@@ -185,7 +212,11 @@ func (d *Document) identity() Identity {
 func (d *Document) open(mode string, done func(error)) {
 	d.Loading = true
 	d.enqueue(func(ctx context.Context) func() {
-		lease, err := d.backend.Open(ctx, d.identity(), mode)
+		remote, err := d.remoteDetails()
+		var lease uint64
+		if err == nil {
+			lease, err = d.backend.Open(ctx, d.identity(), mode, remote)
+		}
 		var st Status
 		if err == nil {
 			for {
@@ -355,6 +386,9 @@ func (d *Document) Replace(a, b Pos, text string) (Pos, error) {
 	if d.locked {
 		return a, errors.New("Wait for Replace All to finish.")
 	}
+	if d.frozen {
+		return a, errors.New("That document is being moved between windows.")
+	}
 	if b.Less(a) {
 		a, b = b, a
 	}
@@ -414,7 +448,7 @@ func (d *Document) send(from, to int64, text string) {
 // outside the page, such as Select all of a large file). The page is read
 // again afterwards.
 func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
-	if d.Binary || d.locked {
+	if d.Binary || d.locked || d.frozen {
 		return
 	}
 	if d.onEdit != nil {
@@ -431,7 +465,7 @@ func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
 
 // History is Undo (redo false) or Redo. done gets the new metadata.
 func (d *Document) History(redo bool, done func()) {
-	if d.Binary || d.locked {
+	if d.Binary || d.locked || d.frozen {
 		return
 	}
 	if d.onEdit != nil {
@@ -498,11 +532,15 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 	d.enqueue(func(ctx context.Context) func() {
 		var r SaveResult
 		f := format
-		err := d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "save", Revision: d.rev, Path: path, Format: &f, Overwrite: overwrite}, &r)
+		remote, err := d.remoteDetails()
+		if err == nil {
+			err = d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "save", Revision: d.rev, Path: path, Format: &f, Overwrite: overwrite, Remote: remote}, &r)
+		}
 		if err == nil {
 			d.rev = r.Metadata.Revision
 		}
 		return func() {
+			d.saveFailed = err != nil
 			if err == nil {
 				d.Meta = r.Metadata
 				d.dirty = d.pending > 0
@@ -510,9 +548,13 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 					d.Path = r.Path
 				}
 				d.Format = format
-				d.Kind = "local"
+				if path != "" || d.Untitled {
+					// Save As writes a local file: the tab is that file now.
+					d.Kind, d.SessionID, d.ConnectionID, d.remote = "local", "", "", nil
+					d.Source = "Local computer"
+					d.afterSave = nil
+				}
 				d.Untitled = false
-				d.Source = "Local computer"
 			}
 			done(err)
 		}
@@ -524,7 +566,10 @@ func (d *Document) Reload(done func(error)) {
 	d.seq++
 	d.enqueue(func(ctx context.Context) func() {
 		var st Status
-		err := d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "reload", Revision: d.rev}, &st)
+		remote, err := d.remoteDetails()
+		if err == nil {
+			err = d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "reload", Revision: d.rev, Remote: remote}, &st)
+		}
 		if err == nil {
 			err = d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "status"}, &st)
 			d.rev = st.Metadata.Revision
@@ -544,6 +589,9 @@ func (d *Document) Reload(done func(error)) {
 // Close releases the buffer and stops the worker.
 func (d *Document) Close() {
 	lease := d.Lease
+	if d.moved {
+		lease = 0
+	}
 	d.enqueue(func(ctx context.Context) func() {
 		if lease != 0 {
 			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)

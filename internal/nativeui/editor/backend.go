@@ -57,6 +57,13 @@ type Status struct {
 // Binding is the document's file access (editorBinding).
 type Binding struct {
 	Kind string `json:"kind"`
+	// SessionID and Revision name an SSH terminal's session (kind
+	// "terminal"): the engine reads and writes the file through it.
+	SessionID string `json:"sessionId,omitempty"`
+	Revision  uint64 `json:"revision,omitempty"`
+	// ConnectionID names the File Transfer page's SFTP connection (kind
+	// "sshConnection").
+	ConnectionID string `json:"connectionId,omitempty"`
 }
 
 // Identity is the editorDocumentSnapshot of a document being opened: a disk
@@ -115,6 +122,9 @@ type Request struct {
 	Replace   string       `json:"replacement,omitempty"`
 	Separator string       `json:"separator,omitempty"`
 	Marks     []MarkSearch `json:"marks,omitempty"`
+	// Remote is an FTP document's connection settings (requestPayload of
+	// the browser), sent afresh with save and reload.
+	Remote map[string]any `json:"remote,omitempty"`
 }
 
 // Search is editorbuffer.Search: what the Find window looks for.
@@ -202,7 +212,7 @@ type SaveResult struct {
 type Backend interface {
 	// Open asks the engine to open a disk buffer for id (mode "" reads
 	// id.Path, "draft" starts an empty document) and returns its lease.
-	Open(ctx context.Context, id Identity, mode string) (uint64, error)
+	Open(ctx context.Context, id Identity, mode string, remote map[string]any) (uint64, error)
 	// Buffer sends one action to the document's buffer route.
 	Buffer(ctx context.Context, uid string, req Request, out any) error
 	// Release gives the document back (closing its buffer).
@@ -210,18 +220,27 @@ type Backend interface {
 	// Find reaches /api/editor-views/find (history, pattern checks and the
 	// background searches' status, rows, cancel and release).
 	Find(ctx context.Context, req FindRequest, out any) error
+	// Compare reaches /api/editor-views/buffers/compare (the comparison of
+	// two disk buffers: start, status, locate, page, map, cancel).
+	Compare(ctx context.Context, req CompareRequest, out any) error
+	// Views reaches the window ownership routes of /api/editor-views (the
+	// state, transfers, accept, cancel and complete).
+	Views(ctx context.Context, method, path string, body, out any) error
 }
 
 // EngineBackend is the Backend over the engine's HTTP routes.
 type EngineBackend struct{ Client *engine.Client }
 
-func (b EngineBackend) Open(ctx context.Context, id Identity, mode string) (uint64, error) {
+func (b EngineBackend) Open(ctx context.Context, id Identity, mode string, remote map[string]any) (uint64, error) {
 	var out struct {
 		Lease uint64 `json:"lease"`
 	}
 	body := map[string]any{"document": id}
 	if mode != "" {
 		body["mode"] = mode
+	}
+	if remote != nil {
+		body["remote"] = remote
 	}
 	if err := b.Client.Post(ctx, "/api/editor-views/buffers/open", body, &out); err != nil {
 		return 0, err
@@ -242,4 +261,13 @@ func (b EngineBackend) Release(ctx context.Context, uid string, lease uint64) er
 
 func (b EngineBackend) Find(ctx context.Context, req FindRequest, out any) error {
 	return b.Client.Post(ctx, "/api/editor-views/find", req, out)
+}
+
+func (b EngineBackend) Compare(ctx context.Context, req CompareRequest, out any) error {
+	return b.Client.Post(ctx, "/api/editor-views/buffers/compare", req, out)
+}
+
+// Views reaches /api/editor-views<path>.
+func (b EngineBackend) Views(ctx context.Context, method, path string, body, out any) error {
+	return b.Client.Do(ctx, method, "/api/editor-views"+path, body, out)
 }

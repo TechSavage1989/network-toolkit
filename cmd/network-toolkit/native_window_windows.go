@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"networktoolkit/internal/desktop"
 	"networktoolkit/internal/model"
@@ -128,6 +130,18 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			if state.Loaded() {
 				applyTheme()
 			}
+			if port := enginePort(url); port > 0 {
+				// Only editor windows (the main window holds one) take
+				// a tab dropped with Alt.
+				switch v := shell.View(); {
+				case v == nil:
+					w.SetTag(port, "")
+				case v.Kind == app.ViewEditor:
+					w.SetTag(port, v.ID)
+				}
+				shell.EnginePort = port
+				shell.WindowAt = w.TagAt
+			}
 			shell.SetExplorerDrag(func() (string, error) {
 				outcome, err := desktop.RunExplorerDrag(ctx, w.HWND(), url, token, w.ReleasePointer)
 				if outcome != "" {
@@ -150,4 +164,17 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			go func() { <-ctx.Done(); w.Post(func() { forced = true; w.Close() }) }()
 		},
 	}, nativeui.ThemeNamed("dark"), shell)
+}
+
+// enginePort is the port of the engine at url ("http://127.0.0.1:port").
+func enginePort(url string) int {
+	i := strings.LastIndexByte(url, ':')
+	if i < 0 {
+		return 0
+	}
+	port, err := strconv.Atoi(strings.TrimRight(url[i+1:], "/"))
+	if err != nil || port <= 0 || port > 65535 {
+		return 0
+	}
+	return port
 }

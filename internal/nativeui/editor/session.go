@@ -222,8 +222,21 @@ func (e *Editor) startSession(store sessionStore, loaded func() bool, quit func(
 	sessions[e] = s
 	sessionsMu.Unlock()
 	s.waitFrom = time.Now()
+	// The close question leaves out what the session kept exactly as it is.
+	e.keepForClose = s.keptNow
 	s.attempt()
 	return s
+}
+
+// keptNow lists the documents the session kept exactly as they are now.
+func (s *session) keptNow() map[*Document]bool {
+	out := map[*Document]bool{}
+	for _, d := range s.e.docs {
+		if s.e.SessionKept(d) {
+			out[d] = true
+		}
+	}
+	return out
 }
 
 // restorePreference is editorPreferences.restoreSession (absent = on).

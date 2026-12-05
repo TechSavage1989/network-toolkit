@@ -27,6 +27,10 @@ type fakeBackend struct {
 	history map[string][]string
 	maps    int
 	tools   int
+	opened  []Identity
+	remotes []map[string]any
+	cmp     *fakeCompare
+	views   *fakeViews
 }
 
 // fakeJob is a finished background search.
@@ -45,7 +49,7 @@ func newFake() *fakeBackend {
 	return &fakeBackend{docs: map[string]*fakeDoc{}, jobs: map[string]*fakeJob{}, history: map[string][]string{}}
 }
 
-func (f *fakeBackend) Open(ctx context.Context, id Identity, mode string) (uint64, error) {
+func (f *fakeBackend) Open(ctx context.Context, id Identity, mode string, remote map[string]any) (uint64, error) {
 	var imp *editorbuffer.Imported
 	var err error
 	if mode == "draft" {
@@ -66,6 +70,8 @@ func (f *fakeBackend) Open(ctx context.Context, id Identity, mode string) (uint6
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.opened = append(f.opened, id)
+	f.remotes = append(f.remotes, remote)
 	f.docs[id.UID] = &fakeDoc{imp: imp, path: id.Path, lease: 1}
 	return 1, nil
 }

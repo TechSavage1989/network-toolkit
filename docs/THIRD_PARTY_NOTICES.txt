@@ -101,10 +101,30 @@ golang.org/x/sys v0.49.0
 https://pkg.go.dev/golang.org/x/sys@v0.49.0
 https://go.googlesource.com/sys
 
+golang.org/x/text v0.43.0
+https://pkg.go.dev/golang.org/x/text@v0.43.0
+https://go.googlesource.com/text
+
 Module versions and checksums are pinned in source/go.mod and source/go.sum.
 Required source files and module licenses are included in source/vendor.
 The Go Authors' BSD-style license reproduced above also applies to these
 modules; any included source-specific notices remain with their source.
+
+JAVASCRIPT ENGINE FOR THE NATIVE TEXT EDITOR'S FORMATTER
+
+github.com/dop251/goja v0.0.0-20261203221755-2444fb574d84 (MIT License)
+https://github.com/dop251/goja
+github.com/dlclark/regexp2/v2 v2.11.0 (MIT License)
+https://github.com/dlclark/regexp2
+github.com/go-sourcemap/sourcemap v2.1.3+incompatible (BSD 2-Clause License)
+https://github.com/go-sourcemap/sourcemap
+github.com/google/pprof v0.0.0-20230207041349-798e818bf904 (Apache License 2.0)
+https://github.com/google/pprof
+
+goja runs the bundled Prettier formatter (listed below with the editor
+assets) inside the program for the native Text Editor's Format document.
+Versions and checksums are pinned in source/go.mod and source/go.sum; each
+module's full license text is included with its source in source/vendor.
 
 XTERM TERMINAL RENDERER AND ADDONS
 

@@ -132,6 +132,9 @@ func (e *Editor) syntaxSpans(x *ui.Ctx, d *Document, first, last int64) func(n i
 		return nil
 	}
 	w := &e.syntaxWin
+	if e.split && e.panes[1].view.Doc == d && e.panes[0].view.Doc != d {
+		w = &e.syntaxWin2 // the right pane keeps its own window
+	}
 	valid := w.doc == d && w.seq == d.seq && w.lang == lang
 	lookup := func(n int64) []syntax.Span {
 		if !valid || n < w.first || n >= w.end {

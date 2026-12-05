@@ -240,6 +240,7 @@ func TestSessionWithTheSettingOffReopensOnlyUnsavedText(t *testing.T) {
 	s := e.startSession(store, nil, nil)
 	defer s.stop()
 	sessionReady(t, l, s)
+	l.pump(t, func() bool { return len(e.docs) == 2 })
 	if len(e.docs) != 2 || s.phase != "off" || !s.draining {
 		t.Fatalf("%d tabs, phase %s", len(e.docs), s.phase)
 	}
@@ -281,6 +282,11 @@ func TestSessionKeepsBeforeTheWindowCloses(t *testing.T) {
 	}
 	if !e.SessionKept(e.active) || !s.beforeClose() {
 		t.Fatal("the second close should go on")
+	}
+	// The editor's own question leaves out what the session kept.
+	e.askOnClose = true
+	if !e.beforeClose(func() {}, func() {}) {
+		t.Fatal("asked about unsaved text the session kept")
 	}
 }
 
