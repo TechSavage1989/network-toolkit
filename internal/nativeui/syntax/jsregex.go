@@ -32,6 +32,7 @@ type matcher struct {
 	text  []rune
 	caps  []int
 	steps int
+	limit int // a smaller budget than stepBudget when set (Regexp.Exec)
 }
 
 const stepBudget = 20_000_000
@@ -106,7 +107,7 @@ func (re *regex) exec(text []rune, from int) (start, end, g1s, g1e int, ok bool,
 
 func (m *matcher) step() {
 	m.steps++
-	if m.steps > stepBudget {
+	if m.steps > stepBudget || m.limit > 0 && m.steps > m.limit {
 		panic(errBudget)
 	}
 }

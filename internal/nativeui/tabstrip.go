@@ -7,6 +7,13 @@ type StripTab struct {
 	Name  string
 	Dirty bool // the unsaved dot
 	Tip   string
+	// The Terminal's tabs (Terminal option): Sub is the address under the
+	// name, Badges the protocol and Admin badges after it, Dot the status
+	// colour and Alert a waiting sign-in question.
+	Sub    string
+	Badges []string
+	Dot    Color
+	Alert  bool
 }
 
 // TabStrip is the document tab strip (.nt-editor-tabs, ux-tab-strip.css):
@@ -26,6 +33,9 @@ type TabStrip struct {
 	OnMenu        func(x *Ctx, i int, at Point)
 	OnNew         func()
 	OnMove        func(from, to int)
+	// Terminal draws .terminal-tab: 200 px tabs of 33 px with a status dot,
+	// two-line names, badges, a solid "+" and a rule under the 42 px strip.
+	Terminal bool
 	// OnClickActive runs when the active tab is clicked without a drag
 	// (the editor returns the focus to the text).
 	OnClickActive func(x *Ctx, i int)
@@ -53,7 +63,27 @@ func NewTabStrip(label string, items func() []StripTab, active func() int) *TabS
 	return t
 }
 
-func (t *TabStrip) Measure(*Ctx, Size) Size { return Size{W: 100, H: 40} }
+// NewTerminalTabStrip makes the Terminal's strip (#terminalTabs).
+func NewTerminalTabStrip(items func() []StripTab, active func() int) *TabStrip {
+	t := &TabStrip{Items: items, Active: active, Terminal: true, press: -1}
+	t.FixedH = 42.2
+	t.Label = "Terminal sessions"
+	return t
+}
+
+func (t *TabStrip) tabH() float64 {
+	if t.Terminal {
+		return 33.2
+	}
+	return stripTabH
+}
+
+func (t *TabStrip) Measure(*Ctx, Size) Size {
+	if t.Terminal {
+		return Size{W: 100, H: 42.2}
+	}
+	return Size{W: 100, H: 40}
+}
 func (t *TabStrip) Layout(x *Ctx, r Rect) {
 	t.Bounds = r
 	t.clamp(x)
@@ -82,6 +112,9 @@ func (t *TabStrip) nameFont(x *Ctx, active bool) Font {
 }
 
 func (t *TabStrip) lead() float64 {
+	if t.Terminal {
+		return 21
+	}
 	if t.Icon == "" {
 		return 26
 	}
@@ -98,6 +131,9 @@ func (t *TabStrip) trail() float64 {
 // tabWidth is the tab's natural width: 8 + icon 14 - 3 + 7 + dot 7 + 7 +
 // name + 8, then "⋯" 22, × 22 and 3, between 150 and 255.
 func (t *TabStrip) tabWidth(x *Ctx, it StripTab, active bool) float64 {
+	if t.Terminal {
+		return 200
+	}
 	w := t.lead() + 8 + x.Measure(t.nameFont(x, active), it.Name).W + t.trail()
 	return math.Max(stripTabMin, math.Min(stripTabMax, math.Ceil(w)))
 }
@@ -109,21 +145,32 @@ type stripGeom struct {
 func (t *TabStrip) geometry(x *Ctx) ([]stripGeom, Rect) {
 	r := t.Bounds
 	xpos := r.X + stripPad - t.scroll
+	th := t.tabH()
 	y := r.Y + (r.H-stripTabH)/2
+	if t.Terminal {
+		y = r.Y + 4
+	}
 	items := t.items()
 	act := t.active()
 	out := make([]stripGeom, len(items))
 	for i, it := range items {
 		w := t.tabWidth(x, it, i == act)
-		tab := Rect{X: xpos, Y: y, W: w, H: stripTabH}
-		g := stripGeom{tab: tab, close: Rect{X: tab.Right() - 25, Y: y + 0.5, W: 22, H: 29}}
+		tab := Rect{X: xpos, Y: y, W: w, H: th}
+		by, bh := y+0.5, 29.0
+		if t.Terminal {
+			by, bh = y+(th-22)/2, 22
+		}
+		g := stripGeom{tab: tab, close: Rect{X: tab.Right() - 25, Y: by, W: 22, H: bh}}
 		if !t.NoMenu {
-			g.actions = Rect{X: tab.Right() - 47, Y: y + 0.5, W: 22, H: 29}
+			g.actions = Rect{X: tab.Right() - 47, Y: by, W: 22, H: bh}
 		}
 		out[i] = g
 		xpos += w + stripTabGap
 	}
 	plus := Rect{X: xpos, Y: y, W: 30, H: 30}
+	if t.Terminal {
+		plus.Y = r.Y + (r.H-1-30)/2
+	}
 	if t.NoNew {
 		plus.W = 0
 	}
@@ -143,6 +190,10 @@ func (t *TabStrip) Paint(x *Ctx, c Canvas) {
 	th := x.Theme
 	r := t.Bounds
 	c.FillRect(r, th.Side)
+	if t.Terminal {
+		c.FillRect(Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, th.Border)
+		r.H--
+	}
 	c.PushClip(r)
 	defer c.PopClip()
 	geo, plus := t.geometry(x)
@@ -174,12 +225,19 @@ func (t *TabStrip) Paint(x *Ctx, c Canvas) {
 		}
 		f := t.nameFont(x, active)
 		nameW := g.tab.Right() - t.trail() - (g.tab.X + t.lead()) - 8
-		TextCentered(c, f, fg, g.tab.X+t.lead(), g.tab, TextFits(c, f, it.Name, nameW))
+		if t.Terminal {
+			t.paintTerminalName(x, c, g.tab, it, f, fg)
+		} else {
+			TextCentered(c, f, fg, g.tab.X+t.lead(), g.tab, TextFits(c, f, it.Name, nameW))
+		}
 		for k, b := range []Rect{g.actions, g.close} {
 			if b.W == 0 {
 				continue
 			}
 			col := th.Muted
+			if t.Terminal && !active {
+				col = th.Faint
+			}
 			if x.Hovered(t) && b.Contains(p) {
 				bg := th.Hover
 				if active {
@@ -191,7 +249,7 @@ func (t *TabStrip) Paint(x *Ctx, c Canvas) {
 			if k == 0 {
 				TextCentered(c, th.SansFont(15, WeightNormal), col, b.X+(b.W-c.MeasureText(th.SansFont(15, WeightNormal), "⋯").W)/2, b, "⋯")
 			} else {
-				Icon(c, "close", Rect{X: b.X + 4, Y: b.Y + 7.5, W: 14, H: 14}, col)
+				Icon(c, "close", Rect{X: b.X + 4, Y: b.Y + (b.H-14)/2, W: 14, H: 14}, col)
 			}
 		}
 		if t.drag && i == t.press {
@@ -205,6 +263,8 @@ func (t *TabStrip) Paint(x *Ctx, c Canvas) {
 	if x.Hovered(t) && plus.Contains(p) {
 		c.FillRoundRect(plus, 6, th.AccentBg)
 		c.StrokeRoundRect(plus, 6, 1, th.Accent)
+	} else if t.Terminal {
+		c.StrokeRoundRect(plus, 6, 1, th.Border)
 	} else {
 		dashedRect(c, plus, 6, th.Border)
 	}
@@ -368,4 +428,47 @@ func (t *TabStrip) Reveal(x *Ctx) {
 		}
 	}
 	t.clamp(x)
+}
+
+// paintTerminalName draws .terminal-tab's contents: the status dot, the
+// device name over its address, the badges and the sign-in alert.
+func (t *TabStrip) paintTerminalName(x *Ctx, c Canvas, tab Rect, it StripTab, f Font, fg Color) {
+	th := x.Theme
+	cy := tab.Y + tab.H/2
+	dot := it.Dot
+	if dot.A == 0 {
+		dot = th.Faint
+	}
+	c.FillRoundRect(Rect{X: tab.X + 8, Y: cy - 2.4, W: 6, H: 6}, 3, dot)
+	bf := th.SansFont(9, WeightSemibold)
+	extra := 0.0
+	for _, b := range it.Badges {
+		extra += math.Ceil(c.MeasureText(bf, b).W) + 10 + 4
+	}
+	if it.Alert {
+		extra += 18
+	}
+	textX := tab.X + t.lead()
+	sf := th.SansFont(10, WeightNormal)
+	avail := tab.Right() - t.trail() - 8 - 6.4 - extra - textX
+	w := math.Min(avail, math.Max(c.MeasureText(f, it.Name).W, c.MeasureText(sf, it.Sub).W))
+	if it.Sub != "" {
+		c.Text(f, fg, textX, tab.Y+3+(13.2-LineHeight(f))/2, TextFits(c, f, it.Name, w))
+		c.Text(sf, th.Muted, textX, tab.Y+18.2+(12-LineHeight(sf))/2, TextFits(c, sf, it.Sub, w))
+	} else {
+		TextCentered(c, f, fg, textX, tab, TextFits(c, f, it.Name, w))
+	}
+	bx := textX + math.Ceil(w) + 6.4
+	for _, b := range it.Badges {
+		bw := math.Ceil(c.MeasureText(bf, b).W) + 10
+		h := math.Ceil(LineHeight(bf)) + 4
+		r := Rect{X: bx, Y: math.Round(cy - h/2), W: bw, H: h}
+		c.FillRoundRect(r, 4, th.Panel2)
+		c.StrokeRoundRect(r, 4, 1, th.Line)
+		TextCentered(c, bf, th.Muted, bx+5, r, b)
+		bx += bw + 4
+	}
+	if it.Alert {
+		Icon(c, "alert", Rect{X: bx, Y: cy - 7, W: 14, H: 14}, th.Warn)
+	}
 }
