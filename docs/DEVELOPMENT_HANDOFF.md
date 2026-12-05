@@ -1,3 +1,11 @@
+# v1.21.110 Beta 1 - Captured packets appear right after Stop
+
+Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends the trace session that writes our file directly through the event trace API, shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.109 (open PR 239).
+
+Known limits: not yet timed by hand on Windows Server 2016; the hosted check runs on Windows Server 2022. If the session cannot be stopped directly, the slower netsh stop is used as before.
+
 # v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 
 Owner report on v1.21.108: on Windows Server, Open in its own window failed with signature code 0x800B0109 (untrusted root). The server lacks Microsoft Root Certificate Authority 2011 because it cannot reach Windows Update's root list. The app now accepts Microsoft's installer when Windows verified the signature and the whole chain and the only problem is that root, and the root is one of Microsoft's own pinned in the program. Nothing is installed into the certificate store.

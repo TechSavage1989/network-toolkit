@@ -1,0 +1,12 @@
+Network Toolkit 1.21.110
+
+## What's New
+
+- On Windows servers without Packet Monitor, recorded packets now appear right after you press Stop, instead of after a long wait.
+- The status line now says how many packets were read, instead of still saying the capture is stopping.
+
+## Additional Details
+
+- The wait came from Windows' own "netsh trace stop", which post-processes the trace file and can take minutes on Windows Server 2016. The app now ends the trace session directly, reads the packets at once, and lets Windows finish its own clean-up afterwards.
+- If the trace cannot be ended directly, the app stops it with netsh as before.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
