@@ -7,6 +7,7 @@ import (
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
+	"networktoolkit/internal/nativeui/terminal"
 )
 
 // The standalone Text Editor (`--editor-standalone`, the separate Text
@@ -24,16 +25,22 @@ func init() {
 		e.StartSession(s)
 		e.hookShell(s)
 		shellTabDrag(e, s)
-		// Send to terminal reaches the standalone Terminal through peer send,
-		// which this window does not have yet: hide it rather than show a
-		// command that does nothing.
-		e.sendTerm = nil
-		if b := e.buttons["sendTerminal"]; b != nil {
-			b.Hidden = true
+		// Send to terminal reaches the standalone Terminal (or the main
+		// window) through peer send.
+		e.sendTerm = func(r terminal.EditorSend) error {
+			p := &terminal.PeerSend{X: e.x, Engine: s.Engine, Post: s.Post, Note: func(text, kind string) {
+				if kind == "" {
+					kind = "info"
+				}
+				e.toast(text, kind)
+			}}
+			p.Open(r)
+			return nil
 		}
 		e.win = newWindowSync(e, s, "")
 		e.win.start()
 		e.pollLaunches(s.Engine.Post, nil)
+		e.pollPeer(s.Engine.Get, s.Engine.Post, nil)
 		return e
 	})
 }
