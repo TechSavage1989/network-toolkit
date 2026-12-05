@@ -23,7 +23,7 @@ func (s *Shell) SaveFile(title, suggested, ext string, filters []FileFilter, don
 	fileDialog(s, true, title, suggested, toFilters(filters), ext, done)
 }
 
-// SetTestFileDialog answers file dialogs in tests (non-Windows builds).
+// SetTestFileDialog answers file dialogs in tests.
 func SetTestFileDialog(fn func(save bool, suggested string) string) { testFileDialog = fn }
 
 // Exported file dialogs for pages in other packages (the Terminal's .msyn
