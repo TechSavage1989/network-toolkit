@@ -41,12 +41,13 @@ function decorateEditor(overlay){
 // Window settings of the standalone Text Editor. The main App settings (report
 // label, result times, vendor database, updater, diagnostics) do not apply here.
 function editorSettings(){
- const openModal=g('openModal'),kv=g('kv'),accent=g('accentPickerHTML');if(typeof openModal!=='function')return false;
+ const openModal=g('openModal'),kv=g('kv'),accent=g('accentPickerHTML'),uiScale=g('uiScaleSettingHTML');if(typeof openModal!=='function')return false;
  let theme='dark',version='',computer='';
  try{theme=state.theme==='light'?'light':'dark';}catch{}
  try{version=status.version||VERSION;computer=status.system?.hostname||'';}catch{}
  openModal('Text Editor window settings',
   '<div class="setting-row"><div><div class="setting-title">Appearance</div><div class="setting-desc">Choose a dark or light Text Editor window.</div></div><select id="settingsTheme" aria-label="Color theme"><option value="dark" '+(theme==='dark'?'selected':'')+'>Dark</option><option value="light" '+(theme==='light'?'selected':'')+'>Light</option></select></div>'+
+  (typeof uiScale==='function'?uiScale():'')+
   (typeof accent==='function'?accent():'')+
   '<p class="help-line">Font size, wrapping, editor colors and reopening the last session are on the editor toolbar and its More menu.</p>'+
   (typeof kv==='function'?'<div class="data-grid">'+kv('Version',version||'Not reported')+kv('Computer',computer||'This computer')+'</div>':''),

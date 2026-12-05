@@ -72,6 +72,45 @@ var adminRestartLaunch = func(executable string, args []string, directory string
 // launchAdminRestart starts the waiting administrator copy and returns its
 // folder once that copy holds this process open and is waiting for it.
 func (a *application) launchAdminRestart() (string, error) {
+	return a.launchReopen(adminRestartLaunch)
+}
+
+// launchPlainRestart starts the waiting copy normally, as this user.
+func (a *application) launchPlainRestart() (string, error) {
+	return a.launchReopen(plainRestartLaunch)
+}
+
+// plainRestartLaunch starts the program visibly with the given switches,
+// without administrator approval. Tests replace it.
+var plainRestartLaunch = func(executable string, args []string, directory string) (syscall.Handle, error) {
+	quoted := []string{syscall.EscapeArg(executable)}
+	for _, arg := range args {
+		quoted = append(quoted, syscall.EscapeArg(arg))
+	}
+	application, err := syscall.UTF16PtrFromString(executable)
+	if err != nil {
+		return 0, err
+	}
+	commandLine, err := syscall.UTF16PtrFromString(strings.Join(quoted, " "))
+	if err != nil {
+		return 0, err
+	}
+	dir, err := syscall.UTF16PtrFromString(directory)
+	if err != nil {
+		return 0, err
+	}
+	var startup syscall.StartupInfo
+	startup.Cb = uint32(unsafe.Sizeof(startup))
+	var process syscall.ProcessInformation
+	const createNewProcessGroup = 0x00000200
+	if err := syscall.CreateProcess(application, commandLine, nil, nil, false, createNewProcessGroup, nil, dir, &startup, &process); err != nil {
+		return 0, err
+	}
+	syscall.CloseHandle(process.Thread)
+	return process.Process, nil
+}
+
+func (a *application) launchReopen(launch func(string, []string, string) (syscall.Handle, error)) (string, error) {
 	executable, err := adminRestartExecutable()
 	if err != nil {
 		return "", err
@@ -92,7 +131,7 @@ func (a *application) launchAdminRestart() (string, error) {
 	if err != nil {
 		cwd = filepath.Dir(executable)
 	}
-	process, err := adminRestartLaunch(executable, adminRestartArgs(os.Getpid(), dir), cwd)
+	process, err := launch(executable, adminRestartArgs(os.Getpid(), dir), cwd)
 	if err != nil {
 		_ = os.Remove(dir)
 		return "", err
@@ -106,7 +145,7 @@ func (a *application) launchAdminRestart() (string, error) {
 		}
 		if result, _ := syscall.WaitForSingleObject(process, 50); result == 0 {
 			_ = os.Remove(dir)
-			return "", errors.New("Network Toolkit could not start as administrator.")
+			return "", errors.New("Network Toolkit could not start again.")
 		}
 	}
 	adminRestartCancelDir(dir)

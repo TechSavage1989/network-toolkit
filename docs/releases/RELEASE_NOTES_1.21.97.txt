@@ -1,0 +1,12 @@
+Network Toolkit 1.21.97
+
+## What's New
+
+- Selecting text in a field and letting go of the mouse outside a dialog no longer closes the dialog. Dialogs, popovers and menus now close only when you click outside them.
+- Tab now moves to the next field instead of stopping on the field's X (clear) button.
+
+## Additional Details
+
+- When a press starts inside a dialog, popover or menu and ends outside it, the app ignores the click the browser sends on release. A real click outside still closes them, and keyboard actions are unchanged.
+- The X button still clears its field when clicked.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

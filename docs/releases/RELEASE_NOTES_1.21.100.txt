@@ -1,0 +1,10 @@
+Network Toolkit 1.21.100
+
+## What's New
+
+- Fixed a red "Your last changes are not saved" message about a display-name revision that never went away. Settings save again.
+
+## Additional Details
+
+- It happened when a saved connection and a newer Recent entry pointed to the same device and that device was opened from Recent or Quick connect. The open tab now takes the saved connection's name and revision, and a display-name revision newer than the stored one no longer stops saving.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

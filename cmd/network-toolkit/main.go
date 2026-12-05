@@ -122,8 +122,8 @@ type application struct {
 	confirmVaultAction           func(context.Context, desktop.VaultActionRequest) (bool, error)
 	confirmVaultRecovery         func(context.Context, string) (bool, error)
 	confirmCredentialDestination func(context.Context, desktop.CredentialDestinationConfirmation) (bool, error)
+	confirmCredentialPrompt      func(context.Context, string) (bool, error)
 	promptSaveFile               func(context.Context, desktop.SaveFileRequest) (desktop.SaveFileResponse, error)
-	inspectCredentialDestination func(context.Context, credentialBinding) (string, error)
 	packetCaptures               *packetCaptureManager
 	transfers                    *transferHostManager
 	browserMu                    sync.Mutex
@@ -133,7 +133,8 @@ type application struct {
 	dragTickets                  map[string]remoteDragTicket
 	httpGate                     sync.RWMutex
 	updater                      appUpdater
-	fullInstall                  fullInstallState // "Install the full version" (full_install.go)
+	fullInstall                  fullInstallState    // "Install the full version" (full_install.go)
+	webViewRuntime               webViewRuntimeState // Own window on Windows Server (webview_runtime_install.go)
 	updateHealthDir              string
 	updateFinalizing             atomic.Bool
 	// updateCommitPending: started by the update helper (--update-health),
@@ -186,7 +187,25 @@ func main() {
 	shellHelper := flag.String("terminal-shell-helper", "", "Private administrator terminal pipe")
 	shellParent := flag.Uint("terminal-shell-parent", 0, "Expected administrator terminal parent")
 	editorRegistration := flag.String(textEditorRegistrationFlag, "", "Private Text Editor registration action for the hosted Setup check")
+	notepadRedirect := flag.String(notepadRedirectFlag, "", "Private elevated action to set or remove the Notepad replacement (notepad_redirect.go)")
+	flag.Bool(notepadRedirectShimFlag, false, "Open the file Windows passed when this copy replaces Notepad")
 	flag.Parse()
+	// Alone only: the elevated one-shot that sets or removes the Notepad
+	// replacement opens no window, settings or data folder (notepad_redirect.go).
+	notepadRedirectRequested, notepadRedirectOther := false, false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == notepadRedirectFlag {
+			notepadRedirectRequested = true
+		} else {
+			notepadRedirectOther = true
+		}
+	})
+	if notepadRedirectRequested {
+		if notepadRedirectOther || flag.NArg() != 0 {
+			os.Exit(2)
+		}
+		os.Exit(runNotepadRedirectCommand(*notepadRedirect))
+	}
 	// Alone only: no other switch, no argument, no window and no data folder.
 	registrationRequested, registrationOther := false, false
 	flag.Visit(func(f *flag.Flag) {
@@ -256,6 +275,29 @@ func main() {
 			log.Print("Local configuration helper: ", err)
 		}
 		return
+	}
+	// When this copy replaces Notepad, Windows runs it as
+	// "<program>" --notepad-shim <notepad's command line>. Rewrite that into
+	// the standalone Text Editor open it stands for before any other argument
+	// handling (notepad_redirect.go). The rest of the flow (forwarding to the
+	// separate Text Editor program, the standalone workspace) is unchanged.
+	notepadShimRequested := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == notepadRedirectShimFlag {
+			notepadShimRequested = true
+		}
+	})
+	if notepadShimRequested {
+		argv, err := notepadShimArgs(flag.Args(), buildEdition)
+		if err != nil {
+			platform.NotifyFatal(err.Error())
+			return
+		}
+		os.Args = append([]string{os.Args[0]}, argv...)
+		if err := flag.CommandLine.Parse(argv); err != nil {
+			platform.NotifyFatal(err.Error())
+			return
+		}
 	}
 	// Windows' own "Open with" entry passes the file alone; it is read as
 	// --editor-standalone --open-file "<file>" (editor_launch.go).
@@ -459,6 +501,10 @@ func main() {
 		desktop.SetBrowserHosted(browserWindow)
 		a.launchGate = newBrowserLaunchGate()
 		setAppLaunchGate(a.launchGate)
+		appUIScaleChoice = a.savedUIScale
+	}
+	if webViewInstallSupported() && (a.windowMode == "main" || a.windowMode == "terminal" || a.windowMode == standaloneEditorMode) {
+		appWebViewInstall = a.installRuntimeForNativeWindow
 	}
 	var serverShutdownDone chan struct{}
 	defer func() {
@@ -572,8 +618,8 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 	a.confirmVaultAction = desktop.ConfirmVaultAction
 	a.confirmVaultRecovery = desktop.ConfirmVaultRecovery
 	a.confirmCredentialDestination = desktop.ConfirmCredentialDestination
+	a.confirmCredentialPrompt = desktop.ConfirmCredentialPrompt
 	a.promptSaveFile = desktop.PromptSaveFile
-	a.inspectCredentialDestination = inspectCredentialDestination
 	a.localTools = newLocalToolsManager(ctx)
 	a.packetCaptures = newPacketCaptureManager(ctx)
 	a.transfers = newTransferHostManager(ctx, filepath.Dir(dataPath))
@@ -592,6 +638,8 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 	a.terminals, terminalErr = terminal.NewManager(ctx, a.shared.root)
 	// SSH host trust is one file per data folder, used by every app of it.
 	a.terminals.SetKnownHostLock(func() (func(), error) { return acquireSharedDataLock(a.shared.root) })
+	// The Password manager's "Ask before trusting a new SSH host key".
+	a.terminals.SetTrustNewHostKeys(func() bool { return !a.credentialPrompts().AskNewHostKeys })
 	configureLocalShellElevation(a.terminals)
 	if terminalErr != nil {
 		a.terminalError = terminalErr.Error()
@@ -778,6 +826,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handlePeerHandover(w, r) // the main window's tabs to the standalone Text Editor
 	case strings.HasPrefix(r.URL.Path, "/api/updates/"):
 		a.handleUpdates(w, r)
+	case r.URL.Path == "/api/webview-runtime":
+		a.handleWebViewRuntime(w, r)
 	case r.URL.Path == "/api/admin-restart":
 		a.handleAdminRestart(w, r)
 	case r.URL.Path == "/api/activity":
@@ -795,7 +845,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.stateMu.Lock()
 		writable, storageErr := a.storageWritable, a.storageError
 		a.stateMu.Unlock()
-		jsonResponse(w, 200, map[string]any{"name": appName, "version": model.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "uiHost": a.currentUIHost(), "windowMode": a.windowMode, "localShellAvailable": terminal.LocalShellAvailable(), "processElevated": processElevated(), "adminRestartAvailable": a.adminRestartAvailable(), "terminalWindowAvailable": a.windowMode == "terminal" || a.openTerminalWindow != nil, "terminalDetachAvailable": a.launchTerminalView != nil, "editorDiskAvailable": a.editorViews != nil, "editorWindowAvailable": a.launchEditorView != nil && a.editorViews != nil, "editorLaunchAvailable": a.editorLaunchAvailable, "editorLaunchReusable": a.editorLaunchReusable, "editorSessionAvailable": a.windowMode == "main" || a.windowMode == standaloneEditorMode, "peerReceive": a.peerReceiveAvailable(), "windowSend": a.windowSendAvailable(), "connectionLaunchAvailable": runtime.GOOS == "windows", "started": a.started.UTC().Format(time.RFC3339), "portable": true, "storagePath": a.dataPath, "storageWritable": writable, "storageError": storageErr, "capabilities": capabilities, "limits": map[string]int{"maxJobs": maxConcurrent, "maxHistory": maxRetained}, "system": a.getSystem(false)})
+		jsonResponse(w, 200, map[string]any{"name": appName, "version": model.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "uiHost": a.currentUIHost(), "uiZoom": browserUIZoom(), "windowMode": a.windowMode, "localShellAvailable": terminal.LocalShellAvailable(), "processElevated": processElevated(), "adminRestartAvailable": a.adminRestartAvailable(), "terminalWindowAvailable": a.windowMode == "terminal" || a.openTerminalWindow != nil, "terminalDetachAvailable": a.launchTerminalView != nil, "editorDiskAvailable": a.editorViews != nil, "editorWindowAvailable": a.launchEditorView != nil && a.editorViews != nil, "editorLaunchAvailable": a.editorLaunchAvailable, "editorLaunchReusable": a.editorLaunchReusable, "editorSessionAvailable": a.windowMode == "main" || a.windowMode == standaloneEditorMode, "peerReceive": a.peerReceiveAvailable(), "windowSend": a.windowSendAvailable(), "connectionLaunchAvailable": runtime.GOOS == "windows", "started": a.started.UTC().Format(time.RFC3339), "portable": true, "storagePath": a.dataPath, "storageWritable": writable, "storageError": storageErr, "capabilities": capabilities, "limits": map[string]int{"maxJobs": maxConcurrent, "maxHistory": maxRetained}, "system": a.getSystem(false)})
 	case r.URL.Path == "/api/terminal-views" || strings.HasPrefix(r.URL.Path, "/api/terminal-views/"):
 		a.handleTerminalViews(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/terminal-automation/"):

@@ -42,6 +42,10 @@
 .terminal-tab.active>button:first-child,.nt-editor-tab>button[aria-selected=true]{color:inherit;font-weight:650}
 .terminal-tab-name,.nt-editor-tab-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nt-editor-tab-status{flex:none;width:7px;color:var(--accent);font-size:9px}
+/* Drag handle: drag a Text Editor tab out as a file (editor-drag.js). */
+.nt-editor-tab-file{flex:none;display:inline-flex;margin-right:-3px;opacity:.6;cursor:grab;touch-action:none}
+.nt-editor-tab:hover .nt-editor-tab-file,.nt-editor-tab-file:hover{opacity:1}
+.nt-editor-tab-file:active{cursor:grabbing}
 .terminal-tab .dot{flex-shrink:0}
 .terminal-tab svg,.nt-editor-tab svg{width:14px;height:14px;display:block}
 

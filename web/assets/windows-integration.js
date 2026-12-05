@@ -42,6 +42,34 @@ function editorHTML(view){
  return body;
 }
 
+// The "Replace Windows Notepad" controls and the separate "default for text
+// files" button, from the notepad status the engine reports (notepad_redirect.go).
+function notepadHTML(view){
+ const s=view.data?.notepad;
+ if(!s||!s.supported)return '';
+ const busy=view.busy,dis=busy?' disabled':'';
+ let body='<h4>Replace Windows Notepad</h4><p class="help-line">Makes Windows open this copy\'s Text Editor wherever it would open Notepad, including when another program opens Notepad, by setting it as Notepad\'s launcher. This needs administrator approval. It does not change the Windows&nbsp;11 Store Notepad opened from its own Start menu tile. Restore Notepad puts it back.</p>';
+ if(s.error)return body+'<div class="notice warn" role="alert">'+esc(s.error)+'</div>';
+ let state;
+ if(s.here)state='This copy now opens in place of Notepad.';
+ else if(s.managed)state='Another Network Toolkit copy opens in place of Notepad'+(s.target?' ('+esc(s.target)+')':'')+'.';
+ else if(s.foreign)state='Notepad is already redirected by another program'+(s.target?': '+esc(s.target):'')+'. Network Toolkit will not change it.';
+ else state='Notepad opens normally.';
+ body+='<p class="help-line" id="windowsNotepadStatus" role="status" data-state="'+(s.here?'here':s.managed?'other':s.foreign?'foreign':'off')+'">'+esc(state)+'</p>';
+ if(!s.canSet&&!s.here&&!s.foreign&&s.reason)body+='<p class="help-line">'+esc(s.reason)+'</p>';
+ const buttons=[];
+ if(s.canSet)buttons.push('<button type="button" class="btn small" data-windows-notepad="set"'+dis+'>'+(s.managed&&!s.here?'Use this copy instead':'Replace Notepad with this copy')+'</button>');
+ if(s.canRemove)buttons.push('<button type="button" class="btn small ghost" data-windows-notepad="remove"'+dis+'>Restore Notepad</button>');
+ if(buttons.length)body+='<div class="button-row">'+buttons.join('')+'</div>';
+ // The separate, unrelated Default apps control: make the editor the Windows
+ // default for text files without redirecting Notepad. Windows asks the user
+ // to choose; the app only opens the page.
+ body+='<p class="help-line mt">Or make the Text Editor the Windows default for text files, without replacing Notepad. This opens Windows Settings, where you choose it yourself.</p><div class="button-row"><button type="button" class="btn small ghost" data-windows-notepad="default-apps"'+dis+'>Set as the Windows default for text files…</button></div>';
+ if(view.notepadMessage)body+='<p class="help-line" role="status">'+esc(view.notepadMessage)+'</p>';
+ if(view.notepadError)body+='<div class="notice warn mt" role="alert">'+esc(view.notepadError)+'</div>';
+ return body;
+}
+
 // The install section, for a portable copy.
 function installHTML(view){
  const data=view.data,i=data?.install,busy=view.busy||i?.busy,dis=busy?' disabled':'';
@@ -114,13 +142,13 @@ function typesHTML(view,heading){
 }
 function statusLines(view){return (view.message?'<p class="help-line" role="status">'+esc(view.message)+'</p>':'')+(view.error?'<div class="notice warn mt" role="alert">'+esc(view.error)+'</div>':'');}
 
-if(typeof module==='object'&&module.exports){module.exports={editorHTML,installHTML,typesHTML};return;}
+if(typeof module==='object'&&module.exports){module.exports={editorHTML,notepadHTML,installHTML,typesHTML};return;}
 const document=root.document;if(!document)return;
 // The page's globals (index.html): status, api, state, toast.
 const mainWindow=()=>{try{return typeof status!=='undefined'&&!!status&&status.os==='windows'&&status.windowMode==='main';}catch{return false;}};
 const call=(path,method,body)=>typeof api==='function'?api(path,method,body):Promise.reject(new Error('The app is not ready.'));
 const channel=()=>{try{return typeof state!=='undefined'&&state?.appUpdatePreferences?.beta===true?'beta':'stable';}catch{return 'stable';}};
-const editorView={data:null,busy:false,error:'',message:'',menu:null,confirmTakeover:false};
+const editorView={data:null,busy:false,error:'',message:'',menu:null,confirmTakeover:false,notepadMessage:'',notepadError:''};
 const installView={busy:false,error:'',message:'',reinstall:false,confirmDownload:false,confirmStart:false};
 let shared=null;
 // Both sections stay hidden until the engine says it supports them (the
@@ -128,7 +156,7 @@ let shared=null;
 function render(){
  installView.data=editorView.data=shared;
  const supported=shared?.supported===true;
- const e=document.getElementById('windowsTextEditorSettings');if(e){e.innerHTML=supported||editorView.error?editorHTML(editorView)+(supported?typesHTML(installView,false):''):'';e.hidden=!e.innerHTML;}
+ const e=document.getElementById('windowsTextEditorSettings');if(e){e.innerHTML=supported||editorView.error?editorHTML(editorView)+(supported?notepadHTML(editorView)+typesHTML(installView,false):''):'';e.hidden=!e.innerHTML;}
  const i=document.getElementById('windowsFullInstall');if(i){i.innerHTML=supported?installHTML(installView)||typesHTML(installView,true):'';i.hidden=!i.innerHTML;}
  document.querySelector('[data-windows-editor-confirm],[data-windows-install-confirm]')?.scrollIntoView?.({block:'nearest'});
 }
@@ -159,6 +187,20 @@ async function editorAction(action,owner){
   editorView.confirmTakeover=false;
  }catch(error){editorView.error=error.message||String(error);}
  finally{editorView.busy=false;editorView.menu=null;await refresh();}
+}
+// Set, remove or open Default apps for Notepad. Set and remove raise the
+// Windows administrator prompt in the engine's one-shot; the status is read
+// again afterwards (notepad_redirect.go).
+async function notepadAction(action){
+ editorView.busy=true;editorView.notepadError='';editorView.notepadMessage='';render();
+ try{
+  const result=await call('/windows-integration/notepad-redirect','POST',{action});
+  if(result?.notepad)shared={...shared,notepad:result.notepad};
+  if(action==='set')editorView.notepadMessage='Done. Windows now opens this copy\'s Text Editor in place of Notepad.';
+  else if(action==='remove')editorView.notepadMessage='Done. Windows Notepad is restored.';
+  else editorView.notepadMessage='Windows Default apps opened. Choose Network Toolkit Text Editor there to set it as the default for text files.';
+ }catch(error){editorView.notepadError=error.message||String(error);}
+ finally{editorView.busy=false;await refresh();}
 }
 let progressTimer=null;
 function watchProgress(on){
@@ -205,6 +247,8 @@ async function installAction(action,version){
 document.addEventListener('click',event=>{
  const editor=event.target.closest?.('[data-windows-editor]');
  if(editor&&!editor.disabled){event.preventDefault();void editorAction(editor.dataset.windowsEditor,editor.dataset.owner);return;}
+ const notepad=event.target.closest?.('[data-windows-notepad]');
+ if(notepad&&!notepad.disabled){event.preventDefault();void notepadAction(notepad.dataset.windowsNotepad);return;}
  const install=event.target.closest?.('[data-windows-install]');
  if(install&&!install.disabled){event.preventDefault();void installAction(install.dataset.windowsInstall,install.dataset.version);return;}
  const clean=event.target.closest?.('[data-windows-cleanup]');
@@ -231,5 +275,5 @@ async function startupCheck(attempt=0){
 }
 const watch=()=>{const target=document.getElementById('modalRoot');if(!target){root.setTimeout(watch,500);return;}new MutationObserver(()=>inject()).observe(target,{childList:true,subtree:true});};watch();
 root.addEventListener('load',()=>root.setTimeout(()=>startupCheck(),1500));
-root.NetworkToolkitWindowsIntegration=Object.freeze({inject,refresh,startupCheck,editorHTML,installHTML});
+root.NetworkToolkitWindowsIntegration=Object.freeze({inject,refresh,startupCheck,editorHTML,notepadHTML,installHTML});
 })(typeof window==='object'?window:globalThis);

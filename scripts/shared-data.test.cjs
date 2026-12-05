@@ -12,7 +12,7 @@ function harness(){
  const calls=[],events=[],selectors=new Set();
  const document={visibilityState:'visible',activeElement:null,documentElement:{dataset:{}},body:{classList:{contains:()=>false}},addEventListener(){},querySelector:selector=>selector.split(',').some(part=>selectors.has(part.trim()))?{}:null,getElementById:()=>null,dispatchEvent:event=>{events.push(event);return true;}};
  const c={document,console,JSON,Set,Map,Number,Math,Object,Array,String,Promise,encodeURIComponent,calls,
-  state:{theme:'dark',accentColor:'',activePage:'terminal',terminalSidebarWidth:300,terminalProfiles:[],terminalRecent:[],terminalSavedManualOrder:false,terminalPromptNames:[],ftpProfiles:[],ftpRecent:[],sftpRecent:[],sftpVerifiedHostKeys:{},editorPreferences:{wordWrap:false},terminalAppearance:{cursor:'block'},terminalInteraction:{},terminalFontSize:13,terminalHighlight:true,terminalMacroConfirmation:'always',terminalActiveActionsPosition:'top',terminalSidebarSide:'right',terminalSessionConfirmDelete:true,terminalConfirmClose:true,terminalConfirmReconnectAll:true,terminalConfirmDisconnectAll:true,terminalConfirmCloseAll:true,profiles:[{id:'t',name:'Gateway'}],resultTimePreferences:{hourFormat:'12'}},
+  state:{theme:'dark',accentColor:'',uiScale:'auto',activePage:'terminal',terminalSidebarWidth:300,terminalProfiles:[],terminalRecent:[],terminalSavedManualOrder:false,terminalPromptNames:[],ftpProfiles:[],ftpRecent:[],sftpRecent:[],sftpVerifiedHostKeys:{},editorPreferences:{wordWrap:false},terminalAppearance:{cursor:'block'},terminalInteraction:{},terminalFontSize:13,terminalHighlight:true,terminalMacroConfirmation:'always',terminalActiveActionsPosition:'top',terminalSidebarSide:'right',terminalSessionConfirmDelete:true,terminalConfirmClose:true,terminalConfirmReconnectAll:true,terminalConfirmDisconnectAll:true,terminalConfirmCloseAll:true,profiles:[{id:'t',name:'Gateway'}],resultTimePreferences:{hourFormat:'12'}},
   stateRevision:0,savedStateRevision:-1,saveTimer:null,stateLoaded:true,online:true,OFFLINE:false,shutDown:false,EDITOR_WINDOW:false,DETACHED_TERMINAL:false,
   CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}},
   NetworkToolkitTerminalPromptLabels:{revision:item=>Number.isSafeInteger(item?.nameRevision)?item.nameRevision:0,normalize:value=>Array.isArray(value)?value:[]},
@@ -89,7 +89,7 @@ test('merged values from a save are applied only when nothing changed meanwhile'
  assert.deepEqual(c.state.terminalProfiles.map(p=>p.id),['other']);assert.equal(c.state.terminalSavedManualOrder,true);assert.equal(c.state.theme,'light');assert.equal(shared.revision,'r1');
  assert.deepEqual(calls,['display:theme','appearance-sync','accent','editor:{"wordWrap":true}','indicators','profiles']);
  assert.deepEqual([...events[0].detail.keys].sort(),['editorPreferences','terminalProfiles','terminalSavedManualOrder','theme']);
- assert.equal(c.state.terminalProfiles[0].sshCompatibility,'modern','values pass through the page clean-up');
+ assert.equal(c.state.terminalProfiles[0].sshCompatibility,'auto','values pass through the page clean-up');
  // What was applied is the new starting point: the next save claims nothing.
  c.stateRevision++;assert.deepEqual(plain(save(h,{sharedData:{revision:'r1'}})._sharedBase),{});
  // The user added a profile while the save was on its way: keep the page's
@@ -285,4 +285,5 @@ test('refreshed values are cleaned like loaded ones and carry no unknown fields'
  assert.deepEqual(plain(clean.editorPreferences),{});
  assert.deepEqual(plain(shared.normalize(null).terminalProfiles),[]);
  assert.deepEqual(shared.normalize({accentColor:'#286DBB',theme:'light',terminalFontSize:16}).accentColor,'#286DBB');
+ assert.deepEqual([shared.normalize({uiScale:'80'}).uiScale,shared.normalize({uiScale:'33'}).uiScale,shared.normalize({uiScale:0.8}).uiScale,shared.normalize({}).uiScale],['80','auto','auto','auto'],'the interface size keeps only a listed choice');
 });

@@ -157,7 +157,7 @@ func TestSSHLegacyGEXKeepsGroupValidation(t *testing.T) {
 			}()
 			m := sshManager(t, t.TempDir())
 			req := terminalRequest()
-			req.SSHCompatibility, req.TimeoutMs = SSHCompatibilityLegacy, 1000
+			req.SSHCompatibility, req.TimeoutMs = SSHCompatibilityAuto, 1000
 			req.Host, _, _ = net.SplitHostPort(listener.Addr().String())
 			_, port, _ := net.SplitHostPort(listener.Addr().String())
 			req.Port, _ = strconv.Atoi(port)

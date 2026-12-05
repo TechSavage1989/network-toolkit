@@ -805,14 +805,10 @@ func sftpTest(ctx context.Context, req model.Request, emit model.Emit) (model.Re
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	_ = conn.SetDeadline(time.Now().Add(timeout))
-	// Use the terminal's exact algorithm negotiation, including the explicit
-	// legacy profile if selected, to avoid negotiating a different host key
+	// Use the terminal's exact algorithm negotiation (Automatic or Strict) to avoid negotiating a different host key
 	// for the same saved SSH connection.
-	compatibility := stringOption(req.Options, "sshCompatibility", "modern")
-	if compatibility == "" {
-		compatibility = "modern"
-	}
-	if compatibility != "modern" && compatibility != "legacy" {
+	compatibility, ok := sshpolicy.Normalize(stringOption(req.Options, "sshCompatibility", ""))
+	if !ok {
 		return model.Result{}, errors.New("invalid SSH compatibility policy")
 	}
 	algorithms := sshpolicy.Algorithms(compatibility)

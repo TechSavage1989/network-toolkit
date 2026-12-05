@@ -50,7 +50,9 @@ type windowsIntegrationData struct {
 	// Types: the file types the installed program's registration lacks
 	// (installed program only; text_editor_types.go).
 	Types *editorRegTypesStatus `json:"types,omitempty"`
-	Error string                `json:"error,omitempty"`
+	// Notepad: whether this copy replaces Windows Notepad (notepad_redirect.go).
+	Notepad notepadRedirectStatus `json:"notepad"`
+	Error   string                `json:"error,omitempty"`
 }
 
 func (a *application) windowsIntegrationStatus() windowsIntegrationData {
@@ -76,6 +78,12 @@ func (a *application) windowsIntegrationStatus() windowsIntegrationData {
 	if types, err := editorRegTypesState(platform.registry, exe); err == nil && types != nil {
 		types.Added = int(a.editorTypesAdded.Load())
 		data.Types = types
+	}
+	// Read only (no elevation); a read failure shows as its own notice.
+	if np, err := notepadRedirectRead(exe); err == nil {
+		data.Notepad = np
+	} else {
+		data.Notepad = notepadRedirectStatus{Supported: true, Error: err.Error()}
 	}
 	return data
 }
@@ -139,6 +147,8 @@ func (a *application) handleWindowsIntegration(w http.ResponseWriter, r *http.Re
 		}
 		status, err := cleanupEditorCopy(platform, exe, *request.Owner)
 		a.writeEditorRegResult(w, status, err)
+	case "/notepad-redirect":
+		a.handleNotepadRedirect(w, r, exe)
 	case "/open-installed":
 		var request struct {
 			Confirm bool `json:"confirm"`

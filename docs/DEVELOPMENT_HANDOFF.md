@@ -1,10 +1,136 @@
-# v1.21.92 Beta 1 - Speed test for the Internet and the local network
+# v1.21.110 Beta 1 - Speed test for the Internet and the local network
 
 Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
 
 Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
 
 Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
+# v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
+
+Owner report on v1.21.108: on Windows Server, Open in its own window failed with signature code 0x800B0109 (untrusted root). The server lacks Microsoft Root Certificate Authority 2011 because it cannot reach Windows Update's root list. The app now accepts Microsoft's installer when Windows verified the signature and the whole chain and the only problem is that root, and the root is one of Microsoft's own pinned in the program. Nothing is installed into the certificate store.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's server. Microsoft's installer then downloads the runtime itself, and on a computer without the root it may refuse its own download for the same reason; Setup run as administrator, or Microsoft's offline standalone installer copied beside the program, is then the way.
+
+# v1.21.108 Beta 1 - Own window on Windows Server
+
+Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window. The programs carry Microsoft's ~2 MB online installer, so a portable copy needs no extra file and never downloads a program; a server with no browser at all gets the same install from the native explanation window.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.106 and 1.21.107.
+
+Known limits: not yet checked by hand on Windows Server. A company policy that blocks Microsoft's installer, or Microsoft's own download network, still leaves the Edge window (the notice says why). Setup's step cannot be exercised on hosted runners, which already have the runtime.
+
+# v1.21.107 Beta 1 - Auto pager pages ProCurve output over Telnet
+
+Owner report on v1.21.97: Auto pager stopped at the ArubaOS-Switch (ProCurve) "-- MORE --, next page: Space, next line: Enter, quit: Control-C" prompt over Telnet. The switch parks the cursor on the prompt row with `ESC[<row>;1H`, which the pager recognizer treated as a new line. The recognizer now tracks the row a cursor position set and only starts a new line on a different row. A few more vendor prompts are recognized.
+
+Release channel: `beta` (unchanged). Versions 1.21.98 to 1.21.106 went to other work.
+
+Known limits: the exact ProCurve byte sequence is inferred from the screenshot (cursor parked at column 1 of the prompt row) and known ProCurve output; not checked against a live switch. A prompt drawn after a line feed and then left by a cursor position to another row keeps counting as the current line until new text is written.
+
+# v1.21.106 Beta 1 - Packet capture on Windows without Packet Monitor
+
+Owner report on v1.21.97: packet capture was unavailable on Windows Server 2016, which has no Packet Monitor; the owner needs capture on any server without setup. Without Packet Monitor, capture now records through `netsh trace` (built in) and reads the ETL file with the Windows event trace API. Nothing is installed. Numbered 1.21.106 because open PRs hold 1.21.103 to 1.21.105.
+
+Release channel: `beta` (unchanged).
+
+Known limits: packets appear only after Stop on such computers (no live view); verified on the hosted Windows Server 2022 runner, not yet by hand on Server 2016.
+
+# v1.21.105 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
+
+Owner question: why choose Legacy or Modern when PuTTY never asks. SSH negotiation is now Automatic by default (modern algorithms first, a finite list of older ones after them) with Modern only (strict) as the option; every earlier saved value becomes Automatic. The SFTP availability check, which opened a second channel as soon as an SSH session connected, now runs only when the Files tab is opened; it is the likely cause of the owner's HP E3800 dropping right after sign-in (MobaXterm's SSH browser does the same).
+
+Release channel: `beta` (unchanged). Numbered 1.21.105 because open PRs hold 1.21.103 and 1.21.104.
+
+Known limits: the HP E3800 fix is not confirmed on the device; if it still drops, the next suspects are the 30-second `keepalive@openssh.com` request and the pty size or terminal type. Go still refuses RSA host keys under 1024 bits.
+
+# v1.21.104 Beta 1 - Approval prompts for saved passwords can be turned off
+
+Owner request after v1.21.102: make the approval prompts for saved passwords optional. Password manager → Approval prompts has three switches (SSH/FTPS destination approval, Telnet approval and warning, and the question before trusting a new SSH host key), all on by default. Turning one off needs one native confirmation; a changed SSH host key always asks.
+
+Release channel: `beta` (unchanged). Version 1.21.103 is taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows. The choices are a plain file in the data folder, so someone who can already write that folder could change them.
+
+# v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
+
+Owner request: save passwords for injection before ever connecting. Saving a credential never contacts the device: an SSH destination is pinned only to an already trusted host key and otherwise saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
+
+Release channel: `beta` (unchanged). This removes the save-time probe that 1.21.101 extended to Legacy SSH: saving no longer contacts the device.
+
+Known limits: not yet checked by hand on Windows or against a real Telnet device; prompt recognition covers whole-line labels (login:, username:, password:, passcode: and similar), so a device with an unusual prompt still needs typing.
+# v1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
+
+Owner report on v1.21.97: an older switch that PuTTY reaches failed with "Could not inspect the SSH server identity" when its credential was saved. The credential binding's host-key inspection (`inspectCredentialDestination`, credential_bindings.go) always used the modern SSH algorithms; it now retries with the Legacy profile after a handshake failure and names the reason in the message. Numbered 1.21.101 because open PRs hold 1.21.98 to 1.21.100.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Legacy still leaves out `ssh-dss`, `3des-cbc` and `hmac-sha1-96`, and Go refuses RSA host keys under 1024 bits; a device that needs one of those still fails, now with a reason. Not yet checked by hand on the owner's device.
+
+# v1.21.100 Beta 1 - Settings save again after a display-name revision refusal
+
+Owner report on v1.21.97: a permanent "Display-name revision is newer than the stored record" save error. The terminal session projection handed a recent entry's newer revision to a session that the page names by its saved connection; the page stored it there and every save was refused. The projection now prefers the one matching saved connection, and the engine no longer refuses an existing record's future revision (it keeps the stored one, or assigns the next one for a changed name).
+
+Release channel: `beta` (unchanged). Versions 1.21.98 and 1.21.99 were taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows.
+
+# v1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
+
+Owner reports on v1.21.96: drag-selecting text in a field and releasing outside the dialog closed it, and Tab stopped on each field's Clear (X) button. A window capture listener in `app-interaction.js` drops the click the browser fires on the backdrop after such a drag (`strayClick`), and the Clear button is out of the tab order.
+
+Release channel: `beta` (unchanged).
+
+Known limits: an outside-click dismiss that listens to `pointerup`/`mouseup` instead of `click` is not covered (none exists today). Not yet checked by hand on Windows.
+
+# v1.21.96 Beta 1 - Interface size on small displays and in Edge or Chrome windows
+
+Owner report on v1.21.95 (1280×800 remote session on Windows Server): the interface was still far too large and App settings showed no Interface size. Windows Server opens the interface in an Edge/Chrome app window (no WebView2), where 1.21.92's zoom did not apply. Now Automatic is much smaller (100% from 1920×1000 DIPs, down to 60%; 65% at 1280×800), and the Edge/Chrome window opens at the chosen or automatic size with `--force-device-scale-factor` (`browserScaleArgs`, `desktop.BrowserWindowScale`), showing the setting with a next-start note.
+
+Release channel: `beta` (unchanged).
+
+Known limits: in the Edge/Chrome window a new size applies at the next start, and a window handed to an already running browser process of that profile keeps that process's scale. The browser frame scales with the page. The Linux edition still uses its browser's own zoom. Not yet checked by hand on Windows Server.
+
+# v1.21.95 Beta 1 - Drag a Text Editor tab out as a file
+
+Owner request on v1.21.92: dragging a Text Editor tab out of the window should save it as a file where it is dropped (desktop, folder, a browser upload box). Each tab now has a file icon before its name; dragging it hands a private copy of the tab's current text (unsaved changes included, in its encoding and line endings) to Windows through the existing copy-only Explorer drag (`editor_tab_export.go`, mode `file` in editor-drag.js). A plain tab drag still reorders or opens a new window; Alt+drag still moves to another editor window.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Windows app window only (no icon in the Edge/Chrome app window or on Linux). The copy is written before Windows takes the drag, so a very large disk-backed document takes a moment before the drag starts; releasing the button first cancels it. Not yet checked by hand on physical Windows with Explorer, the desktop and a browser upload box.
+# v1.21.94 Beta 1 - Replace Windows Notepad with the Text Editor
+
+Owner request (2026-12-03): an option to make the Text Editor replace Notepad system-wide, with a reversal, modelled on the "Notepad Replacer" app, plus a separate button to set the editor as the Windows default for text files.
+
+Implementation (`cmd/network-toolkit/notepad_redirect.go`, `_windows.go`, `_other.go`; UI in `web/assets/windows-integration.js`, App settings → Editor):
+- The redirect is the per-machine Image File Execution Options `Debugger` value on `notepad.exe`, set to `"<program>" --notepad-shim`. Windows then launches the program with the shim switch and the notepad command line; `--notepad-shim` (handled in `main.go`) drops the `notepad.exe` token, finds the file and opens it as a standalone Text Editor open (reusing the editor-standalone/open-file path and separate-program forwarding).
+- Set/remove write HKLM, so they run in a dedicated elevated one-shot `--notepad-redirect=set|remove` (`runNotepadRedirectCommand`) launched via ShellExecute `runas`. The one-shot re-checks every safety rule itself. Reading the value needs no elevation (status in `/api/windows-integration`).
+- Safety: the value is written only when it points at this copy's own program in a folder only this user/SYSTEM/Administrators/TrustedInstaller can change (`editorRegWritableByOthers`) and whose path has no `%`. Removal only ever deletes a value that still points at a Network Toolkit program; a foreign debugger is never overwritten or removed.
+- The separate **Set as the Windows default for text files** button opens `ms-settings:defaultapps?registeredAppUser=Network Toolkit Text Editor` (unprivileged; Windows chooses the default), mirroring the Terminal's existing Default apps button.
+
+Known limits: IFEO matches the image name `notepad.exe`, so the Windows 11 Store "Notepad" launched from its own tile is not caught (true of every Notepad-replacement tool). The registry read/write, UAC and IFEO launch behaviour are Windows-only and are exercised by hosted CI, not by the Linux build. SentinelOne and similar EDR may flag the IFEO write as a program hijack — the UI and the editor guide say to prefer the Default apps button on protected machines.
+
+Tests: `notepad_redirect_test.go` (shim parsing, debugger ownership, status classification) and `scripts/windows-integration.test.cjs` (the UI section). Released as the 1.21.94 beta (owner approved 2026-12-03); renumbered from 1.21.93 after PR 226 took that number.
+
+Release channel: `beta` (unchanged).
+
+# v1.21.93 Beta 1 - New document button on the Text Editor toolbar
+
+Owner request on v1.21.92: a new tab could be made only from the "+" at the end of the tab strip. The Text Editor toolbar now starts with **New** (a page with a plus, before Open file, like Notepad++), the same action as the "+" and Ctrl+N.
+
+Release channel: `beta` (unchanged).
+
+Known limits: none new.
+
+# v1.21.92 Beta 1 - Interface size that fits small displays
+
+Owner report on v1.21.91: on low-resolution displays the controls were far too large and squeezed the terminal. The Windows app window now zooms the whole interface (WebView2 `ZoomFactor`) to fit the display: Automatic by default (100% from 1600×900 logical, 5% steps down, at least 75%), or a fixed **Interface size** from 70% to 125% in App settings (shared key `uiScale`). See `internal/desktop/ui_scale.go`.
+
+Release channel: `beta` (unchanged).
+
+Known limits: the Edge/Chrome app window (Windows without WebView2) and the Linux edition do not get the setting; their browser's own zoom applies there. Automatic follows the monitor's work area, not the window size, so a small window on a large display keeps 100%. A change of the setting reaches a window within about a second. Not yet checked on a physical low-resolution display.
 
 # v1.21.91 Beta 1 - Serial consoles that wrap where the device does
 

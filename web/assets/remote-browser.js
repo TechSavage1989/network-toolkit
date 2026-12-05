@@ -3,7 +3,7 @@
 (function(root){'use strict';
 const TYPES=new Set(['ssh','ftp']);
 const configurations={
- ssh:{host:'',port:22,username:'',authMode:'password',password:'',keyPath:'',passphrase:'',fingerprint:'',security:'ssh',sshCompatibility:'modern',sshAutoContinueNotices:true,credentialId:'',profileName:''},
+ ssh:{host:'',port:22,username:'',authMode:'password',password:'',keyPath:'',passphrase:'',fingerprint:'',security:'ssh',sshCompatibility:'auto',sshAutoContinueNotices:true,credentialId:'',profileName:''},
  ftp:{host:'',port:21,username:'',authMode:'password',password:'',fingerprint:'',security:'explicit',credentialId:'',profileName:''}
 };
 const model={};
@@ -20,7 +20,7 @@ function newPane(){return {path:'',parent:'',home:'',entries:[],loading:false,hi
 function get(k){if(!model[k])model[k]={local:newPane(),remote:newPane(),connected:false,connecting:false,connectionId:'',borrowedConnection:false,connectionOptions:[],connectionEpoch:0,sessionId:'',terminalCandidate:'',sessionOptions:[],autoTerminal:'',sourceChoice:'manual',showSettings:false,profileId:'',editingProfileId:'',libraryOpen:false,libraryTab:'saved',libraryFilter:'',busy:false,cancelPending:false,queue:[],lastError:'',split:50,activity:[],active:'remote',saved:false};return model[k]}
 function loadSaved(k){const m=get(k);if(m.saved)return;m.saved=true;const saved=state.remoteBrowserSettings?.[k];if(!saved||typeof saved!=='object')return;
  for(const key of ['host','port','username','authMode','keyPath','fingerprint','security','sshCompatibility','credentialId','profileName'])if(Object.hasOwn(saved,key))configurations[k][key]=saved[key];
- if(k==='ssh'){if(configurations.ssh.sshCompatibility!=='legacy')configurations.ssh.sshCompatibility='modern';configurations.ssh.sshAutoContinueNotices=!Object.hasOwn(saved,'sshAutoContinueNotices')||saved.sshAutoContinueNotices===true;}
+ if(k==='ssh'){if(configurations.ssh.sshCompatibility!=='strict')configurations.ssh.sshCompatibility='auto';configurations.ssh.sshAutoContinueNotices=!Object.hasOwn(saved,'sshAutoContinueNotices')||saved.sshAutoContinueNotices===true;}
  if(typeof saved.localPath==='string')m.local.path=saved.localPath;
  if(typeof saved.remotePath==='string')m.remote.path=saved.remotePath;
  if(typeof saved.split==='number')m.split=Math.max(26,Math.min(74,saved.split));
@@ -91,7 +91,7 @@ function rememberSFTPRecent(){const c=configurations.ssh,m=get('ssh');if(!c.host
  state.sftpRecent=[profile,...sftpRecent().filter(x=>x.id!==profile.id)].slice(0,50);
  const recent=Array.isArray(state.terminalRecent)?state.terminalRecent:[];
  const matched=recent.find(x=>x.type==='ssh'&&x.host===profile.host&&Number(x.port)===profile.port&&x.username===profile.username);
- const terminalEntry={...profile,id:matched?.id||'recent-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),timeoutMs:10000,sshCompatibility:current?.sshCompatibility||'modern'};
+ const terminalEntry={...profile,id:matched?.id||'recent-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),timeoutMs:10000,sshCompatibility:current?.sshCompatibility==='strict'?'strict':'auto'};
  state.terminalRecent=[terminalEntry,...recent.filter(x=>x.id!==terminalEntry.id)].slice(0,50);saveState();root.NetworkToolkitSessionSidebar?.render?.();}
 function ftpProfiles(){return Array.isArray(state.ftpProfiles)?state.ftpProfiles:[];}
 function ftpRecent(){return Array.isArray(state.ftpRecent)?state.ftpRecent:[];}
@@ -148,7 +148,7 @@ async function loadProfile(k,id){
  invalidateConnection(k);const c=configurations.ssh,changed=c.host!==profile.host||Number(c.port)!==Number(profile.port);
  m.profileId=id;m.terminalKnownHost=false;m.profileManualAuth=false;m.sessionId='';m.connected=false;m.terminalCandidate='';m.sourceChoice=((state.terminalRecent||[]).some(x=>x.id===id)||(state.sftpRecent||[]).some(x=>x.id===id)?'recent:':'profile:')+id;m.showSettings=false;m.remote.entries=[];
  c.credentialId=profile.credentialId||'';c.profileName=profile.name||'';m.editingProfileId='';c.host=profile.host;c.port=Number(profile.port)||22;c.username=profile.username||'';
- c.authMode=profile.authMethod==='key'?'key':'password';c.sshCompatibility=profile.sshCompatibility==='legacy'?'legacy':'modern';c.sshAutoContinueNotices=!Object.hasOwn(profile,'sshAutoContinueNotices')||profile.sshAutoContinueNotices===true;c.password='';c.privateKey='';c.passphrase='';c.keyPath='';
+ c.authMode=profile.authMethod==='key'?'key':'password';c.sshCompatibility=profile.sshCompatibility==='strict'?'strict':'auto';c.sshAutoContinueNotices=!Object.hasOwn(profile,'sshAutoContinueNotices')||profile.sshAutoContinueNotices===true;c.password='';c.privateKey='';c.passphrase='';c.keyPath='';
  if(changed)c.fingerprint='';
  // Reuse a host key that was previously confirmed by the terminal's trusted
  // known-hosts store. Unknown hosts still require manual independent verification.
@@ -378,7 +378,7 @@ function connectionUI(k){const c=configurations[k],m=get(k),expanded=true;if(det
  (k==='ssh'?'<label>Authentication<select data-rb-setting="authMode">'+options([['password','Password'],['key','SSH private key']],c.authMode)+'</select></label>':'<label>Security<select data-rb-setting="security">'+options([['explicit','Explicit FTPS (TLS)'],['implicit','Implicit FTPS (TLS)'],['plain','Plain FTP (unencrypted)']],c.security)+'</select></label>')+
  '<label>'+(k==='ssh'&&c.authMode==='key'?'Key passphrase':'Password')+'<input type="password" data-rb-setting="'+(k==='ssh'&&c.authMode==='key'?'passphrase':'password')+'" value="'+escape(k==='ssh'&&c.authMode==='key'?c.passphrase:c.password)+'" autocomplete="off"></label>'+
  '<label>Saved credential<select data-rb-credential'+(k==='ftp'?' data-rb-ftp-credential':'')+'>'+ (root.NetworkToolkitCredentials?.options?.(c.credentialId||'',k==='ftp'?'password':'')||'<option value="">Do not use a saved credential</option>') +'</select></label><div class="rb-credential-controls"><button type="button" class="btn small ghost" data-rb-action="saveCredential">Save / update credential</button><button type="button" class="btn small ghost" data-rb-action="approveCredential">Approve destination</button><button type="button" class="btn small ghost" data-rb-action="passwordManager">Password manager</button></div>'+
- (k==='ssh'?'<label>SSH compatibility<select data-rb-setting="sshCompatibility" title="Matches the terminal SSH profile. Legacy is optional and allows older key exchanges and ciphers.">'+options([['modern','Modern (default)'],['legacy','Legacy (explicit opt-in)']],c.sshCompatibility)+'</select></label>':'')+
+ (k==='ssh'?'<label>SSH negotiation<select data-rb-setting="sshCompatibility" title="Matches the terminal SSH profile. Automatic prefers modern methods and uses older ones only when the device offers nothing newer. Modern only never uses older methods.">'+options([['auto','Automatic (recommended)'],['strict','Modern only (strict)']],c.sshCompatibility)+'</select></label>':'')+
  (k==='ssh'&&c.authMode==='key'?'<label class="rb-long">SSH private key<textarea data-rb-setting="privateKey" spellcheck="false" autocomplete="off" placeholder="Paste an OpenSSH or PEM private key">'+escape(c.privateKey||'')+'</textarea></label><div class="rb-credential-controls"><button type="button" class="btn small ghost" data-rb-action="chooseKey">Choose key file</button><input type="file" data-rb-key-file hidden></div>':'')+
  (k==='ssh'?'<label>SSH private key path<input data-rb-setting="keyPath" value="'+escape(c.keyPath)+'" placeholder="C:\\Users\\...\\id_ed25519" '+(c.authMode==='key'?'':'disabled')+'></label>':'')+
  '<label class="rb-long">'+(k==='ssh'?'Verified host fingerprint (SHA-256)':'FTPS certificate pin (optional)')+'<input class="mono" data-rb-setting="fingerprint" value="'+escape(c.fingerprint)+'" placeholder="SHA256:..." autocomplete="off"></label></div>'+ 
@@ -670,7 +670,7 @@ async function saveSharedSSHProfile(nameOverride){const c=configurations.ssh,m=g
  if(!name.trim()){note('ssh','Enter a profile name.','error');return;}
  const full=!existing&&root.NetworkToolkitSharedData?.full('terminalProfiles',(state.terminalProfiles||[]).length);if(full){note('ssh',full,'error');return;}
  const id=existing?.id||'terminal-profile-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
- const profile={id,name:name.trim().slice(0,100),folder:root.NetworkToolkitSessionFolders.normalize(existing?.folder),type:'ssh',host:host.slice(0,512),port,username:username.slice(0,256),authMethod:c.authMode==='key'?'key':'password',sshCompatibility:c.sshCompatibility==='legacy'?'legacy':'modern',sshAutoContinueNotices:c.sshAutoContinueNotices===true,timeoutMs:10000,credentialId:c.credentialId||''};
+ const profile={id,name:name.trim().slice(0,100),folder:root.NetworkToolkitSessionFolders.normalize(existing?.folder),type:'ssh',host:host.slice(0,512),port,username:username.slice(0,256),authMethod:c.authMode==='key'?'key':'password',sshCompatibility:c.sshCompatibility==='strict'?'strict':'auto',sshAutoContinueNotices:c.sshAutoContinueNotices===true,timeoutMs:10000,credentialId:c.credentialId||''};
  state.terminalProfiles=[profile,...(state.terminalProfiles||[]).filter(x=>x.id!==id)];m.profileId=id;m.editingProfileId='';c.profileName=name.trim();m.sourceChoice='profile:'+id;remember('ssh');root.NetworkToolkitSessionSidebar?.render?.();render('ssh');
  note('ssh','SSH profile saved and available in both Terminal and SFTP. Passwords and private keys are not stored in the profile. Manage credentials through the protected credential manager.','success');}
 async function permissions(k){
@@ -828,7 +828,7 @@ function prepareDeviceConnection(protocol,host,port){
  if(!k||!target||!Number.isInteger(number)||number<1||number>65535)throw new Error('Choose a valid device host and TCP port.');
  const m=get(k);
  if(m.connected||m.connecting||m.busy||m.profileSelectionPending||m.pendingProfileLoad||m.pendingCredentialSave||m.pendingClose||m.pendingKeyRead||m.connectionId||m.sessionId||m.remote.loading)throw new Error('The '+(k==='ssh'?'SFTP':'FTP / FTPS')+' client already has an active connection or operation. Wait for the operation to finish or disconnect the existing session first; the existing session has not changed.');
- Object.assign(configurations[k],{host:target,port:number,username:'',authMode:'password',password:'',privateKey:'',keyPath:'',passphrase:'',fingerprint:'',security:k==='ssh'?'ssh':protocol==='ftps'?'implicit':'explicit',sshCompatibility:'modern',sshAutoContinueNotices:k==='ssh',credentialId:'',profileName:''});
+ Object.assign(configurations[k],{host:target,port:number,username:'',authMode:'password',password:'',privateKey:'',keyPath:'',passphrase:'',fingerprint:'',security:k==='ssh'?'ssh':protocol==='ftps'?'implicit':'explicit',sshCompatibility:'auto',sshAutoContinueNotices:k==='ssh',credentialId:'',profileName:''});
  Object.assign(m,{saved:true,profileId:'',editingProfileId:'',sourceChoice:'manual',autoTerminal:'',terminalCandidate:'',profileManualAuth:false,pendingFingerprint:null,showSettings:true,lastError:'',remote:newPane()});
  state.transferModes=state.transferModes||{};state.transferModes[k==='ssh'?'sftp':'ftp']='client';state.fileTransferProtocol=k==='ssh'?'sftp':'ftp';
  remember(k);navigate(k==='ssh'?'sftp':'ftp');rootNode(k)?.clientSidebarSelect?.('settings');

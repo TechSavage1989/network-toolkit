@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"networktoolkit/internal/sshpolicy"
 	"strings"
 )
 
@@ -276,8 +277,9 @@ func safeTerminalProfile(value any, named bool) map[string]any {
 		clean["localEcho"] = value
 	}
 	// Compatibility is a bounded connection preference, never a global switch.
-	// Unknown/imported values keep the modern policy and other transports ignore it.
-	clean["sshCompatibility"] = "modern"
+	// Automatic is the default; values of earlier versions ("modern", "legacy")
+	// and unknown ones become Automatic, and other transports ignore it.
+	clean["sshCompatibility"] = sshpolicy.Automatic
 	kind, _ := profile["type"].(string)
 	// Missing SSH preferences adopt the default. Explicit false is retained;
 	// malformed imported values remain off, and other transports ignore it.
@@ -292,8 +294,8 @@ func safeTerminalProfile(value any, named bool) map[string]any {
 			clean["runAsAdministrator"] = elevated
 		}
 	}
-	if (kind == "" || kind == "ssh") && profile["sshCompatibility"] == "legacy" {
-		clean["sshCompatibility"] = "legacy"
+	if (kind == "" || kind == "ssh") && profile["sshCompatibility"] == sshpolicy.Strict {
+		clean["sshCompatibility"] = sshpolicy.Strict
 	}
 	return clean
 }

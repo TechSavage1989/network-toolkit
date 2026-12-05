@@ -61,3 +61,34 @@ test('non-changing erase-to-end and identical CR redraw do not re-advance the sa
  const h=harness();h.feed('--More--');h.tick();h.feed('\x1b[K');h.tick();h.feed('  ');h.feed('\b\b\x1b[K');h.tick();h.feed('\r--More--');h.tick();assert.equal(h.sent.length,1);
  h.feed('\r\x1b[2KNEXT PAGE\r\n--More--');h.tick();assert.equal(h.sent.length,2);
 });
+const procurve='-- MORE --, next page: Space, next line: Enter, quit: Control-C';
+test('ArubaOS-Switch / ProCurve over Telnet: the cursor parked on the MORE row still advances once',()=>{
+ // ProCurve draws the prompt on the bottom row and parks the cursor at its first column.
+ for(const wire of [
+  'port D2 is now on-line\r\n\x1b[40;1H\x1b[2K'+procurve+'\x1b[40;1H',
+  'port D2 is now on-line\r\n'+procurve+'\x1b[40;1H\x1b[?25h',
+  '\x1b[1;40r\x1b[40;1H'+procurve+'\x1b[40;1H\x1b[?25h\x1b[40;1H',
+  'port D2 is now on-line\r\n'+procurve+'\x1b[40d\x1b[1G',
+ ]){
+  const h=harness();h.feed(wire);h.tick();assert.deepEqual(h.sent,[{id:'one',data:' ',origin:'pager'}],JSON.stringify(wire));
+  // Parking the cursor again or redrawing the same prompt is the same episode.
+  h.feed('\x1b[40;1H');h.tick();h.feed('\x1b[40;1H'+procurve+'\x1b[40;1H');h.tick();assert.equal(h.sent.length,1);
+  // The next page erases the row and ends at a new prompt.
+  h.feed('\x1b[40;1H\x1b[2Kport D3 is now on-line\r\n\x1b[40;1H'+procurve+'\x1b[40;1H');h.tick();assert.equal(h.sent.length,2);
+ }
+});
+test('a cursor position on another row starts a new line',()=>{
+ const {api}=harness(),p=api.createPagerRecognizer();p.feed('\x1b[40;1H'+procurve+'\x1b[12;1H');assert.equal(p.current(),null);
+ p.feed('\x1b[40;1H'+procurve);assert.equal(p.current()?.key,'space');p.feed('\x1b[12;5Hstatus');assert.equal(p.current(),null);
+});
+for(const [vendor,prompt] of [
+ ['ICX / FastIron','--More--, next page: Space, next line: Return key, quit: Control-c'],
+ ['Dell / EdgeSwitch / Netgear','--More-- or (q)uit'],
+ ['Cisco Small Business','More: <space>,  Quit: q or CTRL+Z, One line: <return> '],
+ ['ExtremeXOS','Press <SPACE> to continue or <Q> to quit:'],
+ ['AOS-CX quit Ctrl+C','-- MORE --, next page: Space, next line: Enter, quit: Ctrl+C'],
+ ['long ASA arrow','<---- More ---->'],
+])test(vendor+' pager variant advances',()=>{const h=harness();h.feed('line\r\n'+prompt);h.tick();assert.equal(h.sent.length,1,prompt);});
+test('vendor variants stay anchored to the whole line',()=>{
+ for(const text of ['Configuration --More-- or (q)uit now','More: <space>, Quit: q, One line: <return> [y/n]','Press <SPACE> to continue or <Q> to quit: really?','--More-- or (q)uit [yes/no]']){const h=harness();h.feed(text);h.tick();assert.equal(h.sent.length,0,text);}
+});

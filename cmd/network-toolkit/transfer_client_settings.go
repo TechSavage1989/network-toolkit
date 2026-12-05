@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"networktoolkit/internal/sshpolicy"
 	"regexp"
 	"strings"
 )
@@ -91,10 +92,10 @@ func sanitizeTransferClientSettings(state map[string]any) {
 					"id": id, "name": name, "type": "ssh", "host": host, "port": port,
 					"username": username, "authMethod": auth, "credentialId": credentialID,
 					"fingerprint": fingerprint, "sshCompatibility": func() string {
-						if entry["sshCompatibility"] == "legacy" {
-							return "legacy"
+						if entry["sshCompatibility"] == sshpolicy.Strict {
+							return sshpolicy.Strict
 						}
-						return "modern"
+						return sshpolicy.Automatic
 					}(), "sshAutoContinueNotices": savedSSHNoticePreference(entry), "lastUsed": lastUsed,
 				})
 			}

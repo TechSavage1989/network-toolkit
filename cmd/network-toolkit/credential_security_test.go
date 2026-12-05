@@ -70,9 +70,6 @@ func credentialTestApplication(t *testing.T) *application {
 	a.credentials = syntheticCredentialVault(t, filepath.Dir(a.dataPath))
 	a.credentials.configPath = a.dataPath
 	bindFixtureVault(t, a.credentials)
-	a.inspectCredentialDestination = func(context.Context, credentialBinding) (string, error) {
-		return "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", nil
-	}
 	a.confirmCredentialDestination = func(context.Context, desktop.CredentialDestinationConfirmation) (bool, error) { return true, nil }
 	return a
 }

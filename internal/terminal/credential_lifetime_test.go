@@ -219,7 +219,14 @@ func TestSavedReconnectLookupIsCancelableAndDoesNotHoldManagerLock(t *testing.T)
 }
 
 func TestCredentialReferencesDoNotReachLocalOrUnauthenticatedTransports(t *testing.T) {
-	for _, kind := range []string{"cmd", "powershell", "telnet"} {
+	// Telnet keeps a saved credential reference since v1.21.102 (see
+	// TestTelnetSavedLoginRequestRules); a typed password never reaches it.
+	telnet := terminalRequest()
+	telnet.Type, telnet.Port = "telnet", 23
+	if got, err := normalizeRequest(telnet); err != nil || got.Password != "" || got.Username != "" || got.CredentialID != "" {
+		t.Fatalf("Telnet without a saved credential kept authentication: %v", err)
+	}
+	for _, kind := range []string{"cmd", "powershell"} {
 		req := terminalRequest()
 		req.Type, req.CredentialID = kind, "credential-ignored-fixture"
 		req.PrivateKey, req.Passphrase = "private-key-fixture", "passphrase-fixture"

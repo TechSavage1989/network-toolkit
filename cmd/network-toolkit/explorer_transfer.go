@@ -49,6 +49,8 @@ type explorerTransferRequest struct {
 	ID      string        `json:"id"`
 	Binding editorBinding `json:"binding"`
 	Paths   []string      `json:"paths"`
+	// Document is a Text Editor tab dragged out as a file (editor_tab_export.go).
+	Document *explorerDocumentSource `json:"document,omitempty"`
 }
 
 func (a *application) explorerCallerValid(owner string) bool {
@@ -131,7 +133,15 @@ func (a *application) handleExplorerTransfer(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req explorerTransferRequest
-	if e := decodeEditorBody(w, r, 64<<10, &req); e != nil {
+	if e := decodeEditorBody(w, r, explorerDocumentRequestBytes, &req); e != nil {
+		jsonError(w, 400, "Invalid file copy request.")
+		return
+	}
+	if req.Action == "document" {
+		a.prepareDocumentExport(w, r, req)
+		return
+	}
+	if req.Document != nil {
 		jsonError(w, 400, "Invalid file copy request.")
 		return
 	}
@@ -351,31 +361,12 @@ func (a *application) prepareExplorerTransfer(w http.ResponseWriter, r *http.Req
 		return grant == nil || grant.valid()
 	}
 	m := &a.explorerTransfers
-	m.mu.Lock()
-	if m.jobs == nil {
-		m.jobs = map[string]*explorerTransferJob{}
-	}
-	active := 0
-	for id, old := range m.jobs {
-		if time.Now().After(old.expires) && old.state != "dragging" {
-			old.cancel()
-			if old.stage != "" {
-				os.RemoveAll(old.stage)
-			}
-			delete(m.jobs, id)
-			continue
-		}
-		if old.owner == owner && (old.state == "preparing" || old.state == "ready" || old.state == "claimed" || old.state == "dragging") {
-			active++
-		}
-	}
-	if active > 0 || len(m.jobs) >= 24 {
-		m.mu.Unlock()
+	if !a.addExplorerJob(j) {
 		cancel()
 		jsonError(w, 409, "Finish or cancel the existing prepared copy first.")
 		return
 	}
-	m.jobs[j.id] = j
+	m.mu.Lock()
 	response := exportJobStatus(j)
 	m.mu.Unlock()
 	if req.Action == "direct" {
@@ -392,9 +383,47 @@ func (a *application) prepareExplorerTransfer(w http.ResponseWriter, r *http.Req
 	} else {
 		go a.stageExplorerExport(ctx, j, req.Binding, req.Paths, grant)
 	}
+	a.watchExplorerJob(ctx, j)
+	jsonResponse(w, 202, response)
+}
+
+// addExplorerJob registers a new job: one active job per owner and at most 24
+// in all. Expired jobs that are not in a Windows drag are removed first.
+func (a *application) addExplorerJob(j *explorerTransferJob) bool {
+	m := &a.explorerTransfers
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.jobs == nil {
+		m.jobs = map[string]*explorerTransferJob{}
+	}
+	active := 0
+	for id, old := range m.jobs {
+		if time.Now().After(old.expires) && old.state != "dragging" {
+			old.cancel()
+			if old.stage != "" {
+				os.RemoveAll(old.stage)
+			}
+			delete(m.jobs, id)
+			continue
+		}
+		if old.owner == j.owner && (old.state == "preparing" || old.state == "ready" || old.state == "claimed" || old.state == "dragging") {
+			active++
+		}
+	}
+	if active > 0 || len(m.jobs) >= 24 {
+		return false
+	}
+	m.jobs[j.id] = j
+	return true
+}
+
+// watchExplorerJob withdraws a job whose owner or access goes away and removes
+// it, with its private copy, once it expires outside a Windows drag.
+func (a *application) watchExplorerJob(ctx context.Context, j *explorerTransferJob) {
+	m := &a.explorerTransfers
 	go a.watchExplorerCopy(ctx, j)
 	m.mu.Lock()
-	j.expiryTimer = time.AfterFunc(15*time.Minute, func() {
+	j.expiryTimer = time.AfterFunc(time.Until(j.expires), func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.jobs[j.id] != j || j.state == "dragging" {
@@ -407,7 +436,6 @@ func (a *application) prepareExplorerTransfer(w http.ResponseWriter, r *http.Req
 		delete(m.jobs, j.id)
 	})
 	m.mu.Unlock()
-	jsonResponse(w, 202, response)
 }
 func (a *application) stageExplorerExport(ctx context.Context, j *explorerTransferJob, b editorBinding, sources []string, g *editorDocumentGrant) {
 	stage, err := os.MkdirTemp("", "ntk-explorer-copy-")

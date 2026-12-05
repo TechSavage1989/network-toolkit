@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"networktoolkit/internal/desktop"
 )
 
 func TestAppLaunchURLUsesOneTimeTickets(t *testing.T) {
@@ -55,7 +59,7 @@ func TestWindowsUsesABrowserWindowOnlyWithoutWebView2(t *testing.T) {
 }
 
 func TestWindowsBrowserWindowIsADedicatedAppWindow(t *testing.T) {
-	args := windowsBrowserArgs("http://127.0.0.1:4000/launch?ticket=x", `C:\data\browser-window`)
+	args := windowsBrowserArgs("http://127.0.0.1:4000/launch?ticket=x", `C:\data\browser-window`, desktop.BrowserScale{Zoom: 1, Width: 1280, Height: 860})
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"--app=http://127.0.0.1:4000/launch?ticket=x", `--user-data-dir=C:\data\browser-window`, "--new-window", "--disable-background-mode", "--no-first-run", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages", "--disable-notifications", "--disable-features=Translate"} {
 		if !strings.Contains(joined, want) {
@@ -107,5 +111,39 @@ func TestBrowserWindowServesTheTokenOverHTTP(t *testing.T) {
 	nativeHostBootstrap = true
 	if got := httpBootstrapToken("abc"); got != "__SESSION_TOKEN__" {
 		t.Fatalf("the native window keeps the in-memory bootstrap: %q", got)
+	}
+}
+
+func TestBrowserWindowOpensAtTheInterfaceSize(t *testing.T) {
+	base := windowsBrowserArgs("http://127.0.0.1:4000/launch?ticket=x", `C:\data\browser-window`, desktop.BrowserScale{Zoom: 1, Width: 1280, Height: 860})
+	joined := strings.Join(base, " ")
+	if !strings.Contains(joined, "--window-size=1280,860") || strings.Contains(joined, "force-device-scale-factor") || strings.Contains(joined, "--start-maximized") {
+		t.Fatalf("100%% must keep the existing launch: %v", base)
+	}
+	small := windowsBrowserArgs("http://127.0.0.1:4000/launch?ticket=x", `C:\data\browser-window`, desktop.BrowserScale{DeviceScale: .65, Zoom: .65, Width: 1969, Height: 1169, Maximize: true})
+	joined = strings.Join(small, " ")
+	for _, want := range []string{"--force-device-scale-factor=0.65", "--window-size=1969,1169", "--start-maximized", "--new-window"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %s in %v", want, small)
+		}
+	}
+	if strings.Count(joined, "--window-size=") != 1 {
+		t.Errorf("one window size expected: %v", small)
+	}
+}
+
+func TestSavedUIScaleReadsTheSharedSetting(t *testing.T) {
+	dir := t.TempDir()
+	a := &application{dataPath: filepath.Join(dir, "Network_Toolkit.json")}
+	if got := a.savedUIScale(); got != 0 {
+		t.Fatalf("missing file: %v", got)
+	}
+	for raw, want := range map[string]float64{`{"uiScale":"65"}`: .65, `{"uiScale":"auto"}`: 0, `{"uiScale":65}`: 0, `{"theme":"dark"}`: 0, `not json`: 0} {
+		if err := os.WriteFile(a.dataPath, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.savedUIScale(); got != want {
+			t.Errorf("%s: savedUIScale = %v, want %v", raw, got, want)
+		}
 	}
 }

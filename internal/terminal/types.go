@@ -5,6 +5,8 @@ package terminal
 import (
 	"context"
 	"time"
+
+	"networktoolkit/internal/sshpolicy"
 )
 
 type ConnectRequest struct {
@@ -164,8 +166,8 @@ type transportOpener func(context.Context, ConnectRequest, transportCallbacks) (
 type CredentialResolver func(context.Context, ConnectRequest) (ConnectRequest, error)
 
 const (
-	SSHCompatibilityModern = "modern"
-	SSHCompatibilityLegacy = "legacy"
+	SSHCompatibilityAuto   = sshpolicy.Automatic
+	SSHCompatibilityStrict = sshpolicy.Strict
 
 	maxLiveSessions   = 8
 	maxSessionHistory = 64

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"networktoolkit/internal/diag"
 	"networktoolkit/internal/model"
+	"networktoolkit/internal/sshpolicy"
 	"sort"
 	"strings"
 	"sync"
@@ -140,15 +141,13 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 	if req.Type != "cmd" && req.Type != "powershell" && (req.WorkingDirectory != "" || req.RunAsAdministrator) {
 		return req, errors.New("starting directory and administrator mode apply only to local CMD or PowerShell")
 	}
-	switch req.SSHCompatibility {
-	case "":
-		req.SSHCompatibility = SSHCompatibilityModern
-	case SSHCompatibilityModern, SSHCompatibilityLegacy:
-	default:
-		return req, errors.New("SSH compatibility must be modern or legacy")
+	compatibility, ok := sshpolicy.Normalize(req.SSHCompatibility)
+	if !ok {
+		return req, errors.New("SSH compatibility must be automatic or strict")
 	}
+	req.SSHCompatibility = compatibility
 	if req.Type != "ssh" {
-		req.SSHCompatibility = SSHCompatibilityModern
+		req.SSHCompatibility = SSHCompatibilityAuto
 		req.SSHAutoContinueNotices = false
 	}
 	if req.Cols == 0 {
@@ -181,7 +180,7 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 		if err != nil {
 			return req, err
 		}
-		return ConnectRequest{Type: req.Type, WorkingDirectory: directory, RunAsAdministrator: req.RunAsAdministrator, ProfileID: req.ProfileID, DisplayName: req.DisplayName, DisplayNameExplicit: req.DisplayNameExplicit, Cols: req.Cols, Rows: req.Rows, Terminal: req.Terminal, TimeoutMs: req.TimeoutMs, LineEnding: "cr", SSHCompatibility: SSHCompatibilityModern}, nil
+		return ConnectRequest{Type: req.Type, WorkingDirectory: directory, RunAsAdministrator: req.RunAsAdministrator, ProfileID: req.ProfileID, DisplayName: req.DisplayName, DisplayNameExplicit: req.DisplayNameExplicit, Cols: req.Cols, Rows: req.Rows, Terminal: req.Terminal, TimeoutMs: req.TimeoutMs, LineEnding: "cr", SSHCompatibility: SSHCompatibilityAuto}, nil
 	}
 	if req.Type == "serial" {
 		req.Username, req.Password, req.PrivateKey, req.Passphrase = "", "", "", ""
@@ -204,8 +203,20 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 		return req, errors.New("port must be between 1 and 65535")
 	}
 	if req.Type == "telnet" {
-		req.Username, req.Password, req.PrivateKey, req.Passphrase = "", "", "", ""
-		req.CredentialID = ""
+		req.PrivateKey, req.Passphrase = "", ""
+		if req.CredentialID == "" {
+			// Only a saved credential, resolved by the application for an
+			// approved Telnet destination, signs in automatically.
+			req.Username, req.Password, req.AuthMethod = "", "", ""
+			return req, nil
+		}
+		if len(req.Username) > 256 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 {
+			return req, errors.New("enter a Telnet username of at most 256 bytes without control characters")
+		}
+		if len(req.Password) > 16*1024 || strings.ContainsAny(req.Password, "\r\n") {
+			return req, errors.New("the saved Telnet password is too long or contains a line break")
+		}
+		req.AuthMethod = "password"
 		return req, nil
 	}
 	if req.Username == "" || len(req.Username) > 256 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 {
@@ -635,7 +646,7 @@ func (m *Manager) finish(s *liveSession, err error) {
 		s.info.State = "error"
 		s.info.Error = safeMessage(err.Error(), 2048)
 		var legacyRequired *sshLegacyRequiredError
-		if s.info.Type == "ssh" && s.info.SSHCompatibility == SSHCompatibilityModern && errors.As(err, &legacyRequired) {
+		if s.info.Type == "ssh" && s.info.SSHCompatibility == SSHCompatibilityStrict && errors.As(err, &legacyRequired) {
 			s.info.ErrorCode = "ssh_legacy_required"
 		}
 		message = s.info.Error

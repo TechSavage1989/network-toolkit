@@ -1,0 +1,13 @@
+Network Toolkit 1.21.110
+
+## What's New
+
+- New Speed test under Diagnose. It measures download, upload, latency and jitter over the Internet, or between two computers on your own network that both run Network Toolkit.
+
+## Additional Details
+
+- Internet tests use Cloudflare's public speed test service. They run 4 parallel connections for 10 seconds in each direction by default, and both settings can be changed.
+- For a LAN test, one computer chooses Start server. It shows its addresses and a six digit access code, which you type on the other computer. The server stops when you choose Stop server or close the app. Windows Firewall may ask once before the server can accept connections.
+- The test also measures latency under load, shows live charts and keeps a history of this session's results. You can copy a result. Results are not kept after the app closes.
+- Nothing extra is installed or downloaded: the test is built into Network Toolkit. It does not work with iperf3 servers.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
