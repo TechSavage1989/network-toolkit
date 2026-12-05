@@ -1,0 +1,11 @@
+Network Toolkit 1.21.109
+
+## What's New
+
+- On Windows Server, Open in its own window now works on servers that cannot reach Windows Update. Before, it stopped with "Windows did not accept the signature" (code 0x800B0109).
+
+## Additional Details
+
+- Such servers never receive Microsoft's current root certificate, so Windows could not finish checking Microsoft's WebView2 installer. Network Toolkit now accepts the installer when Windows has checked its signature and every certificate, the only problem is that missing root, and the root is one of Microsoft's own, which Network Toolkit carries. Nothing is added to the computer's certificates.
+- If Microsoft's installer still cannot get the runtime on such a server, install Network Toolkit with its Setup, or copy Microsoft's MicrosoftEdgeWebView2RuntimeInstallerX64.exe (Evergreen Standalone Installer, x64) next to Network_Toolkit.exe or into Downloads.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

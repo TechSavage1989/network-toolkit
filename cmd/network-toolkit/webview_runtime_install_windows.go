@@ -77,23 +77,54 @@ func webViewSigner(path string, handle syscall.Handle) (string, error) {
 		runtime.KeepAlive(&file)
 		runtime.KeepAlive(name)
 	}()
-	if status != 0 {
-		return "", fmt.Errorf("Windows did not accept the signature of %s (code 0x%08X).", filepath.Base(path), uint32(status))
+	refused := fmt.Errorf("Windows did not accept the signature of %s (code 0x%08X).", filepath.Base(path), uint32(status))
+	if status != 0 && uint32(status) != webViewUntrustedRoot {
+		return "", refused
 	}
 	provider, _, _ := webViewProvDataFromState.Call(uintptr(data.StateData))
 	if provider == 0 {
+		if status != 0 {
+			return "", refused
+		}
 		return "", errors.New("Windows did not report who signed the WebView2 installer.")
 	}
 	signer, _, _ := webViewProvSignerChain.Call(provider, 0, 0, 0)
 	if signer == 0 {
+		if status != 0 {
+			return "", refused
+		}
 		return "", errors.New("Windows did not report who signed the WebView2 installer.")
 	}
-	// CRYPT_PROVIDER_SGNR: cbStruct, sftVerifyAsOf (FILETIME), csCertChain, pasCertChain.
+	// CRYPT_PROVIDER_SGNR: cbStruct, sftVerifyAsOf (FILETIME), csCertChain,
+	// pasCertChain, dwSignerType, psSigner, dwError, csCounterSigners,
+	// pasCounterSigners, pChainContext.
 	type providerSigner struct {
-		Size      uint32
-		VerifyAs  [2]uint32
-		CertCount uint32
-		Certs     uintptr
+		Size           uint32
+		VerifyAs       [2]uint32
+		CertCount      uint32
+		Certs          uintptr
+		SignerType     uint32
+		Signer         uintptr
+		Error          uint32
+		CounterCount   uint32
+		CounterSigners uintptr
+		Chain          uintptr
+	}
+	if webViewObserveChain != nil {
+		sgnr := (*providerSigner)(unsafe.Pointer(signer))
+		if sgnr.Size >= uint32(unsafe.Sizeof(*sgnr)) {
+			webViewObserveChain(webViewChainRoot(sgnr.Chain))
+		}
+	}
+	if status != 0 {
+		// The signature and every certificate in its chain checked out, but
+		// the chain ends in a root this computer does not list (a server
+		// that cannot reach Windows Update's root list). Accept it only when
+		// that root is one of Microsoft's own, pinned in this program.
+		sgnr := (*providerSigner)(unsafe.Pointer(signer))
+		if sgnr.Size < uint32(unsafe.Sizeof(*sgnr)) || !webViewChainEndsAtMicrosoftRoot(sgnr.Chain) {
+			return "", refused
+		}
 	}
 	// CRYPT_PROVIDER_CERT: cbStruct, then pCert.
 	type providerCert struct {
@@ -115,6 +146,65 @@ func webViewSigner(path string, handle syscall.Handle) (string, error) {
 		return "", errors.New("Windows did not report who signed the WebView2 installer.")
 	}
 	return syscall.UTF16ToString(buffer[:n]), nil
+}
+
+// webViewObserveChain lets the hosted check read the chain Windows built.
+var webViewObserveChain func(root []byte, status uint32, ok bool)
+
+// webViewChainEndsAtMicrosoftRoot reads the chain Windows built for the
+// signer (CERT_CHAIN_CONTEXT): one simple chain whose only problem is an
+// untrusted root, ending in a certificate pinned by webViewPinnedRoot.
+func webViewChainEndsAtMicrosoftRoot(chain uintptr) bool {
+	root, status, ok := webViewChainRoot(chain)
+	return ok && webViewOnlyUntrustedRoot(status) && webViewPinnedRoot(root)
+}
+
+// webViewChainRoot returns the encoded last certificate of a chain context
+// with exactly one simple chain of at least two certificates, and the trust
+// errors of the context and that chain together.
+func webViewChainRoot(chain uintptr) ([]byte, uint32, bool) {
+	if chain == 0 {
+		return nil, 0, false
+	}
+	type trustStatus struct{ Error, Info uint32 }
+	type certContext struct {
+		EncodingType uint32
+		Encoded      *byte
+		Length       uint32
+	}
+	type chainElement struct {
+		Size uint32
+		Cert *certContext
+	}
+	type simpleChain struct {
+		Size     uint32
+		Trust    trustStatus
+		Count    uint32
+		Elements **chainElement
+	}
+	type chainContext struct {
+		Size   uint32
+		Trust  trustStatus
+		Count  uint32
+		Chains **simpleChain
+	}
+	context := (*chainContext)(unsafe.Pointer(chain))
+	if context.Count != 1 || context.Chains == nil {
+		return nil, 0, false
+	}
+	simple := *context.Chains
+	if simple == nil || simple.Count < 2 || simple.Elements == nil {
+		return nil, 0, false
+	}
+	last := unsafe.Slice(simple.Elements, simple.Count)[simple.Count-1]
+	if last == nil || last.Cert == nil {
+		return nil, 0, false
+	}
+	cert := last.Cert
+	if cert.Encoded == nil || cert.Length == 0 || cert.Length > 1<<16 {
+		return nil, 0, false
+	}
+	return append([]byte(nil), unsafe.Slice(cert.Encoded, cert.Length)...), context.Trust.Error | simple.Trust.Error, true
 }
 
 // webViewRunVerified opens the installer once without write or delete
