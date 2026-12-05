@@ -17,7 +17,7 @@ func init() {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
-			e.attachFiles(s)
+			e.attachFiles(s, false)
 			// The session keeps its documents before the close question.
 			e.StartSession(s)
 			e.hookShell(s)
@@ -39,10 +39,7 @@ func init() {
 		e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 		e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 		editors[s] = e
-		for _, id := range []string{"files", "connections"} {
-			e.sidebar.panels[id] = placeholder("Open the main Network Toolkit window to browse files and connections.")
-		}
-		e.sidebar.sync()
+		e.attachFiles(s, true)
 		e.win = newWindowSync(e, s, s.View().ID)
 		shellTabDrag(e, s)
 		s.InstallBlockers = append(s.InstallBlockers, e.installBlock)

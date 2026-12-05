@@ -229,7 +229,7 @@ func (e *Editor) pickInsert(d *Document, text, label string) {
 	for _, w := range e.main.Children {
 		kids = append(kids, w)
 		if w == e.options {
-			kids = append(kids, bar)
+			kids = append(kids, outer)
 		}
 	}
 	e.main.Children = kids

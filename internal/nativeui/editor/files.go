@@ -10,8 +10,9 @@ import (
 // remote-browser.js); the editor owns the rail and the location tabs
 // (.nt-editor-files-locations: Windows files, SFTP or FTP / FTPS).
 
-// attachFiles builds the panels for the window's shell.
-func (e *Editor) attachFiles(sh *app.Shell) {
+// attachFiles builds the panels for the window's shell; a detached
+// window's remote panels wait for the main window's approval (access.go).
+func (e *Editor) attachFiles(sh *app.Shell, detached bool) {
 	s := e.sidebar
 	ef := app.NewEditorFiles(sh, "ssh", s.prefs.Side)
 	s.files = ef
@@ -27,7 +28,17 @@ func (e *Editor) attachFiles(sh *app.Shell) {
 		return ui.Style{Padding: ui.Sym(4, 5), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}
 	body := &ui.Box{Node: ui.Node{Children: []ui.Widget{ef.Files()}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Uniform(5)}}
-	s.panels["files"] = &ui.Box{Node: ui.Node{Children: []ui.Widget{tabs, body}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	s.filesBody = body
+	kids := []ui.Widget{tabs, body}
+	if detached {
+		s.newAccessCard()
+	} else {
+		// "Editor window access": while a detached window asked or has access.
+		s.manage = ui.NewButton("Editor window access", "", ui.BtnGhost, e.manageAccess)
+		s.manage.Small, s.manage.Hidden = true, true
+		kids = append(kids, &ui.Box{Node: ui.Node{Children: []ui.Widget{s.manage}}, Axis: ui.AxisRow, Style: ui.Style{Padding: ui.Uniform(5)}})
+	}
+	s.panels["files"] = &ui.Box{Node: ui.Node{Children: kids, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	conns := &ui.Box{Node: ui.Node{Children: []ui.Widget{ef.Connections()}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Uniform(6)}}
 	s.panels["connections"] = conns
 	s.sync()

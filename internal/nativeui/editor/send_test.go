@@ -70,11 +70,12 @@ func TestSendToEditorAddsTextAsAnEdit(t *testing.T) {
 	})
 
 	// Pick a position: the bar waits for Insert here.
+	before := len(e.main.Children)
 	if err := e.sendText(terminal.EditorInsert{Document: f.UID, Where: "pick", Text: "! picked\n"}); err != nil {
 		t.Fatal(err)
 	}
 	u.Layout()
-	if e.insertBar == nil {
+	if e.insertBar == nil || len(e.main.Children) != before+1 {
 		t.Fatal("no insert bar")
 	}
 	var here *ui.Button
@@ -97,7 +98,7 @@ func TestSendToEditorAddsTextAsAnEdit(t *testing.T) {
 	l.pump(t, func() bool {
 		return !f.Busy() && !f.locked && strings.HasPrefix(strings.Join(lines(), "|"), "! picked|! start")
 	})
-	if e.insertBar != nil {
+	if e.insertBar != nil || len(e.main.Children) != before {
 		t.Fatal("the bar stayed")
 	}
 	// A document under comparison cannot take text.

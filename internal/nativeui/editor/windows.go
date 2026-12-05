@@ -71,6 +71,8 @@ type viewsState struct {
 	Outgoing  []transferInfo    `json:"outgoing"`
 	Owned     map[string]uint64 `json:"owned"`
 	Recovery  []DocSnapshot     `json:"recovery"`
+	// ExplorerRequests: detached windows asking for SFTP access (main window).
+	ExplorerRequests []explorerRequest `json:"explorerRequests"`
 }
 
 // snapshot is the document's handle for a move.
@@ -314,6 +316,9 @@ func (w *windowSync) poll() {
 	}
 	w.onUI(func() {
 		w.available = st.Available
+		if w.self == "" {
+			w.e.syncExplorerRequests(st.ExplorerRequests)
+		}
 		for _, t := range st.Outgoing {
 			w.outgoing1(t)
 		}

@@ -21,6 +21,7 @@ type fakeViews struct {
 	owner     map[string]string
 	views     int
 	released  map[string]bool
+	explorer  map[string]*explorerRequest
 }
 
 type viewsBackend struct {
@@ -48,9 +49,43 @@ func (b viewsBackend) Views(_ context.Context, method, path string, body, out an
 		return json.Unmarshal(raw, out)
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if v.explorer == nil {
+		v.explorer = map[string]*explorerRequest{}
+	}
 	switch {
+	case path == "/current/explorer":
+		r := v.explorer[b.caller]
+		if method == "POST" && (r == nil || !r.Pending) {
+			r = &explorerRequest{ViewID: b.caller, Name: "Editor 2", RequestID: "req-" + b.caller, Pending: true}
+			v.explorer[b.caller] = r
+		}
+		st := accessState{}
+		if r != nil {
+			st = accessState{Allowed: r.Allowed, Pending: r.Pending}
+		}
+		return reply(st)
+	case method == "POST" && len(parts) == 2 && parts[0] == "explorer":
+		r := v.explorer[parts[1]]
+		var req struct {
+			RequestID string `json:"requestId"`
+			Allow     bool   `json:"allow"`
+		}
+		raw, _ := json.Marshal(body)
+		_ = json.Unmarshal(raw, &req)
+		if b.caller != "" || r == nil || r.RequestID != req.RequestID {
+			return errors.New("The file explorer request is no longer current.")
+		}
+		r.Pending, r.Allowed = false, req.Allow
+		return reply(map[string]any{})
 	case method == "GET" && path == "/current":
 		st := viewsState{Available: true, Self: b.caller, Owned: map[string]uint64{}}
+		if b.caller == "" {
+			for _, r := range v.explorer {
+				if r.Pending || r.Allowed {
+					st.ExplorerRequests = append(st.ExplorerRequests, *r)
+				}
+			}
+		}
 		for _, id := range v.order {
 			t := v.transfers[id]
 			if t.info.Source == b.caller {

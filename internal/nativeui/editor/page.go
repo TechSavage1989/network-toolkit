@@ -78,6 +78,9 @@ type Editor struct {
 	preferred *preferredSource
 	// sendTerm opens the Terminal's Send to terminal (terminal.SendFromEditor).
 	sendTerm func(terminal.EditorSend) error
+	// accessRows and accessBar: detached windows asking for SFTP access.
+	accessRows []explorerRequest
+	accessBar  ui.Widget
 	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
 	dragAPI *tabDragAPI
 	tabDrag *tabDrag
