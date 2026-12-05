@@ -57,6 +57,15 @@ type Document struct {
 	Err     string
 	// Binary documents are shown read-only (ErrBinary in the engine).
 	Binary bool
+	// Language is the language chosen in the Language list ("" Auto).
+	Language string
+	// syntaxLang is a network language recognized once (the disk view's
+	// diskSyntaxLanguage); detected is the last recognition of the page.
+	syntaxLang    string
+	detected      string
+	detectedSeq   uint64
+	detectedFirst int64
+	detectedLines int
 
 	// View state kept per document (selection and scroll).
 	Caret, Anchor Pos

@@ -2,6 +2,7 @@ package editor
 
 import (
 	"math"
+	"networktoolkit/internal/nativeui/syntax"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ type View struct {
 	Bookmarked func(d *Document, line int64) bool
 	// Zoom changes the font size by step (Ctrl+wheel).
 	Zoom func(step int)
+	// Syntax returns the colours of lines first..last (nil: none).
+	Syntax func(x *ui.Ctx, d *Document, first, last int64) func(n int64) []syntax.Span
+	// Colors is the editor palette.
+	Colors func(t ui.Theme) codeColors
 
 	blink       bool
 	blinkCancel func()
@@ -353,7 +358,11 @@ func (v *View) restartBlink(x *ui.Ctx) {
 func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	r := v.Bounds
-	c.FillRect(r, t.Input)
+	pal := codeColors{bg: t.Input, fg: t.Text}
+	if v.Colors != nil {
+		pal = v.Colors(t)
+	}
+	c.FillRect(r, pal.bg)
 	d := v.Doc
 	if d == nil {
 		return
@@ -389,6 +398,10 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.PushClip(tr)
 	sp := v.runeW(x, ' ')
 	marks := v.visibleMarks(d, first, last)
+	var colours func(int64) []syntax.Span
+	if v.Syntax != nil {
+		colours = v.Syntax(x, d, first, last)
+	}
 	current := (*spot)(nil)
 	if v.Current != nil {
 		current = v.Current(d)
@@ -425,14 +438,20 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 				c.StrokeRoundRect(ui.Rect{X: left + x0 - 1, Y: y - 1, W: math.Max(0, x1-x0) + 2, H: lh + 2}, 3, 1, t.Accent)
 			}
 		}
-		// Text: from the first visible character.
-		shown, skip := v.visiblePart(x, s, d.ScrollX)
-		if shown != "" {
-			c.Text(f, t.Text, left+skip, y+(lh-ui.LineHeight(f))/2, shown)
+		// Text: from the first visible character, in its syntax colours.
+		ty := y + (lh-ui.LineHeight(f))/2
+		var spans []syntax.Span
+		if colours != nil {
+			spans = colours(n)
+		}
+		if len(spans) > 0 {
+			v.paintColoured(x, c, f, s, spans, pal, left, ty, tr)
+		} else if shown, skip := v.visiblePart(x, s, d.ScrollX); shown != "" {
+			c.Text(f, pal.fg, left+skip, ty, shown)
 		}
 		if focused && v.blink && n == d.Caret.Line {
 			cx := left + v.xOf(x, s, d.Caret.Col)
-			c.FillRect(ui.Rect{X: math.Round(cx), Y: y + 1, W: 1, H: lh - 2}, t.Text)
+			c.FillRect(ui.Rect{X: math.Round(cx), Y: y + 1, W: 1, H: lh - 2}, pal.fg)
 		}
 	}
 	c.PopClip()
@@ -440,6 +459,59 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func n2less(a, b int64) bool { return a < b }
+
+// paintColoured draws s in runs of one colour, tabs expanded, skipping runs
+// outside the text area.
+func (v *View) paintColoured(x *ui.Ctx, c ui.Canvas, f ui.Font, s string, spans []syntax.Span, pal codeColors, left, y float64, tr ui.Rect) {
+	sp := v.runeW(x, ' ')
+	px, col, unit, si := 0.0, 0, 0, 0
+	var run []rune
+	runX := 0.0
+	var runCol ui.Color
+	flush := func() {
+		if len(run) > 0 && left+runX < tr.Right() && left+px > tr.X {
+			c.Text(f, runCol, left+runX, y, string(run))
+		}
+		run = run[:0]
+	}
+	colourAt := func(u int) ui.Color {
+		for si < len(spans) && spans[si].To <= u {
+			si++
+		}
+		if si < len(spans) && spans[si].From <= u {
+			return pal.kind(spans[si].Kind)
+		}
+		return pal.fg
+	}
+	for _, r := range s {
+		if left+px > tr.Right() {
+			break
+		}
+		cl := colourAt(unit)
+		if r == '\t' {
+			flush()
+			step := v.TabSize - col%v.TabSize
+			px += float64(step) * sp
+			col += step
+			runX = px
+			unit++
+			continue
+		}
+		if len(run) == 0 || cl != runCol {
+			flush()
+			runX, runCol = px, cl
+		}
+		run = append(run, r)
+		px += v.runeW(x, r)
+		col++
+		if r >= 0x10000 {
+			unit += 2
+		} else {
+			unit++
+		}
+	}
+	flush()
+}
 
 // visiblePart returns the text of s from the first character that can show
 // at horizontal scroll sx (tabs expanded) and its x offset, so a long line
