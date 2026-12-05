@@ -13,6 +13,7 @@ func init() {
 		Build: func(s *app.Shell) ui.Widget {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
+			e.StartSession(s)
 			return pageWithReset(e, func() {
 				e.resetLayout()
 				s.Toast("Layout restored for Text Editor.", "success")
