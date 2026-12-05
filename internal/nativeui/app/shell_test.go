@@ -69,3 +69,16 @@ func TestHeadingActionsSitRightAndWrapWhenNarrow(t *testing.T) {
 		t.Fatal("actions kept on another page")
 	}
 }
+
+func TestFullBleedPagesUseWorkspacePadding(t *testing.T) {
+	Register("bleed-page", Page{Title: "Bleed", FullBleed: true})
+	s := NewShell(nil, "0.0.0")
+	s.Show("bleed-page")
+	if p := s.content.Style.Padding; p.Top != 8 || p.Left != 10 || p.Right != 10 || p.Bottom != 8 {
+		t.Fatalf("padding %+v", p)
+	}
+	s.Show("overview")
+	if p := s.content.Style.Padding; p.Top != 26 || p.Left != 38 {
+		t.Fatalf("padding %+v", p)
+	}
+}

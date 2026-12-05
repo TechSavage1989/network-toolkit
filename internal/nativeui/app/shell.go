@@ -69,6 +69,7 @@ type Shell struct {
 	title   *nativeui.Label
 	desc    *nativeui.Label
 	slot    *nativeui.Box
+	content *nativeui.Box
 	foot    *nativeui.Box
 	status  *nativeui.Label
 	built   map[string]nativeui.Widget
@@ -122,8 +123,8 @@ func NewShell(e *engine.Client, version string) *Shell {
 	s.foot.StyleFn = func(x *nativeui.Ctx) nativeui.Style {
 		return nativeui.Style{Padding: nativeui.Insets{Top: 14}, Border: x.Theme.Line, BorderW: 1, BorderSides: nativeui.Sides(true, false, false, false)}
 	}
-	content := &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.heading, s.slot, s.foot}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}}}
-	s.Children = []nativeui.Widget{sidebar, content}
+	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.heading, s.slot, s.foot}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}}}
+	s.Children = []nativeui.Widget{sidebar, s.content}
 	s.Show("overview")
 	return s
 }
@@ -186,6 +187,12 @@ func (s *Shell) Show(id string) {
 	}
 	s.SetHeading(p.Eyebrow, p.Title, p.Description)
 	s.heading.Hidden = p.FullBleed
+	if p.FullBleed {
+		// The Terminal and Text Editor workspaces use content padding 8px 10px.
+		s.content.Style.Padding = nativeui.Sym(8, 10)
+	} else {
+		s.content.Style.Padding = nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}
+	}
 	s.foot.Hidden = p.FullBleed
 	w, done := s.built[id]
 	if !done {
