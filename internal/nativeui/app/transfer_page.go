@@ -351,16 +351,48 @@ type rbPaneView struct {
 	navRow *ui.Box
 	goB    *ui.Button
 	inner  *ui.Box
+
+	pathRow      *ui.Box
+	compactOn    bool
+	forceCompact bool
 }
 
-// compact puts the path and Go on their own row under the navigation
-// buttons, for the Text Editor's narrow sidebar.
-func (pv *rbPaneView) compact() {
-	pv.navRow.Children = pv.navRow.Children[:len(pv.navRow.Children)-2]
-	row := ui.HBox(5, pv.path, pv.goB)
-	row.Align = ui.AlignCenter
-	kids := []ui.Widget{pv.navRow, row}
-	pv.inner.Children = append(kids, pv.inner.Children[1:]...)
+// setCompact puts the path and Go on their own row under the navigation
+// buttons (the page's .rb-nav wraps them in a narrow pane); the Text
+// Editor's sidebar keeps them there (forced).
+func (pv *rbPaneView) setCompact(on bool) {
+	if on == pv.compactOn {
+		return
+	}
+	pv.compactOn = on
+	rest := pv.inner.Children[1:]
+	if pv.pathRow != nil && len(rest) > 0 && rest[0] == pv.pathRow {
+		rest = rest[1:]
+	}
+	if on {
+		pv.navRow.Children = pv.navRow.Children[:len(pv.navRow.Children)-2]
+		pv.pathRow = ui.HBox(5, pv.path, pv.goB)
+		pv.pathRow.Align = ui.AlignCenter
+		pv.inner.Children = append([]ui.Widget{pv.navRow, pv.pathRow}, rest...)
+		return
+	}
+	pv.navRow.Children = append(pv.navRow.Children, pv.path, pv.goB)
+	pv.pathRow = nil
+	pv.inner.Children = append([]ui.Widget{pv.navRow}, rest...)
+}
+
+// rbPaneCompactW is the pane width under which the path gets its own row,
+// so it keeps room for a path.
+const rbPaneCompactW = 470
+
+func (pv *rbPaneView) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	pv.setCompact(pv.forceCompact || avail.W < rbPaneCompactW)
+	return pv.Box.Measure(x, avail)
+}
+
+func (pv *rbPaneView) Layout(x *ui.Ctx, r ui.Rect) {
+	pv.setCompact(pv.forceCompact || r.W < rbPaneCompactW)
+	pv.Box.Layout(x, r)
 }
 
 func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {

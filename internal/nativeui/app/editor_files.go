@@ -320,8 +320,8 @@ func (f *EditorFiles) view(k string) *rbView {
 			c.edit(v, pv.p.side, false)
 		}
 	}
-	v.panes.local.compact()
-	v.panes.remote.compact()
+	v.panes.local.forceCompact = true
+	v.panes.remote.forceCompact = true
 	// The page's rail and sidebar tabs are not in the editor.
 	v.profilesB.Hidden = true
 	v.onUpdate = func() { f.sync(k) }
