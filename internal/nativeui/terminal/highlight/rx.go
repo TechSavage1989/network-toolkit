@@ -7,25 +7,27 @@
 // two equal.
 //
 // The page's patterns are JavaScript regular expressions with lookbehind and
-// lookahead, and imported MobaXterm rule sets are too, so patterns run on
-// regexp2 in ECMAScript mode rather than on Go's RE2.
+// lookahead, and imported MobaXterm rule sets are too, so patterns run on the
+// app's JavaScript regular expression engine (nativeui/syntax) rather than
+// on Go's RE2.
 package highlight
 
 import (
 	"strings"
-	"time"
 	"unicode"
 
-	"github.com/dlclark/regexp2"
+	"networktoolkit/internal/nativeui/syntax"
 )
 
-// rx is one compiled pattern.
-type rx struct{ re *regexp2.Regexp }
-
-func mk(pattern string) *rx { return &rx{regexp2.MustCompile(pattern, regexp2.ECMAScript)} }
-func mki(pattern string) *rx {
-	return &rx{regexp2.MustCompile(pattern, regexp2.ECMAScript|regexp2.IgnoreCase)}
+// rx is one compiled pattern; steps bounds a pattern someone typed or
+// imported (0 for the page's own patterns).
+type rx struct {
+	re    *syntax.Regexp
+	steps int
 }
+
+func mk(pattern string) *rx  { return &rx{re: syntax.MustCompile(pattern, "")} }
+func mki(pattern string) *rx { return &rx{re: syntax.MustCompile(pattern, "i")} }
 
 // match is one result: group bounds in runes, -1 for a group that did not take part.
 type match struct {
@@ -50,33 +52,21 @@ func (m *match) size(g int) int {
 	return m.ends[g] - m.starts[g]
 }
 
-func wrap(t []rune, r *regexp2.Match) *match {
-	if r == nil {
-		return nil
-	}
-	groups := r.Groups()
-	m := &match{t: t, starts: make([]int, len(groups)), ends: make([]int, len(groups))}
-	for i, g := range groups {
-		if len(g.Captures) == 0 {
-			m.starts[i], m.ends[i] = -1, -1
-			continue
-		}
-		m.starts[i], m.ends[i] = g.Index, g.Index+g.Length
-	}
-	return m
-}
-
 // exec finds the first match at or after at, as a global JavaScript exec
 // with lastIndex at.
 func (x *rx) exec(t []rune, at int) *match {
 	if at > len(t) {
 		return nil
 	}
-	r, err := x.re.FindRunesMatchStartingAt(t, at)
-	if err != nil {
+	r, err := x.re.Exec(t, at, x.steps)
+	if err != nil || r == nil {
 		return nil
 	}
-	return wrap(t, r)
+	m := &match{t: t, starts: make([]int, len(r)/2), ends: make([]int, len(r)/2)}
+	for i := range m.starts {
+		m.starts[i], m.ends[i] = r[2*i], r[2*i+1]
+	}
+	return m
 }
 
 func (x *rx) find(t []rune) *match { return x.exec(t, 0) }
@@ -145,6 +135,8 @@ func letterOrNumber(s string) bool {
 	return false
 }
 
-// limited compiles a pattern someone typed or imported: it may not run longer
-// than the probe allows on any one line.
-func limited(re *regexp2.Regexp) *rx { re.MatchTimeout = 50 * time.Millisecond; return &rx{re} }
+// lineSteps bounds one search of a pattern someone typed or imported on one
+// line, so a pattern the probe let through still cannot freeze the console.
+const lineSteps = 2_000_000
+
+func limited(re *syntax.Regexp) *rx { return &rx{re: re, steps: lineSteps} }

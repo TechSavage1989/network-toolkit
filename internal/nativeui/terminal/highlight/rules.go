@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dlclark/regexp2"
+	"networktoolkit/internal/nativeui/syntax"
 )
 
 // Colors are the rule slots in their fixed order.
@@ -312,7 +312,7 @@ func (m *Matcher) Colors() []string {
 }
 
 // CompileColor compiles one color's pattern; an empty pattern gives nil, nil.
-func CompileColor(text string, regexMode, caseSensitive bool) (*regexp2.Regexp, error) {
+func CompileColor(text string, regexMode, caseSensitive bool) (*syntax.Regexp, error) {
 	value := trim(text)
 	if value == "" {
 		return nil, nil
@@ -331,11 +331,11 @@ func CompileColor(text string, regexMode, caseSensitive bool) (*regexp2.Regexp, 
 	if source == "" {
 		return nil, nil
 	}
-	opts := regexp2.RegexOptions(regexp2.ECMAScript)
+	flags := ""
 	if caseless {
-		opts |= regexp2.IgnoreCase
+		flags = "i"
 	}
-	re, err := regexp2.Compile(source, opts)
+	re, err := syntax.Compile(source, flags)
 	if err != nil {
 		return nil, errors.New("This pattern is not a valid regular expression: " + err.Error())
 	}
@@ -350,7 +350,7 @@ var probeEscapes = regexp.MustCompile(`\\.`)
 
 // probe rejects patterns whose running time grows explosively; they would
 // freeze the terminal while it repaints.
-func probe(re *regexp2.Regexp, pattern string) string {
+func probe(re *syntax.Regexp, pattern string) string {
 	samples := []func(n int) string{
 		func(n int) string { return strings.Repeat("a", n) + "!" },
 		func(n int) string { return strings.Repeat(" ", n) + "!" },
@@ -368,32 +368,27 @@ func probe(re *regexp2.Regexp, pattern string) string {
 		c := ch
 		samples = append(samples, func(n int) string { return strings.Repeat(c, n) + "!" })
 	}
-	// regexp2 runs slower than the page's engine, so the limit here is wider;
+	// The engine runs slower than the page's, so the limit here is wider;
 	// what it catches is exponential growth, which no constant hides.
 	limit := 4 * RuleLimits.Probe
-	saved := re.MatchTimeout
-	re.MatchTimeout = 2 * limit
-	defer func() { re.MatchTimeout = saved }()
-	x := &rx{re}
 	for _, sample := range samples {
 		for _, length := range []int{6, 10, 14, 17, 20, 23, 26, 32, 48, 96, 192, 384} {
 			text := []rune(Line + sample(length) + Line)
 			start := time.Now()
 			count := 0
 			for pos := 0; pos <= len(text) && count < 512; count++ {
-				r, err := re.FindRunesMatchStartingAt(text, pos)
+				r, err := re.Exec(text, pos, lineSteps)
 				if err != nil {
 					return "This pattern is too slow to run on every line. Simplify repeated groups such as (a+)+."
 				}
 				if r == nil {
 					break
 				}
-				pos = r.Index + r.Length
-				if r.Length == 0 {
+				pos = r[1]
+				if r[1] == r[0] {
 					pos++
 				}
 			}
-			_ = x
 			if time.Since(start) > limit {
 				return "This pattern is too slow to run on every line. Simplify repeated groups such as (a+)+."
 			}
