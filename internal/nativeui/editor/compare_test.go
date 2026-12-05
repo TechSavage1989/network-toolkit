@@ -119,3 +119,42 @@ func TestIntralineRanges(t *testing.T) {
 		t.Fatalf("%v %v", l, r)
 	}
 }
+
+// Show only differences lists the changed rows of both documents.
+func TestCompareShowsOnlyDifferences(t *testing.T) {
+	e, u, l, _, h := newTestEditor(t, ui.Light)
+	h.Timers = true
+	a := openText(t, e, l, "a.cfg", sampleLines(400, false))
+	openText(t, e, l, "b.cfg", sampleLines(400, true))
+	u.Layout()
+	e.activate(a)
+	e.openCompare(nil, nil)
+	c := e.cmp
+	fireUntil(t, l, h, func() bool { return c.job != nil && c.job.status != nil && c.job.status.Done })
+	c.setOnly(true)
+	u.Layout()
+	nativeuitest.SVG(u, ui.Size{W: 1042, H: 719})
+	fireUntil(t, l, h, func() bool { return c.preview.list.cache != nil })
+	u.Layout()
+	if !strings.HasSuffix(c.preview.status.Text, "changed rows") || e.grid.Bounds.H > 0 && containsWidget(e.body, e.grid) {
+		t.Fatalf("status %q", c.preview.status.Text)
+	}
+	first := c.preview.list.cache.rows[0]
+	if first[0] == nil || first[1] == nil || first[0].line != 7 || first[0].kind != "changed" || !strings.Contains(first[1].text, "description changed") {
+		t.Fatalf("first row %+v %+v", first[0], first[1])
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1042, H: 719}, "compare-only")
+	c.setOnly(false)
+	if !containsWidget(e.body, e.grid) {
+		t.Fatal("the editable comparison did not come back")
+	}
+}
+
+func containsWidget(b *ui.Box, w ui.Widget) bool {
+	for _, c := range b.Children {
+		if c == w {
+			return true
+		}
+	}
+	return false
+}

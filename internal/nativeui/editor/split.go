@@ -324,6 +324,12 @@ func (e *Editor) placeBody() {
 		if c := e.cmp; c != nil {
 			e.grid.Children = append(e.grid.Children, c.cmap)
 			e.body.Children = []ui.Widget{c.tools, c.sumRow, e.grid, e.empty}
+			if c.only {
+				if c.preview == nil {
+					c.preview = newCmpPreview(c)
+				}
+				e.body.Children = []ui.Widget{c.tools, c.sumRow, c.preview, e.empty}
+			}
 		}
 	} else {
 		e.body.Children = []ui.Widget{e.tabs, e.panes[0].view, e.empty}

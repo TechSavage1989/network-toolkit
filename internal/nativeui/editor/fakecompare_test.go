@@ -76,6 +76,7 @@ func (f *fakeBackend) Compare(ctx context.Context, req CompareRequest, out any) 
 			over(st.LeftOverview, d.Left+p, d.LeftCount-p, 1)
 			over(st.RightOverview, d.Right+p, d.RightCount-p, 2)
 			st.Count++
+			st.ChangedRows += max(d.LeftCount, d.RightCount)
 			return nil
 		}, func(p editorbuffer.CompareProgress) {
 			st.LeftLines, st.RightLines, st.LeftBytes, st.RightBytes = p.LeftLines, p.RightLines, p.LeftBytes, p.RightBytes
@@ -132,6 +133,20 @@ func (f *fakeBackend) Compare(ctx context.Context, req CompareRequest, out any) 
 			ds = []Diff{}
 		}
 		return roundTrip(map[string]any{"aligned": true, "peerLine": peer, "start": index, "differences": ds}, out)
+	case "changed-rows":
+		runs := []changedRun{}
+		row, end := int64(0), req.Start+int64(req.Limit)
+		at := req.Start
+		for _, d := range c.diffs {
+			n := max(d.LeftCount, d.RightCount)
+			if at < end && at < row+n && at >= row {
+				next := min(end, row+n)
+				runs = append(runs, changedRun{Diff: d, Offset: at - row, Count: next - at})
+				at = next
+			}
+			row += n
+		}
+		return roundTrip(runs, out)
 	case "map":
 		marks := func(right int) []int {
 			m := make([]int, req.End-req.Start)

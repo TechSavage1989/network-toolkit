@@ -153,6 +153,9 @@ type comparison struct {
 	optOv   *ui.Overlay
 	cmap    *cmpMap
 	prefs   comparePrefs
+	// only is Show only differences: preview covers the grid.
+	only    bool
+	preview *cmpPreview
 
 	job      *cmpJob
 	selected int
@@ -589,7 +592,11 @@ func (c *comparison) compute() {
 
 func (c *comparison) apply(job *cmpJob, st *CompareStatus) {
 	finished := st.Done && (job.status == nil || !job.status.Done)
+	counted := job.status == nil || job.status.ChangedRows != st.ChangedRows
 	job.status = st
+	if c.only && c.preview != nil && (finished || counted) {
+		c.preview.refresh(false)
+	}
 	if st.Error != "" {
 		c.fail(job, errorText(st.Error))
 		return
@@ -1083,6 +1090,7 @@ func (c *comparison) openOptions() {
 		check("Highlight changed characters", p.intraline, func(on bool) { p.intraline = on; c.setPref("compareIntralineHighlight", on); c.e.invalidate() }),
 		row("Map zoom", zoom),
 		row("Whitespace", spaces),
+		check("Show only differences", c.only, func(on bool) { c.setOnly(on) }),
 		check("Show change map", p.showMap, func(on bool) { p.showMap = on; c.cmap.Hidden = !on; c.e.relayout() }),
 		check("Wrap around differences", p.wrapNav, func(on bool) { p.wrapNav = on; c.setPref("compareWrapNavigation", on) }),
 		check("Show comparison summary", p.showSummary, func(on bool) {
