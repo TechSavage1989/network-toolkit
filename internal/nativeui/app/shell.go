@@ -72,6 +72,11 @@ func SetNavMember(page, navID string) { navMembers[page] = navID }
 // SetNavOpen makes the sidebar entry navID open the page fn returns.
 func SetNavOpen(navID string, fn func() string) { navOpen[navID] = fn }
 
+// active is the entry of the shown page or of a page grouped under it.
+func (b *navButton) active() bool {
+	return b.shell.Active == b.item.ID || navMembers[b.shell.Active] == b.item.ID
+}
+
 func (b *navButton) open() {
 	id := b.item.ID
 	if fn := navOpen[id]; fn != nil {
@@ -316,7 +321,7 @@ func (b *navButton) Layout(_ *nativeui.Ctx, r nativeui.Rect) { b.Bounds = r }
 func (b *navButton) Paint(x *nativeui.Ctx, c nativeui.Canvas) {
 	t := x.Theme
 	r := nativeui.Rect{X: b.Bounds.X, Y: b.Bounds.Y + 2, W: b.Bounds.W, H: b.Bounds.H - 4}
-	active := b.shell.Active == b.item.ID || navMembers[b.shell.Active] == b.item.ID
+	active := b.active()
 	col, weight := t.Muted, nativeui.WeightNormal
 	switch {
 	case active:
