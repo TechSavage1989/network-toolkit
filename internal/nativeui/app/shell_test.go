@@ -42,3 +42,30 @@ func TestShellSwitchesPages(t *testing.T) {
 		t.Fatalf("placeholder title %q", s.title.Text)
 	}
 }
+
+func TestHeadingActionsSitRightAndWrapWhenNarrow(t *testing.T) {
+	var act *nativeui.Fixed
+	Register("actions-page", Page{Title: "Actions", Description: "d", Actions: func(*Shell) nativeui.Widget {
+		act = &nativeui.Fixed{Node: nativeui.Node{FixedW: 200, FixedH: 36}}
+		return act
+	}})
+	s := NewShell(nil, "0.0.0")
+	s.Show("actions-page")
+	x := &nativeui.Ctx{Theme: nativeui.Dark}
+	s.heading.Layout(x, nativeui.Rect{W: 800, H: 80})
+	if act.Bounds.Right() != 800 || act.Bounds.Y != 0 {
+		t.Fatalf("actions at %v", act.Bounds)
+	}
+	s.heading.Layout(x, nativeui.Rect{W: 400, H: 200})
+	if act.Bounds.X != 0 || act.Bounds.Y <= 0 {
+		t.Fatalf("narrow actions at %v", act.Bounds)
+	}
+	s.SetHeading("", "SFTP", "")
+	if s.title.Text != "SFTP" || !s.eyebrow.Hidden {
+		t.Fatal("SetHeading")
+	}
+	s.Show("overview")
+	if s.heading.actions != nil {
+		t.Fatal("actions kept on another page")
+	}
+}
