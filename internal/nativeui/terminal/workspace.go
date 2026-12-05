@@ -54,6 +54,7 @@ type Workspace struct {
 	actions     *ui.Box
 	actionBtns  map[string]*btn
 	notices     *ui.Box
+	find        *findBar
 	promptSlot  *ui.Box
 	tabs        *tabStrip
 	stage       *stage
@@ -124,7 +125,7 @@ func (w *Workspace) build() {
 	w.topB = newIbtn("arrowUp", "Scroll to top", func() { w.withView(func(v *View) { v.ScrollToTop() }) })
 	w.bottomB = newIbtn("arrowDown", "Scroll to bottom", func() { w.withView(func(v *View) { v.ScrollToBottom() }) })
 	w.batchB = newIbtn("arrowUp", "Jump to latest command batch", nil)
-	w.findB = newIbtn("search", "Find in terminal (Ctrl+Shift+F). Press again to close.", nil)
+	w.findB = newIbtn("search", "Find in terminal (Ctrl+Shift+F). Press again to close.", func() { w.toggleFind(w.find.Hidden) })
 	w.copyB = newIbtn("copy", "Copy selection", func() { w.copySelection() })
 	w.pasteB = newIbtn("upload", "Paste into terminal", func() { w.pasteClipboard() })
 	w.composerT = newBtn("Command bar", "terminal", kindGhost, func() {
@@ -147,6 +148,7 @@ func (w *Workspace) build() {
 	// Active session actions.
 	w.actions = w.buildActions()
 
+	w.find = newFindBar(w)
 	w.notices = &ui.Box{Axis: ui.AxisColumn, Gap: 6, Align: ui.AlignStretch}
 	w.notices.StyleFn = func(x *ui.Ctx) ui.Style {
 		if len(w.notices.Children) == 0 {
@@ -168,7 +170,7 @@ func (w *Workspace) build() {
 		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(3, 8)}
 	}, w.status, ui.Spacer(), w.focusLbl)
 
-	w.panel = &ui.Box{Node: ui.Node{Children: []ui.Widget{cmdbar, w.composer, w.actions, w.notices, w.promptSlot, w.tabs, w.stage, w.console, statusbar}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	w.panel = &ui.Box{Node: ui.Node{Children: []ui.Widget{cmdbar, w.composer, w.actions, w.find, w.notices, w.promptSlot, w.tabs, w.stage, w.console, statusbar}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	w.panel.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel, Border: t(x).Border, BorderW: 1, Radius: 12, Padding: ui.Uniform(1)}
 	}
@@ -665,6 +667,9 @@ func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	s := w.current()
 	inter := w.interaction()
 	switch {
+	case e.Ctrl() && e.Shift() && e.Key == 0x46: // F
+		w.toggleFind(w.find.Hidden)
+		return true
 	case e.Ctrl() && e.Shift() && e.Key == ui.KeyC:
 		w.copySelection()
 		return true
@@ -763,6 +768,9 @@ func (w *Workspace) sync() {
 		b.Disabled = !has
 	}
 	w.pasteB.Disabled = !has || s.info.State != "connected"
+	if !has && !w.find.Hidden {
+		w.find.Hidden, w.findB.Selected = true, false
+	}
 	liveNow := has && live(s.info.State) && s.info.State != "disconnecting"
 	for id, b := range w.actionBtns {
 		switch id {
