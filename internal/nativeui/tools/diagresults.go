@@ -808,6 +808,8 @@ func (g *kvGrid) Event(x *ui.Ctx, e *ui.Event) bool {
 type statRow struct {
 	ui.Node
 	items [][3]string // name, value, class (good, bad, info)
+	// Joined draws one box divided into cells (.subnet-stats).
+	Joined bool
 }
 
 func compactStats(items ...[3]string) *statRow { return &statRow{items: items} }
@@ -822,6 +824,9 @@ func (s *statRow) cellW(w float64) (float64, int) {
 }
 
 func (s *statRow) Measure(x *ui.Ctx, a ui.Size) ui.Size {
+	if s.Joined {
+		return ui.Size{W: a.W, H: 72 + 12}
+	}
 	_, cols := s.cellW(a.W)
 	rows := (len(s.items) + cols - 1) / cols
 	return ui.Size{W: a.W, H: float64(rows)*58 + float64(rows-1)*8 + 12}
@@ -831,6 +836,23 @@ func (s *statRow) Layout(_ *ui.Ctx, r ui.Rect) { s.Bounds = r }
 
 func (s *statRow) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
+	if s.Joined {
+		r := s.Bounds
+		r.H = 72
+		c.FillRoundRect(r, 8, t.Panel2)
+		c.StrokeRoundRect(r, 8, 1, t.Line)
+		cw := r.W / float64(len(s.items))
+		vf, nf := t.SansFont(19, ui.WeightBold), t.SansFont(11, ui.WeightNormal)
+		for i, it := range s.items {
+			x0 := r.X + float64(i)*cw
+			if i > 0 {
+				c.FillRect(ui.Rect{X: x0, Y: r.Y + 1, W: 1, H: r.H - 2}, t.Line)
+			}
+			c.Text(vf, t.Text, x0+16, r.Y+14, ui.TextFits(c, vf, it[1], cw-32))
+			c.Text(nf, t.Muted, x0+16, r.Y+44, ui.TextFits(c, nf, it[0], cw-32))
+		}
+		return
+	}
 	cw, cols := s.cellW(s.Bounds.W)
 	vf := t.SansFont(17, ui.WeightBold)
 	nf := t.SansFont(10, ui.WeightNormal)
