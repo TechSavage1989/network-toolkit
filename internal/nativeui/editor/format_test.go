@@ -38,8 +38,27 @@ func TestIndentDocumentIsOneEdit(t *testing.T) {
 	}
 	e.history(false)
 	l.pump(t, func() bool { s, _ := d.Line(2); return !d.Busy() && s == "println(\"x\")" })
-	j := openText(t, e, l, "a.json", "{\"a\":1}")
-	if e.formatAvailable(j) {
-		t.Fatal("JSON formatting needs the page's formatter")
+}
+
+// Format document runs Prettier for the formatter languages, as one edit.
+func TestFormatDocumentRunsPrettier(t *testing.T) {
+	e, _, l, _, _ := newTestEditor(t, ui.Light)
+	j := openText(t, e, l, "a.json", "{\"a\":1,\n\"b\":[1,2]}")
+	if !e.formatAvailable(j) {
+		t.Fatal("Format document is unavailable for JSON")
+	}
+	e.runTool("format")
+	l.pump(t, func() bool { return !j.Busy() && !j.formatting && e.message.Text == "Document formatted." })
+	if s, _ := j.Line(0); s != `{ "a": 1, "b": [1, 2] }` {
+		t.Fatalf("formatted %q", s)
+	}
+	e.history(false)
+	l.pump(t, func() bool { s, _ := j.Line(0); return !j.Busy() && s == `{"a":1,` })
+	// A syntax error changes nothing and says why.
+	bad := openText(t, e, l, "b.js", "function (")
+	e.runTool("format")
+	l.pump(t, func() bool { return !bad.formatting && strings.HasPrefix(e.message.Text, "Cannot format:") })
+	if s, _ := bad.Line(0); s != "function (" {
+		t.Fatalf("changed %q", s)
 	}
 }

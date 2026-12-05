@@ -105,6 +105,8 @@ type Document struct {
 	rev uint64
 	// locked refuses edits while Replace All runs in the engine.
 	locked bool
+	// formatting is set while Format document runs (d.formatting).
+	formatting bool
 	// frozen refuses edits while the document moves to another window;
 	// moved means another window owns its buffer now (never released here).
 	frozen, moved bool

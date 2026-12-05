@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	"networktoolkit/internal/nativeui/prettier"
 	"networktoolkit/internal/nativeui/syntax"
 )
 
@@ -14,8 +15,8 @@ import (
 // languages: each line is indented by the braces open before it, plus one
 // level inside an open ( or [; strings, comments and preprocessor lines
 // keep their text. Format document for JSON, HTML, CSS, JavaScript and the
-// other formatter languages needs the page's formatter and stays
-// unavailable here.
+// other formatter languages runs the page's Prettier bundles natively
+// (package prettier).
 
 var preprocessorLine = regexp.MustCompile(`^\s*#`)
 
@@ -99,11 +100,78 @@ func indentCode(text, lang string, width int, useTabs bool) (string, error) {
 	return strings.Join(out, "\n"), nil
 }
 
-// formatAvailable is the Format button's rule (syncLanguageControls): only
-// brace indenting, for a document the page would hold itself.
+// formatAvailable is the Format button's rule (syncLanguageControls): a
+// formatter or brace indenting, for a document the page would hold itself.
 func (e *Editor) formatAvailable(d *Document) bool {
-	return d != nil && !d.Loading && !d.Binary && !d.locked && !d.frozen && e.cmp == nil &&
-		formatKind(e.languageOf(d)) == "indent" && d.Units() <= indentLimit && d.Lines() <= memoryLines
+	return d != nil && !d.Loading && !d.Binary && !d.locked && !d.frozen && !d.formatting && e.cmp == nil &&
+		formatKind(e.languageOf(d)) != "" && d.Units() <= indentLimit && d.Lines() <= memoryLines
+}
+
+// formatDocument is formatDocument() of the page: Prettier for the
+// formatter languages, Indent document for the brace languages.
+func (e *Editor) formatDocument(d *Document) {
+	if d != nil && formatKind(e.languageOf(d)) == "format" {
+		e.prettierDocument(d)
+		return
+	}
+	e.indentDocument(d)
+}
+
+// formatWith is the formatter (a variable for tests).
+var formatWith = prettier.Format
+
+// prettierDocument formats the whole document off the window thread and
+// applies the result as one edit, unless the document changed meanwhile.
+func (e *Editor) prettierDocument(d *Document) {
+	if !e.formatAvailable(d) {
+		e.setMessage("Automatic formatting is unavailable for this language.", false)
+		return
+	}
+	lang := e.languageOf(d)
+	parser := formatParsers[lang]
+	width, tabs := e.view.TabSize, e.view.Indent == "\t"
+	if width != 2 && width != 4 && width != 8 {
+		width = 4
+	}
+	units, rev := d.Units(), d.rev
+	d.formatting = true
+	e.setMessage("Formatting document...", false)
+	e.refresh()
+	finish := func(msg string, bad bool) {
+		d.formatting = false
+		if e.active == d {
+			if msg != "" {
+				e.setMessage(msg, bad)
+			}
+			e.refresh()
+		}
+	}
+	d.ReadRange(0, units, func(text string, err error) {
+		if err != nil {
+			finish("Cannot format: "+err.Error(), true)
+			return
+		}
+		go func() {
+			out, err := formatWith(text, parser, width, tabs)
+			e.post(func() {
+				switch {
+				case err != nil:
+					finish("Cannot format: "+err.Error(), true)
+				case d.Units() != units || d.rev != rev || e.languageOf(d) != lang || e.active != d:
+					finish("Document changed while formatting. Run the formatter again.", false)
+				case out == text:
+					finish("Document formatted.", false)
+				default:
+					caret := d.Caret
+					d.ReplaceOffsets(0, units, out, func() {
+						line := min(caret.Line, max(0, d.Lines()-1))
+						d.Ensure(line, 1)
+						finish("Document formatted.", false)
+					})
+				}
+			})
+		}()
+	})
 }
 
 // memoryLines is the page's memoryEditorLines: longer documents are
