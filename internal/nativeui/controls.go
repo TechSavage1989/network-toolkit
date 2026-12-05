@@ -220,6 +220,8 @@ type Button struct {
 	Chevron bool
 	// MutedText draws an idle ghost button's text muted (the editor's More).
 	MutedText bool
+	// FontSize overrides the text size (the sidebar's 12 px Search).
+	FontSize float64
 }
 
 // NewButton makes a default button.
@@ -230,6 +232,9 @@ func NewButton(text, icon string, kind ButtonKind, onClick func()) *Button {
 }
 
 func (b *Button) font(x *Ctx) Font {
+	if b.FontSize > 0 {
+		return x.Theme.SansFont(b.FontSize, WeightSemibold)
+	}
 	if b.Small || b.Compact {
 		return x.Theme.SansFont(11, WeightSemibold)
 	}
@@ -391,7 +396,12 @@ type IconButton struct {
 	Plain    bool // no border/background until hovered (rail and footer buttons)
 	Selected bool
 	// Glyph draws text in place of the icon (the sidebar's ? help button).
-	Glyph   string
+	Glyph string
+	// Path draws this SVG path (24-unit box, 1.8 stroke) in place of a named
+	// icon (panel-controls.js's chevrons).
+	Path string
+	// Radius overrides the 7 px corner (.app-utility-actions .iconbtn: 6).
+	Radius  float64
 	OnClick func()
 }
 
@@ -413,21 +423,25 @@ func (b *IconButton) Layout(_ *Ctx, r Rect)   { b.Bounds = r }
 func (b *IconButton) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := b.Bounds
+	rad := b.Radius
+	if rad <= 0 {
+		rad = 7
+	}
 	fg := t.Muted
 	hover := x.Hovered(b) && !b.Disabled
 	switch {
 	case b.Selected:
-		c.FillRoundRect(r, 7, t.AccentBg)
+		c.FillRoundRect(r, rad, t.AccentBg)
 		fg = t.Accent
 	case hover:
-		c.FillRoundRect(r, 7, t.Hover)
+		c.FillRoundRect(r, rad, t.Hover)
 		fg = t.Text
 		if !b.Plain {
-			c.StrokeRoundRect(r, 7, 1, t.Border)
+			c.StrokeRoundRect(r, rad, 1, t.Border)
 		}
 	case !b.Plain:
-		c.FillRoundRect(r, 7, t.Panel)
-		c.StrokeRoundRect(r, 7, 1, t.Border)
+		c.FillRoundRect(r, rad, t.Panel)
+		c.StrokeRoundRect(r, rad, 1, t.Border)
 	}
 	if b.Disabled {
 		fg = fg.WithAlpha(0.45)
@@ -437,11 +451,13 @@ func (b *IconButton) Paint(x *Ctx, c Canvas) {
 		f := t.SansFont(13, WeightSemibold)
 		w := c.MeasureText(f, b.Glyph).W
 		c.Text(f, fg, r.X+(r.W-w)/2, r.Y+(r.H-LineHeight(f))/2, b.Glyph)
+	} else if b.Path != "" {
+		DrawIcon(c, b.Path, Rect{r.X + (r.W-is)/2, r.Y + (r.H-is)/2, is, is}, fg, 1.8)
 	} else {
 		Icon(c, b.Icon, Rect{r.X + (r.W-is)/2, r.Y + (r.H-is)/2, is, is}, fg)
 	}
 	if x.FocusVisible(b) {
-		focusRing(c, x, r, 7)
+		focusRing(c, x, r, rad)
 	}
 }
 func (b *IconButton) Event(x *Ctx, e *Event) bool {

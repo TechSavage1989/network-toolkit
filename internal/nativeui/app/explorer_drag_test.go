@@ -16,6 +16,11 @@ func TestDragToExplorerArmsRunsAndDisarms(t *testing.T) {
 	var mu sync.Mutex
 	var actions []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/explorer-transfer" {
+			// The shell's own state, jobs and system reads.
+			w.Write([]byte(`{}`))
+			return
+		}
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		mu.Lock()
@@ -27,10 +32,20 @@ func TestDragToExplorerArmsRunsAndDisarms(t *testing.T) {
 	s := NewShell(engine.New(srv.URL, "t"), "0")
 	posted := make(chan func(), 64)
 	s.SetPost(func(fn func()) { posted <- fn })
-	for len(posted) > 0 {
-		(<-posted)()
-	}
 	got := make(chan string, 1)
+	// wait runs posted functions until the drag reports its outcome.
+	wait := func() string {
+		for {
+			select {
+			case o := <-got:
+				return o
+			case fn := <-posted:
+				fn()
+			case <-time.After(5 * time.Second):
+				t.Fatal("no outcome")
+			}
+		}
+	}
 	if s.CanDragToExplorer() {
 		t.Fatal("a shell without a host offers the drag")
 	}
@@ -43,14 +58,12 @@ func TestDragToExplorerArmsRunsAndDisarms(t *testing.T) {
 	outcome := "copied"
 	s.SetExplorerDrag(func() (string, error) { runs++; return outcome, nil })
 	s.DragToExplorer("abc", func(o string, err error) { got <- o })
-	(<-posted)()
-	if o := <-got; o != "copied" || runs != 1 {
+	if o := wait(); o != "copied" || runs != 1 {
 		t.Fatalf("outcome %q runs %d", o, runs)
 	}
 	outcome = ""
 	s.DragToExplorer("def", func(o string, err error) { got <- o })
-	(<-posted)()
-	<-got
+	wait()
 	for i := 0; i < 200; i++ {
 		mu.Lock()
 		n := len(actions)

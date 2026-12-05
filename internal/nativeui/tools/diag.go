@@ -204,7 +204,10 @@ func newDiagPage(e *env, tool string) ui.Widget {
 // headRow is .page-heading.has-test-tabs: the test tabs, Status colors and
 // Reset layout.
 func (p *diagPage) headRow() *ui.Box {
-	row := &ui.Box{Axis: ui.AxisRow, Gap: 6, Align: ui.AlignCenter, Wrap: true}
+	// #pageActions.has-test-tabs: one row; the tabs scroll sideways when
+	// the row is too narrow (.nt-target-tests{flex:0 1 auto;min-width:0;
+	// overflow-x:auto}), the other buttons keep their size.
+	row := &ui.Box{Axis: ui.AxisRow, Gap: 6, Align: ui.AlignCenter}
 	var group string
 	var members []string
 	switch {
@@ -243,7 +246,7 @@ func (p *diagPage) headRow() *ui.Box {
 			tabs.Children = append(tabs.Children, b)
 		}
 		tabs.Style.Padding = ui.Insets{Bottom: 1}
-		row.Children = append(row.Children, tabs, &ui.Fixed{Node: ui.Node{FixedW: 8, FixedH: 1}})
+		row.Children = append(row.Children, ui.NewHScroll(tabs), &ui.Fixed{Node: ui.Node{FixedW: 8, FixedH: 1}})
 	}
 	colors := newXbtn("Status colors", "settings", "ghost", 12, 10, 32, func() { p.e.diagnosticColors() })
 	reset := newXbtn("Reset layout", "refresh", "ghost", 12, 10, 32, func() { p.resetLayout() })

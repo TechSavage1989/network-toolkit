@@ -35,13 +35,6 @@ func (s *Shell) toastStack() *toastStack {
 	return st
 }
 
-// Layout records the window's context, so a toast can open its overlay from
-// an engine answer, then lays the shell out.
-func (s *Shell) Layout(x *nativeui.Ctx, r nativeui.Rect) {
-	s.toastStack().ctx = x
-	s.Box.Layout(x, r)
-}
-
 // ToastUndo shows message with an Undo button for 10 s (offerUndo in
 // ux-settings.js); restore runs once when Undo is pressed in time.
 func (s *Shell) ToastUndo(message string, restore func()) {
