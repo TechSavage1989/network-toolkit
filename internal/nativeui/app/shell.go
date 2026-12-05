@@ -67,6 +67,30 @@ type Shell struct {
 	built   map[string]nativeui.Widget
 	// OnTheme switches light and dark (the host also restyles the title bar).
 	OnTheme func()
+	// post runs a function on the window thread; set by the host.
+	post func(func())
+}
+
+// SetPost connects the shell to its window's thread (win32.Window.Post).
+func (s *Shell) SetPost(fn func(func())) { s.post = fn }
+
+// Post runs fn on the window thread and repaints. Safe from any goroutine:
+// engine calls run in goroutines and hand their results back through Post
+// before touching widgets. Without a host (tests) fn runs at once.
+func (s *Shell) Post(fn func()) {
+	if s.post == nil {
+		fn()
+		return
+	}
+	s.post(fn)
+}
+
+// Go runs work off the window thread, then done with its result on it.
+func Go[T any](s *Shell, work func() (T, error), done func(T, error)) {
+	go func() {
+		v, err := work()
+		s.Post(func() { done(v, err) })
+	}()
 }
 
 // NewShell builds the main window for an engine.
