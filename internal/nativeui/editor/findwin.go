@@ -51,7 +51,7 @@ func newFindWindow(f *finder) *findWindow {
 	w := &findWindow{f: f, checks: map[string]*ui.Checkbox{}, buttons: map[string]*ui.Button{}, tabs: map[ui.Widget]string{}}
 	w.Label = "Find"
 	w.head = &findHead{w: w}
-	w.head.Cursor = ui.CursorArrow // cursor:move once the shell has one
+	w.head.Cursor = ui.CursorMove
 	w.head.Tooltip = "Drag to move the Find window"
 
 	label := func(s string) *ui.Label { return ui.Text(s, 12, ui.WeightNormal, ui.ToneMuted) }
@@ -150,11 +150,11 @@ func newFindWindow(f *finder) *findWindow {
 	button("clear-marks", "Clear all marks", "mark", "Removes all highlights (bookmarks stay)", false)
 	button("copy-marks", "Copy Marked Text", "mark", "Copies the highlighted text to the clipboard, one match per line", false)
 
-	w.transCheck = ui.NewCheckbox("Transparency", false, func(v bool) { f.trans.enabled = v; w.sync() })
+	w.transCheck = ui.NewCheckbox("Transparency", false, func(v bool) { f.trans.enabled = v; w.sync(); f.e.keepPreferences() })
 	w.transCheck.Compact, w.transCheck.FontSize = true, 11
-	w.transBlur = newRadio("On losing focus", func() { f.trans.mode = "blur"; w.sync() })
-	w.transAlways = newRadio("Always", func() { f.trans.mode = "always"; w.sync() })
-	w.opacity = newSlider(20, 95, 5, 70, "Opacity of the Find window when it is transparent", func(v float64) { f.trans.level = v })
+	w.transBlur = newRadio("On losing focus", func() { f.trans.mode = "blur"; w.sync(); f.e.keepPreferences() })
+	w.transAlways = newRadio("Always", func() { f.trans.mode = "always"; w.sync(); f.e.keepPreferences() })
+	w.opacity = newSlider(20, 95, 5, 70, "Opacity of the Find window when it is transparent", func(v float64) { f.trans.level = v; f.e.keepPreferences() })
 	w.trans = newFieldset(w.transCheck, w.transBlur, w.transAlways, w.opacity)
 
 	w.guide = newGuideView(f)
@@ -415,9 +415,10 @@ func (w *findWindow) Paint(x *ui.Ctx, c ui.Canvas) {
 	if f.trans.enabled && (f.trans.mode == "always" || !w.hasFocus(x)) {
 		alpha = f.trans.level / 100
 	}
-	if alpha < 1 {
-		c = &alphaCanvas{Canvas: c, a: alpha}
-	}
+	ui.WithOpacity(c, alpha, func() { w.paint(x, c) })
+}
+
+func (w *findWindow) paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	r := w.Bounds
 	// box-shadow: a soft shadow under the window.
@@ -654,31 +655,3 @@ func (l *legendRow) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (l *legendRow) Event(*ui.Ctx, *ui.Event) bool { return false }
-
-// alphaCanvas paints with every colour's alpha scaled (the Find window's
-// Transparency).
-type alphaCanvas struct {
-	ui.Canvas
-	a float64
-}
-
-func (a *alphaCanvas) col(c ui.Color) ui.Color { return c.WithAlpha(float64(c.A) / 255 * a.a) }
-func (a *alphaCanvas) FillRect(r ui.Rect, c ui.Color) {
-	a.Canvas.FillRect(r, a.col(c))
-}
-func (a *alphaCanvas) FillRoundRect(r ui.Rect, rad float64, c ui.Color) {
-	a.Canvas.FillRoundRect(r, rad, a.col(c))
-}
-func (a *alphaCanvas) StrokeRoundRect(r ui.Rect, rad, w float64, c ui.Color) {
-	a.Canvas.StrokeRoundRect(r, rad, w, a.col(c))
-}
-func (a *alphaCanvas) Line(p, q ui.Point, w float64, c ui.Color) {
-	a.Canvas.Line(p, q, w, a.col(c))
-}
-func (a *alphaCanvas) StrokePath(l [][]ui.Point, w float64, c ui.Color) {
-	a.Canvas.StrokePath(l, w, a.col(c))
-}
-func (a *alphaCanvas) FillPath(l [][]ui.Point, c ui.Color) { a.Canvas.FillPath(l, a.col(c)) }
-func (a *alphaCanvas) Text(f ui.Font, c ui.Color, x, y float64, s string) {
-	a.Canvas.Text(f, a.col(c), x, y, s)
-}

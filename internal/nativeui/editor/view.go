@@ -35,6 +35,8 @@ type View struct {
 	Current func(d *Document) *spot
 	// Bookmarked reports a bookmarked line (a dot in the gutter).
 	Bookmarked func(d *Document, line int64) bool
+	// Zoom changes the font size by step (Ctrl+wheel).
+	Zoom func(step int)
 
 	blink       bool
 	blinkCancel func()
@@ -536,6 +538,17 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.MouseWheel:
 		d := v.Doc
+		// Ctrl+wheel zooms the text (zoomEditorText): one size per notch.
+		if e.Ctrl() {
+			if v.Zoom != nil && e.Wheel != 0 {
+				step := 1
+				if e.Wheel < 0 {
+					step = -1
+				}
+				v.Zoom(step)
+			}
+			return true
+		}
 		if e.Shift() {
 			d.ScrollX -= e.Wheel * wheelPixels
 		} else {
