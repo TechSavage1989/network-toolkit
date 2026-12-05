@@ -45,6 +45,7 @@ func runNativeWindow(ctx context.Context, url, sessionToken string, stop context
 		OnClose: func() bool { stop(); return true },
 		Ready: func(w *win32.Window) {
 			window = w
+			shell.SetPost(w.Post)
 			go func() { <-ctx.Done(); w.Post(w.Close) }()
 		},
 	}, nativeui.ThemeNamed("dark"), shell)
