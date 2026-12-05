@@ -1,4 +1,4 @@
-## 1.21.112 Beta 1 - Speed test for the Internet and the local network
+## 1.21.114 Beta 1 - Speed test for the Internet and the local network
 
 - Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
 - New **Diagnose → Speed test** (`web/assets/speed-test.js`, `internal/speedtest`, `cmd/network-toolkit/speed_test_tool.go`): download, upload, latency (median of 20), jitter (mean difference of consecutive samples) and latency under load, with live progress, throughput charts, Copy result and a 20-entry session history kept in the engine's memory only.
@@ -6,6 +6,11 @@
 - **LAN**: the app's own protocol between two copies (`NTKSPEED/1`, default port 5299). The server starts only on **Start server**, shows this computer's addresses and a random six digit access code, refuses wrong codes (ten a minute lock the address out for the minute) and caps connections, line length and test length. Pure Go: no iperf or other helper program.
 - Main window only (`/api/speed-test`, never served to detached views); the form is the per-window `speedTest` key and the other computer's access code is never saved; the sidebar activity dot shows a running test or server.
 - Checks: `go test ./internal/speedtest` (LAN over loopback both ways, wrong code, lockout, non-server, cancel; Internet against an httptest stand-in), `TestSpeedTest*` (API guards, LAN run through the API, Stop, activity), `scripts/speed-test.test.cjs`.
+
+## 1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+
+- Owner report on v1.21.109 (TOBDC1): **Open in its own window** still stopped with 0x800B0109. The installer's time stamp chains to Microsoft Root Certificate Authority 2010 (Microsoft Time-Stamp PCA 2010), and 1.21.109 looked only at the signer's chain. The installer the program carries is now recognised by its exact bytes on the held file (`webViewIsCarried`) and started without asking this computer's out-of-date certificate list: this program's own signature covers those bytes and the release workflow checked Microsoft's signature on them. A file the user placed, or a download, is still checked by `WinVerifyTrust`; its 0x800B0109 is accepted only when the signer chain and every time stamp chain is trusted or ends in a pinned Microsoft root (Root CA 2010 added), and a refusal now names each chain's status.
+- Checks: `TestWebViewIsCarried`, `TestWebViewChainAcceptable`, `TestWebViewTimeStampChainEndsAtAPinnedRoot`, `TestWebViewPinnedRoots`.
 
 ## 1.21.111 Beta 1 - Readable interface on 1280×800 screens
 
