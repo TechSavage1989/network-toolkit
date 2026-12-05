@@ -933,6 +933,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((git rev-parse FETCH_HEAD).Trim() -ne '60b02cae25c1bfaf14d0c15a038706d193c99a37') { throw 'Published122 baseline changed' }
           $baseline = Join-Path $env:RUNNER_TEMP 'network-toolkit-terminal-sftp122-baseline'
+          # A self-hosted runner keeps the checkout's .git between runs but empties
+          # RUNNER_TEMP, so forget worktrees whose folder is gone before adding it.
+          git worktree prune
           git worktree add --detach $baseline 60b02cae25c1bfaf14d0c15a038706d193c99a37
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($file in @('cmd/network-toolkit/terminal_sftp123_windows_test.go', 'scripts/native-terminal-sftp123.ps1', 'scripts/terminal-sftp123-native-driver.js')) {
@@ -942,7 +945,10 @@ jobs:
           try {
             go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalSFTP123InstalledWebView2$' -count=1 -timeout=8m -v
             $testExit = $LASTEXITCODE
-          } finally { Pop-Location }
+          } finally {
+            Pop-Location
+            git worktree remove --force $baseline
+          }
           exit $testExit
       - name: Verify Terminal own-session copy boundaries and real main/workspace file drags
         if: success() || failure()
