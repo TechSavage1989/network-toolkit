@@ -71,7 +71,28 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	var recordEnd time.Time
 	var sent atomic.Int32
 	var sendMu sync.Mutex
+	sources := map[string]bool{}
 	sendNote := ""
+	// The test packet is sent from every local IPv4 address as well as from
+	// the default route: on a machine whose default route is a VPN tunnel
+	// (the owner's self-hosted runner), the unbound packet leaves inside the
+	// tunnel, encrypted, and no adapter's capture shows it. Windows sends a
+	// packet bound to an address out of that address's adapter.
+	locals := []*net.UDPAddr{nil}
+	if interfaces, e := net.Interfaces(); e == nil {
+		for _, in := range interfaces {
+			if in.Flags&net.FlagUp == 0 || in.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			addrs, _ := in.Addrs()
+			for _, a := range addrs {
+				if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
+					locals = append(locals, &net.UDPAddr{IP: n.IP.To4()})
+				}
+			}
+		}
+	}
+	target := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 9}
 	go func() {
 		select {
 		case <-started:
@@ -79,23 +100,24 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 			return
 		}
 		for i := 0; recording.Err() == nil && i < 40; i++ {
-			c, e := net.DialTimeout("udp", "192.0.2.1:9", time.Second)
-			if e == nil {
-				if _, e = c.Write([]byte("network toolkit netsh capture check")); e == nil {
-					if sent.Add(1) == 1 {
+			for _, local := range locals {
+				c, e := net.DialUDP("udp4", local, target)
+				if e == nil {
+					if _, e = c.Write([]byte("network toolkit netsh capture check")); e == nil {
+						sent.Add(1)
 						sendMu.Lock()
-						sendNote = "from " + c.LocalAddr().String()
+						sources[c.LocalAddr().(*net.UDPAddr).IP.String()] = true
 						sendMu.Unlock()
 					}
+					_ = c.Close()
 				}
-				_ = c.Close()
-			}
-			if e != nil {
-				sendMu.Lock()
-				if sendNote == "" {
-					sendNote = "first error: " + e.Error()
+				if e != nil {
+					sendMu.Lock()
+					if sendNote == "" {
+						sendNote = "; first error: " + e.Error()
+					}
+					sendMu.Unlock()
 				}
-				sendMu.Unlock()
 			}
 			if c, e := net.DialTimeout("tcp", "github.com:443", 2*time.Second); e == nil {
 				_ = c.Close()
@@ -176,9 +198,14 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	t.Logf("round %d: netsh trace captured %d packets (test packet seen: %v)", round, len(packets), sawTest)
 	if !sawTest {
 		sendMu.Lock()
+		from := make([]string, 0, len(sources))
+		for ip := range sources {
+			from = append(from, ip)
+		}
 		note := sendNote
 		sendMu.Unlock()
-		t.Logf("round %d: %d test packets sent (%s); captured IPv4 traffic: %s", round, sent.Load(), note, packetNetshSummary(packets))
+		sort.Strings(from)
+		t.Logf("round %d: %d test packets sent from %s%s; captured IPv4 traffic: %s", round, sent.Load(), strings.Join(from, ", "), note, packetNetshSummary(packets))
 		t.Fatal("the UDP packet this check sent was not captured")
 	}
 	status, _ := packetNetshRun(context.Background(), 30*time.Second, "trace", "show", "status")
