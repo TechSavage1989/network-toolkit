@@ -5,6 +5,8 @@
 package app
 
 import (
+	"math"
+
 	"networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/engine"
 )
@@ -37,6 +39,9 @@ type Page struct {
 	Eyebrow, Title, Description string
 	// Build makes the page's content once, the first time it is shown.
 	Build func(s *Shell) nativeui.Widget
+	// Actions builds the controls at the right of the heading (#pageActions),
+	// once, with the page. They wrap under the title when the row is too narrow.
+	Actions func(s *Shell) nativeui.Widget
 	// FullBleed pages (Terminal, Text Editor) take the whole content area
 	// without the heading and footer, as the web page's workspaces do.
 	FullBleed bool
@@ -57,7 +62,9 @@ type Shell struct {
 	Active  string
 	nav     *nativeui.Box
 	navBtns map[string]*navButton
-	heading *nativeui.Box
+	heading *headingRow
+	titles  *nativeui.Box
+	actions map[string]nativeui.Widget
 	eyebrow *nativeui.Label
 	title   *nativeui.Label
 	desc    *nativeui.Label
@@ -102,7 +109,9 @@ func NewShell(e *engine.Client, version string) *Shell {
 	s.eyebrow = &nativeui.Label{Size: 10, Weight: nativeui.WeightBold, Tone: nativeui.ToneAccent, Upper: true, Spacing: 1.5}
 	s.title = &nativeui.Label{Size: 25, Weight: nativeui.WeightBold, Tone: nativeui.ToneText, LineHeight: 1.25}
 	s.desc = &nativeui.Label{Size: 12, Tone: nativeui.ToneMuted, Wrap: true}
-	s.heading = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.eyebrow, s.title, s.desc}}, Axis: nativeui.AxisColumn, Gap: 4, Style: nativeui.Style{Padding: nativeui.Insets{Bottom: 20}}}
+	s.titles = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.eyebrow, s.title, s.desc}}, Axis: nativeui.AxisColumn, Gap: 4}
+	s.heading = &headingRow{titles: s.titles}
+	s.actions = map[string]nativeui.Widget{}
 	s.slot = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
 	s.slot.Grow = 1
 	s.status = nativeui.Text("No diagnostic has run.", 10, nativeui.WeightNormal, nativeui.ToneFaint)
@@ -175,8 +184,7 @@ func (s *Shell) Show(id string) {
 	if !ok {
 		p = Page{Title: titleOf(id), Description: "This page is being rebuilt for the native window."}
 	}
-	s.eyebrow.Text, s.title.Text, s.desc.Text = p.Eyebrow, p.Title, p.Description
-	s.eyebrow.Hidden = p.Eyebrow == ""
+	s.SetHeading(p.Eyebrow, p.Title, p.Description)
 	s.heading.Hidden = p.FullBleed
 	s.foot.Hidden = p.FullBleed
 	w, done := s.built[id]
@@ -188,8 +196,20 @@ func (s *Shell) Show(id string) {
 			w = nativeui.Notice("info", "This page is not in the native window yet. Set NETWORK_TOOLKIT_WINDOW to webview2 to use it meanwhile.", nativeui.ToneAccent)
 		}
 		s.built[id] = w
+		if p.Actions != nil {
+			s.actions[id] = p.Actions(s)
+		}
 	}
 	s.slot.Children = []nativeui.Widget{w}
+	s.heading.actions = s.actions[id]
+}
+
+// SetHeading changes the shown page's eyebrow, title and description (File
+// Transfer's title follows the protocol, Test a target's the chosen test).
+func (s *Shell) SetHeading(eyebrow, title, description string) {
+	s.eyebrow.Text, s.title.Text, s.desc.Text = eyebrow, title, description
+	s.eyebrow.Hidden = eyebrow == ""
+	s.desc.Hidden = description == ""
 }
 
 // SetStatus sets the footer's status text.
@@ -256,3 +276,65 @@ func (b *navButton) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 	}
 	return false
 }
+
+// headingRow is .page-heading: titles on the left, actions on the right
+// (flex-start, space-between, gap 16, margin-bottom 20). When both do not
+// fit, the actions wrap under the titles.
+type headingRow struct {
+	nativeui.Node
+	titles  *nativeui.Box
+	actions nativeui.Widget
+	stacked bool
+}
+
+const headingGap, headingBottom, headingTitleMin = 16, 20, 280
+
+func (h *headingRow) kids() {
+	h.Children = []nativeui.Widget{h.titles}
+	if h.actions != nil {
+		h.Children = append(h.Children, h.actions)
+	}
+}
+
+func (h *headingRow) Measure(x *nativeui.Ctx, avail nativeui.Size) nativeui.Size {
+	h.kids()
+	free := nativeui.Size{W: avail.W, H: math.Inf(1)}
+	if h.actions == nil {
+		t := nativeui.MeasureOf(x, h.titles, free)
+		return nativeui.Size{W: avail.W, H: t.H + headingBottom}
+	}
+	a := nativeui.MeasureOf(x, h.actions, free)
+	if avail.W-a.W-headingGap >= headingTitleMin {
+		t := nativeui.MeasureOf(x, h.titles, nativeui.Size{W: avail.W - a.W - headingGap, H: math.Inf(1)})
+		return nativeui.Size{W: avail.W, H: math.Max(t.H, a.H) + headingBottom}
+	}
+	t := nativeui.MeasureOf(x, h.titles, free)
+	return nativeui.Size{W: avail.W, H: t.H + headingGap + a.H + headingBottom}
+}
+
+func (h *headingRow) Layout(x *nativeui.Ctx, r nativeui.Rect) {
+	h.Bounds = r
+	h.kids()
+	free := nativeui.Size{W: r.W, H: math.Inf(1)}
+	if h.actions == nil {
+		t := nativeui.MeasureOf(x, h.titles, free)
+		h.titles.Layout(x, nativeui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.H})
+		return
+	}
+	a := nativeui.MeasureOf(x, h.actions, free)
+	a.W = math.Min(a.W, r.W)
+	h.stacked = r.W-a.W-headingGap < headingTitleMin
+	if !h.stacked {
+		tw := r.W - a.W - headingGap
+		t := nativeui.MeasureOf(x, h.titles, nativeui.Size{W: tw, H: math.Inf(1)})
+		h.titles.Layout(x, nativeui.Rect{X: r.X, Y: r.Y, W: tw, H: t.H})
+		h.actions.Layout(x, nativeui.Rect{X: r.Right() - a.W, Y: r.Y, W: a.W, H: a.H})
+		return
+	}
+	t := nativeui.MeasureOf(x, h.titles, free)
+	h.titles.Layout(x, nativeui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.H})
+	h.actions.Layout(x, nativeui.Rect{X: r.X, Y: r.Y + t.H + headingGap, W: a.W, H: a.H})
+}
+
+func (h *headingRow) Paint(x *nativeui.Ctx, c nativeui.Canvas)  { nativeui.PaintChildren(x, c, &h.Node) }
+func (h *headingRow) Event(*nativeui.Ctx, *nativeui.Event) bool { return false }
