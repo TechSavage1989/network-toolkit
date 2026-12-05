@@ -1,6 +1,6 @@
 # v1.21.110 Beta 1 - Captured packets appear right after Stop
 
-Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends netsh's `NetTrace` session directly through the event trace API (only while it writes our file), shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
+Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends the trace session that writes our file directly through the event trace API, shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
 
 Release channel: `beta` (unchanged). Numbered after 1.21.109 (open PR 239).
 

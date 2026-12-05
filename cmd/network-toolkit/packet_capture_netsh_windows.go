@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -246,35 +247,54 @@ func packetGroupDigits(n int) string {
 	return s
 }
 
-// packetNetshLogger is the trace session "netsh trace" runs.
-const packetNetshLogger = "NetTrace"
+var (
+	etwControlTrace   = etwAdvapi.NewProc("ControlTraceW")
+	etwQueryAllTraces = etwAdvapi.NewProc("QueryAllTracesW")
+)
 
-var etwControlTrace = etwAdvapi.NewProc("ControlTraceW")
-
-// packetNetshQuickStop stops netsh's trace session through the event trace
-// API, only while that session writes etl. It reports whether it stopped it
-// (and otherwise why not); the caller then stops the trace with netsh.
+// packetNetshQuickStop stops the trace session that writes etl (the one
+// "netsh trace start" created; its name differs between Windows versions)
+// through the event trace API. It reports whether it stopped it (and otherwise
+// why not); the caller then stops the trace with netsh.
 func packetNetshQuickStop(etl string) (bool, string) {
+	if e := etwQueryAllTraces.Find(); e != nil {
+		return false, e.Error()
+	}
 	if e := etwControlTrace.Find(); e != nil {
 		return false, e.Error()
 	}
-	name, e := syscall.UTF16PtrFromString(packetNetshLogger)
-	if e != nil {
-		return false, e.Error()
+	const most = 64
+	queries := make([]*etwTraceQuery, most)
+	pointers := make([]uintptr, most)
+	for i := range queries {
+		queries[i] = newETWTraceQuery()
+		pointers[i] = uintptr(unsafe.Pointer(queries[i]))
 	}
-	q := newETWTraceQuery()
-	if status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(q)), 0); status != 0 { // EVENT_TRACE_CONTROL_QUERY
-		return false, fmt.Sprintf("query %s: error %d", packetNetshLogger, status)
+	var count uint32
+	status, _, _ := etwQueryAllTraces.Call(uintptr(unsafe.Pointer(&pointers[0])), most, uintptr(unsafe.Pointer(&count)))
+	runtime.KeepAlive(queries)
+	if status != 0 && status != 234 { // ERROR_MORE_DATA still fills the first entries
+		return false, fmt.Sprintf("list trace sessions: error %d", status)
 	}
-	file := syscall.UTF16ToString(q.LogFile[:])
-	if !packetSameFile(file, etl) {
-		return false, fmt.Sprintf("session %s writes %q, not %q", packetNetshLogger, file, etl)
+	sessions := []string{}
+	for i := 0; i < int(count) && i < most; i++ {
+		name := syscall.UTF16ToString(queries[i].LoggerName[:])
+		file := syscall.UTF16ToString(queries[i].LogFile[:])
+		if !packetSameFile(file, etl) {
+			sessions = append(sessions, name)
+			continue
+		}
+		logger, e := syscall.UTF16PtrFromString(name)
+		if e != nil || name == "" {
+			return false, "the trace session writing the file has no usable name"
+		}
+		q := newETWTraceQuery()
+		if status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(logger)), uintptr(unsafe.Pointer(q)), 1); status != 0 { // EVENT_TRACE_CONTROL_STOP
+			return false, fmt.Sprintf("stop %s: error %d", name, status)
+		}
+		return true, ""
 	}
-	q = newETWTraceQuery()
-	if status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(q)), 1); status != 0 { // EVENT_TRACE_CONTROL_STOP
-		return false, fmt.Sprintf("stop %s: error %d", packetNetshLogger, status)
-	}
-	return true, ""
+	return false, fmt.Sprintf("no trace session writes %q (sessions: %s)", etl, strings.Join(sessions, ", "))
 }
 
 // packetNetshQuickStopNote records why the last direct stop did not happen

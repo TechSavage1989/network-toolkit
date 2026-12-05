@@ -6,7 +6,6 @@ import (
 	"context"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,11 +113,6 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	}
 	if !ready || len(packets) == 0 {
 		t.Fatalf("round %d: ready=%v packets=%d", round, ready, len(packets))
-	}
-	if packetNetshQuickStopNote != "" {
-		if out, e := exec.Command(filepath.Join(localSystemDirectory, "logman.exe"), "query", "-ets").CombinedOutput(); e == nil || len(out) > 0 {
-			t.Logf("logman query -ets:\n%s", out)
-		}
 	}
 	quick := false
 	for _, note := range notes {
