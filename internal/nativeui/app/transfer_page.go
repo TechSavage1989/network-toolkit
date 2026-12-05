@@ -140,7 +140,9 @@ func (p *transferPage) setMode(m string) {
 // show builds or reuses the protocol's view and updates the switches.
 func (p *transferPage) show() {
 	title := transferInfo[p.proto][0]
-	p.shell.SetHeading("File Transfer", title, transferInfo[p.proto][1])
+	if p.shell.Active == "sftp" {
+		p.shell.SetHeading("File Transfer", title, transferInfo[p.proto][1])
+	}
 	for k, b := range p.protoB {
 		b.Kind = ui.BtnGhost
 		if k == p.proto {
@@ -164,9 +166,9 @@ func (p *transferPage) show() {
 		}
 		v := p.views[k]
 		if v == nil {
-			c := newRBClient(p, k)
-			p.clients[k] = c
+			c := p.client(k)
 			v = newRBView(c)
+			c.view = v
 			p.views[k] = v
 		}
 		w = v
@@ -180,6 +182,37 @@ func (p *transferPage) show() {
 		}
 	}
 	p.slot.Children = []ui.Widget{w}
+}
+
+// client returns the protocol's client ("ssh" or "ftp"), shared by the
+// File Transfer page and the Text Editor's Files and Connections panels.
+func (p *transferPage) client(k string) *rbClient {
+	c := p.clients[k]
+	if c == nil {
+		c = newRBClient(p, k)
+		p.clients[k] = c
+	}
+	return c
+}
+
+// transferPageOf returns the File Transfer page, built without showing it
+// when nothing opened it yet.
+func transferPageOf(s *Shell) *transferPage {
+	if s == nil {
+		return nil
+	}
+	if p, ok := s.built["sftp"].(*transferPage); ok {
+		return p
+	}
+	if s.built == nil {
+		s.built = map[string]ui.Widget{}
+	}
+	p := newTransferPage(s)
+	s.built["sftp"] = p
+	if pg, ok := pages["sftp"]; ok && pg.Actions != nil {
+		s.actions["sftp"] = pg.Actions(s)
+	}
+	return p
 }
 
 // OpenSFTPSession is useTerminalSession(id) followed by the move to the
@@ -315,6 +348,19 @@ type rbPaneView struct {
 	hintB  *ui.Box
 	filter *ui.TextField
 	list   *fileList
+	navRow *ui.Box
+	goB    *ui.Button
+	inner  *ui.Box
+}
+
+// compact puts the path and Go on their own row under the navigation
+// buttons, for the Text Editor's narrow sidebar.
+func (pv *rbPaneView) compact() {
+	pv.navRow.Children = pv.navRow.Children[:len(pv.navRow.Children)-2]
+	row := ui.HBox(5, pv.path, pv.goB)
+	row.Align = ui.AlignCenter
+	kids := []ui.Widget{pv.navRow, row}
+	pv.inner.Children = append(kids, pv.inner.Children[1:]...)
 }
 
 func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
@@ -345,11 +391,13 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv.path.FontSize, pv.path.Height = 12, 32
 	pv.path.Grow = 1
 	pv.path.OnEnter = func() { pv.nav("go") }
-	p.pathBox = pv.path
+	p.paths = append(p.paths, pv.path)
 	goB := ui.NewButton("Go", "", ui.BtnGhost, func() { pv.nav("go") })
 	goB.Small = true
+	pv.goB = goB
 	navRow := ui.HBox(5, nav("arrowLeft", "Back", "back"), nav("arrowRight", "Forward", "forward"), nav("arrowUp", "Parent folder", "up"), nav("home", "Home directory", "home"), root, nav("refresh", "Refresh", "refresh"), pv.path, goB)
 	navRow.Align = ui.AlignCenter
+	pv.navRow = navRow
 	pv.crumbs = ui.HBox(4)
 	pv.crumbs.Wrap = true
 	pv.crumbs.Align = ui.AlignCenter
@@ -378,6 +426,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 		}
 	}
 	pv.list.OnMenu = func(at ui.Rect) { v.menu(p.side, at) }
+	pv.list.DragOut = func(at ui.Point) *explorerOut { return c.dragOut(p.side, at) }
 	pv.list.OnSelect = func() { c.active = p.side; pv.update() }
 	pv.list.OnKey = func(k ui.Key, ctrl bool) bool {
 		c.active = p.side
@@ -399,7 +448,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 		}
 		return true
 	}
-	p.list = pv.list
+	p.lists = append(p.lists, pv.list)
 	foot := para("Right-click for actions · Files and folders · F2 rename · Delete removes · Ctrl+C / Ctrl+V copy", 10, ui.ToneMuted)
 	listBox := styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
 		return ui.Style{Border: t.Border, BorderW: 1, Radius: 6}
@@ -407,6 +456,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	listBox.Align = ui.AlignStretch
 	listBox.Grow = 1
 	inner := ui.VBox(6, navRow, pv.crumbs)
+	pv.inner = inner
 	if p.side == "remote" {
 		inner.Children = append(inner.Children, pv.hintB)
 	}

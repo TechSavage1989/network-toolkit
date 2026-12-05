@@ -33,6 +33,12 @@ type fileList struct {
 	OnAction  func(e rbEntry, action string)
 	NameOpens bool
 	pressed   string
+	// DragOut starts a drag of the selection to Windows Explorer (nil where
+	// none is offered); pending is a press on a selected row (its index + 1)
+	// that becomes a plain click when no drag starts.
+	DragOut func(at ui.Point) *explorerOut
+	out     *explorerOut
+	pending int
 }
 
 const fileActionsW = 350
@@ -301,6 +307,12 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
+		if d := l.out; d != nil && x.Pressed(l) {
+			d.move(e.Pos)
+			if d.started {
+				l.pending = 0
+			}
+		}
 		if l.drag {
 			track := l.bodyH()
 			total := float64(len(rows)) * fileRowH
@@ -313,6 +325,15 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.MouseUp:
 		l.drag = false
+		if d := l.out; d != nil {
+			l.out = nil
+			d.release()
+		}
+		if i := l.pending - 1; i >= 0 && i < len(rows) {
+			l.selectRow(i, false, false)
+			x.Invalidate()
+		}
+		l.pending = 0
 		return true
 	case ui.MouseDown:
 		x.Focus(l)
@@ -370,7 +391,22 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 				}
 			}
 		}
-		l.selectRow(i, e.Ctrl(), e.Shift())
+		l.pending = 0
+		plain := e.Button == ui.ButtonLeft && !e.Ctrl() && !e.Shift() && !e.Alt() && e.Clicks < 2
+		if plain && l.DragOut != nil && l.pane.selected[rows[i].Path] && len(l.pane.chosen()) > 1 {
+			// Keep a multiple selection for a drag; a click without one
+			// selects the row alone on release.
+			l.pending = i + 1
+			l.pane.cursor = i
+		} else {
+			l.selectRow(i, e.Ctrl(), e.Shift())
+		}
+		if plain && l.DragOut != nil {
+			l.out = l.DragOut(e.Pos)
+			if l.out != nil {
+				x.Capture(l)
+			}
+		}
 		if l.NameOpens && e.Button == ui.ButtonLeft && !e.Ctrl() && !e.Shift() && e.Pos.X < l.Bounds.X-l.hx+ws[0] && l.OnOpen != nil {
 			l.OnOpen(rows[i])
 			x.Invalidate()
