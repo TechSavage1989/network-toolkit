@@ -37,6 +37,7 @@ const (
 	mapMinBox     = 10.0
 	samplePitch   = 2.5
 	sampleFontK   = 1.35
+	sampleSqueeze = 0.5
 	textFont      = 6.0
 	textFontMax   = 9.0
 	textShare     = 0.6
@@ -158,6 +159,7 @@ type mapLayout struct {
 	start      float64
 	wrap       bool
 	lines      int64
+	columns    int // the text area's columns
 }
 
 // docMap is the map (.nt-editor-map).
@@ -267,6 +269,7 @@ func (m *docMap) layout(x *ui.Ctx) *mapLayout {
 	l.start = start
 	cw := v.runeW(x, '0')
 	columns := max(16, int(math.Floor(math.Max(1, t.W-padLeft-padRight)/cw)))
+	l.columns = columns
 	if font, scale, ok := textZoom(width, columns, cw, v.FontSize); ok {
 		if rows*lh*scale > height {
 			font = math.Floor(v.FontSize*height/(rows*lh)*4) / 4
@@ -368,6 +371,14 @@ func (m *docMap) Paint(x *ui.Ctx, c ui.Canvas) {
 		size := math.Round(pitch*sampleFontK*4) / 4
 		f = x.Theme.MonoFont(size, ui.WeightNormal)
 		cw = c.MeasureText(f, "0000000000").W / 10
+		// A row longer than the map is squeezed by at most half, then cut.
+		if cw > 0 {
+			sq := math.Min(1, math.Max(sampleSqueeze, r.W/(float64(min(320, max(1, l.columns)))*cw)))
+			if sq < 1 {
+				f.Stretch = sq
+				cw *= sq
+			}
+		}
 		columns = max(1, int(math.Ceil(r.W/math.Max(0.1, cw))))
 	default:
 		blocks = true
@@ -423,7 +434,7 @@ func (m *docMap) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRect(box, t.Accent.WithAlpha(a))
 	c.FillRect(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: 1}, t.Accent.WithAlpha(0.6))
 	c.FillRect(ui.Rect{X: box.X, Y: box.Bottom() - 1, W: box.W, H: 1}, t.Accent.WithAlpha(0.6))
-	if x.Focused(m) {
+	if x.FocusVisible(m) {
 		c.StrokeRoundRect(box, 0, 2, t.Accent)
 	}
 	// The map's own bar, while the map scrolls.
@@ -950,7 +961,7 @@ func (h *mapResize) Paint(x *ui.Ctx, c ui.Canvas) {
 		col = t.Accent
 	}
 	c.FillRect(h.Bounds, col)
-	if x.Focused(h) {
+	if x.FocusVisible(h) {
 		c.StrokeRoundRect(h.Bounds, 0, 2, t.Text)
 	}
 }

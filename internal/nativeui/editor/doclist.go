@@ -257,7 +257,7 @@ func (r *docRow) Paint(x *ui.Ctx, c ui.Canvas) {
 	nameW := extX - 6 - (b.X + 26)
 	ui.TextCentered(c, f, t.Text, b.X+26, b, ui.TextFits(c, f, base, nameW))
 	ui.TextCentered(c, ef, t.Muted, extX, b, ext)
-	if x.Focused(r) {
+	if x.FocusVisible(r) {
 		c.StrokeRoundRect(ui.Rect{X: b.X + 1, Y: b.Y + 1, W: b.W - 2, H: b.H - 2}, 0, 2, t.Accent)
 	}
 }

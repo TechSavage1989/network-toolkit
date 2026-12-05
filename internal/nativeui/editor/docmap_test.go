@@ -119,7 +119,12 @@ func TestDocumentMapReadsSamplesOfLinesNotInThePage(t *testing.T) {
 	lay := m.layout(&u.Ctx)
 	m.scrollMap(lay, lay.g.max)
 	nativeuitest.SVG(u, ui.Size{W: 1042, H: 719})
-	l.pump(t, func() bool { return f.maps > 0 && !m.asking })
+	l.pump(t, func() bool {
+		f.mu.Lock()
+		n := f.maps
+		f.mu.Unlock()
+		return n > 0 && !m.asking
+	})
 	last := d.Lines() - 1
 	if s, _, ok := m.line(d, last); !ok || s == "" {
 		t.Fatalf("line %d: %q %v (chunks %d)", last, s, ok, len(m.chunks))

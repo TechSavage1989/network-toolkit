@@ -305,7 +305,7 @@ func (r *edRailTab) Paint(x *ui.Ctx, c ui.Canvas) {
 	f := t.SansFont(9, ui.WeightNormal)
 	tw := c.MeasureText(f, r.text).W
 	c.Text(f, fg, b.X+(b.W-tw)/2, b.Y+38.6+(10.8-ui.LineHeight(f))/2, r.text)
-	if x.Focused(r) {
+	if x.FocusVisible(r) {
 		focusRing(c, x, b)
 	}
 }
@@ -337,7 +337,7 @@ func (b *edIconButton) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRoundRect(r, 6, bg)
 	c.StrokeRoundRect(r, 6, 1, border)
 	ui.Icon(c, b.icon, ui.Rect{X: r.X + (r.W-b.glyph)/2, Y: r.Y + (r.H-b.glyph)/2, W: b.glyph, H: b.glyph}, fg)
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		focusRing(c, x, r)
 	}
 }
@@ -358,7 +358,7 @@ func (h *edResize) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	r := h.Bounds
 	bg, grip := t.Line, t.Faint
-	focused := x.Focused(h)
+	focused := x.FocusVisible(h)
 	if x.Hovered(h) || focused || x.Pressed(h) {
 		bg = t.AccentBg
 	}
