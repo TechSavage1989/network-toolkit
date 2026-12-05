@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"networktoolkit/internal/nativeui/syntax"
+	"networktoolkit/internal/nativeui/terminal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -75,6 +76,8 @@ type Editor struct {
 	tools toolsState
 	// preferred is the connection the Terminal asked the Files panel to show.
 	preferred *preferredSource
+	// sendTerm opens the Terminal's Send to terminal (terminal.SendFromEditor).
+	sendTerm func(terminal.EditorSend) error
 	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
 	dragAPI *tabDragAPI
 	tabDrag *tabDrag
@@ -170,7 +173,7 @@ func (e *Editor) buildToolbar() {
 		b("find", "search", "Find", "Find", "Open the Find window on Find (Ctrl+F)", func() { e.find.toggle("find") }),
 		b("replace", "replace", "Replace", "Replace", "Open the Find window on Replace (Ctrl+H)", func() { e.find.toggle("replace") }),
 		b("goto", "goto", "Go to line", "Go to line", "Go to line (Ctrl+G)", e.GoToLine),
-		b("sendTerminal", "sendTerminal", "Send to terminal", "Send to terminal", "Send to terminal: the selection or the whole document (Ctrl+Shift+Enter)", e.notYet("Send to terminal")),
+		b("sendTerminal", "sendTerminal", "Send to terminal", "Send to terminal", "Send to terminal: the selection or the whole document (Ctrl+Shift+Enter)", e.sendToTerminal),
 		b("tools", "tools", "Text tools", "Tools", "Text tools: lines, encode and decode, format", e.openTools),
 		more,
 		b("close", "close", "Close text editor", "Close editor", "Close the text editor", e.CloseAll),
@@ -196,10 +199,6 @@ func (e *Editor) setLabels(on bool) {
 	}
 	e.relayout()
 	e.keepPreferences()
-}
-
-func (e *Editor) notYet(what string) func() {
-	return func() { e.setMessage(what+" is not in the native editor yet.", true) }
 }
 
 func (e *Editor) buildOptions() {
@@ -778,6 +777,11 @@ func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 		e.history(ev.Shift())
 	case 'Y':
 		e.history(true)
+	case ui.KeyEnter:
+		if !ev.Shift() {
+			return false
+		}
+		e.sendToTerminal()
 	case 'G':
 		e.GoToLine()
 	case ui.KeyPageUp, ui.KeyPageDown, ui.KeyTab:
@@ -989,7 +993,7 @@ func (e *Editor) openContextMenu(x *ui.Ctx, at ui.Point) {
 		{Label: "Paste", Icon: "clipboard", Shortcut: "Ctrl+V", Action: func() { v.Paste(x) }, Disabled: !editable},
 		{Label: "Select all", Icon: "selectAll", Shortcut: "Ctrl+A", Action: func() { v.SelectAll(x) }, Disabled: d.Units() == 0},
 		{Divider: true},
-		{Label: send, Icon: "sendTerminal", Shortcut: "Ctrl+Shift+Enter", Disabled: true},
+		{Label: send, Icon: "sendTerminal", Shortcut: "Ctrl+Shift+Enter", Action: e.sendToTerminal, Disabled: d.Loading || e.sendTerm == nil},
 		{Divider: true},
 		{Label: "Find", Icon: "search", Shortcut: "Ctrl+F", Action: func() { e.find.toggle("find") }},
 		{Label: "Replace", Icon: "search", Shortcut: "Ctrl+H", Action: func() { e.find.toggle("replace") }, Disabled: !editable},

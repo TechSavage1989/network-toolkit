@@ -6,6 +6,7 @@ import (
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
+	"networktoolkit/internal/nativeui/terminal"
 )
 
 func init() {
@@ -61,7 +62,10 @@ func pageWithReset(e *Editor, reset func()) ui.Widget {
 	return &ui.Box{Node: ui.Node{Children: []ui.Widget{row, e}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Gap: 6}
 }
 
+// shellTabDrag connects the window's Terminal (Send to terminal) and its
+// Explorer drag (tab drag-out) to the editor.
 func shellTabDrag(e *Editor, s *app.Shell) {
+	e.sendTerm = func(r terminal.EditorSend) error { return terminal.SendFromEditor(s, r) }
 	if !s.CanDragToExplorer() {
 		return
 	}
