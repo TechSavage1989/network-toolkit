@@ -22,6 +22,12 @@ type TextArea struct {
 	Rows     int
 	OnChange func(string)
 	OnSubmit func() // Ctrl+Enter
+	// Pad overrides the text inset (10 px top and bottom, 12 left, 20 right)
+	// for areas with their own CSS padding, such as the Terminal command bar's
+	// 5px 8px; NoBar hides the scroll bar (scrollbar-width:none), the text
+	// still scrolls with the caret, keys and wheel.
+	Pad   *Insets
+	NoBar bool
 
 	runes  []rune
 	caret  int
@@ -130,7 +136,12 @@ func (a *TextArea) Layout(x *Ctx, r Rect) {
 	a.offset = clamp(a.offset, 0, a.maxOffset(x))
 }
 
-func (a *TextArea) inner() Rect { return a.Bounds.Inset(Insets{10, 20, 10, 12}) }
+func (a *TextArea) inner() Rect {
+	if a.Pad != nil {
+		return a.Bounds.Inset(*a.Pad)
+	}
+	return a.Bounds.Inset(Insets{10, 20, 10, 12})
+}
 
 func (a *TextArea) runeW(x *Ctx, f Font, r rune) float64 {
 	if a.widths == nil || a.widthFont != f {
@@ -268,7 +279,7 @@ func (a *TextArea) Selected() string {
 
 func (a *TextArea) barRects(x *Ctx) (track, thumb Rect, ok bool) {
 	max := a.maxOffset(x)
-	if max <= 0 {
+	if max <= 0 || a.NoBar {
 		return Rect{}, Rect{}, false
 	}
 	r := a.Bounds

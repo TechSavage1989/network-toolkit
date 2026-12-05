@@ -326,6 +326,10 @@ func (f *connectForm) submit() {
 		s := w.upsert(info)
 		if s != nil {
 			s.cfg = c
+			if f.profileID != "" {
+				s.startup = 1
+				w.notifyStartup(s)
+			}
 		}
 		w.recordRecent(info, c, profileName)
 		w.connectOpen = false

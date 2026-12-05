@@ -233,32 +233,6 @@ func iconWidget(name string, size float64, tone ui.Tone) *ui.Fixed {
 }
 
 // reviewPaste is the paste review: the text is editable before it is sent.
-func (w *Workspace) reviewPaste(s *session, text string) {
-	if w.x == nil {
-		return
-	}
-	area := ui.NewTextArea("", nil)
-	area.Mono, area.Rows = true, 10
-	area.SetValue(strings.ReplaceAll(text, "\r", "\n"))
-	area.CaretToEnd()
-	lines := strings.Count(strings.TrimRight(text, "\r"), "\r") + 1
-	note := ui.Text(strconv.Itoa(lines)+" lines, "+groupDigits(uint64(len(text)))+" characters will be sent to "+func() string { n, _ := tabLabels(s.info); return n }()+".", 12, ui.WeightNormal, ui.ToneMuted)
-	note.Wrap = true
-	var d *ui.Dialog
-	cancel := ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() })
-	send := ui.NewButton("Paste", "", ui.BtnPrimary, func() {
-		v := strings.ReplaceAll(area.Value, "\n", "\r")
-		d.Close()
-		if cur := w.sessions[s.info.ID]; cur != nil {
-			w.sendPaste(cur, v, true)
-		}
-	})
-	area.OnSubmit = send.OnClick
-	d = ui.NewDialog("Review paste", ui.VBox(10, note, area), cancel, send)
-	d.Show(w.x)
-	w.x.Focus(area)
-}
-
 // rename is the tab menu's Rename: the engine keeps the name.
 func (w *Workspace) rename(s *session) {
 	if w.x == nil {

@@ -23,6 +23,8 @@ type session struct {
 	resize   *time.Timer
 	lastSize [2]int
 	prompt   *promptForm
+	// startup is a pending startup-macro check: 1 connect, 2 reconnect.
+	startup int
 }
 
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
@@ -73,6 +75,8 @@ type Workspace struct {
 	sidebar       *sidebar
 	divider       *ui.Fixed
 	connectOpen   bool
+	mac           *macroUI
+	pasteStarts   map[string]*pasteStart
 }
 
 func init() {
@@ -101,6 +105,8 @@ func NewWorkspace(s *app.Shell) *Workspace {
 		w.feed.Start()
 	}
 	w.sync()
+	w.mac.render()
+	w.mac.refresh(false)
 	return w
 }
 
@@ -138,19 +144,21 @@ func (w *Workspace) build() {
 	w.copyB = newIbtn("copy", "Copy selection", func() { w.copySelection() })
 	w.pasteB = newIbtn("upload", "Paste into terminal", func() { w.pasteClipboard() })
 	w.composerT = newBtn("Command bar", "terminal", kindGhost, func() {
-		w.composer.Hidden = !w.composer.Hidden
-		w.composerT.Selected = !w.composer.Hidden
-		_ = w.store().Set("terminalComposerCollapsed", w.composer.Hidden)
+		_ = w.store().Set("terminalComposerCollapsed", !w.composer.Hidden)
+		w.mac.renderComposer()
 	})
+	w.composerT.Tooltip = "Show or hide the command bar. Press again to hide it."
 	w.settingsT = newBtn("Settings", "settings", kindGhost, func() { w.toggleSettings() })
-	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.composerT, w.settingsT)
+	w.mac = newMacroUI(w)
+	w.composer = w.mac.buildComposer()
+	w.mac.buildPanel()
+	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.mac.activity, w.composerT, w.settingsT)
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
 	w.layoutSel.FixedW = 145
 
 	// Command composer (Command bar).
-	w.composer = w.buildComposer()
 	w.composer.Hidden = w.store().Bool("terminalComposerCollapsed", false)
 	w.composerT.Selected = !w.composer.Hidden
 
@@ -186,46 +194,6 @@ func (w *Workspace) build() {
 	w.divider.Cursor = ui.CursorResizeEW
 	w.sidebar = newSidebar(w)
 	w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
-}
-
-func (w *Workspace) buildComposer() *ui.Box {
-	t := func(x *ui.Ctx) ui.Theme { return x.Theme }
-	sendTo := ui.NewSelect([]ui.Option{{Value: "active", Text: "Current terminal"}, {Value: "all", Text: "All terminals"}, {Value: "selected", Text: "Selected terminals"}}, "active", nil)
-	sendTo.Small = true
-	sendTo.FixedW = 160
-	recipients := newBtn("View recipients", "", kindDefault, nil)
-	recipients.Weight = ui.WeightMedium
-	count := ui.Text("0 terminals", 10, ui.WeightNormal, ui.ToneMuted)
-	cmd := ui.NewTextField("Enter a command", nil)
-	cmd.Mono, cmd.FontSize, cmd.Height = true, 12, 30
-	cmd.Grow = 1
-	cmd.Shrink = true
-	cmd.Label = "Command or text to send"
-	insert := newBtn("Insert only", "", kindDefault, func() { w.sendComposer(cmd, false) })
-	run := newBtn("Run command", "", kindPrimary, func() { w.sendComposer(cmd, true) })
-	cmd.OnEnter = func() { w.sendComposer(cmd, true) }
-	expand := newIbtn("maximize", "Expand the command editor", nil)
-	expand.Side, expand.Glyph = 26, 18
-	b := boxed(ui.AxisRow, 5, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: t(x).Panel, Border: t(x).Border, BorderW: 1, BorderSides: ui.Sides(true, false, true, false), Padding: ui.Sym(4, 7)}
-	}, ui.HBox(4, ui.Text("Send to", 11, ui.WeightSemibold, ui.ToneText), sendTo), ui.HBox(4, recipients, count), cmd, insert, run, expand)
-	return b
-}
-
-// sendComposer types the command bar's text into the active terminal; Run
-// adds one line break (macro expansion and multi-terminal review come with
-// the Macros panel).
-func (w *Workspace) sendComposer(f *ui.TextField, run bool) {
-	s := w.current()
-	if s == nil || f.Value == "" {
-		return
-	}
-	text := f.Value
-	if run {
-		text += "\r"
-	}
-	w.send(s, text, "user")
-	f.SetValue("")
 }
 
 func (w *Workspace) buildActions() *ui.Box {
@@ -448,7 +416,18 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		}
 	}
 	s.view.InputEnabled = s.info.State == "connected" && s.input.Err == nil && s.input.Queued() < 262144
+	w.notifyStartup(s)
 	return s
+}
+
+// notifyStartup runs a saved session's startup macros once it is connected
+// (notifyTerminalMacroConnected).
+func (w *Workspace) notifyStartup(s *session) {
+	if s != nil && s.startup != 0 && s.info.State == "connected" && w.mac != nil {
+		re := s.startup == 2
+		s.startup = 0
+		w.mac.onConnected(s, re)
+	}
 }
 
 func (w *Workspace) drop(id string) {
@@ -485,6 +464,9 @@ func (w *Workspace) send(s *session, data, origin string) {
 		default:
 			data = "\r\n"
 		}
+	}
+	if w.mac != nil {
+		w.mac.onInput(s, data, origin)
 	}
 	if err := s.input.Send([]byte(data), origin); err != nil {
 		w.toast(err.Error())
@@ -577,7 +559,10 @@ func (w *Workspace) reconnect(s *session) {
 			w.toast("Reconnect failed: " + err.Error())
 			return
 		}
-		w.upsert(info)
+		if s := w.upsert(info); s != nil {
+			s.startup = 2
+			w.notifyStartup(s)
+		}
 		w.sync()
 	})
 }
@@ -670,7 +655,7 @@ func (w *Workspace) pasteClipboard() {
 func (w *Workspace) paste(s *session, text string) {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\r"), "\n", "\r")
 	inter := w.interaction()
-	if inter.PasteReview && strings.Contains(strings.TrimRight(text, "\r"), "\r") {
+	if inter.PasteReview && strings.Contains(text, "\r") || len(pasteWarnings(text, inter.PasteWarnings)) > 0 {
 		w.reviewPaste(s, text)
 		return
 	}
@@ -684,7 +669,7 @@ func (w *Workspace) sendPaste(s *session, text string, own bool) {
 	if s.view.Emu.BracketedPaste && w.behavior().BracketedPaste {
 		text = "\x1b[200~" + strings.ReplaceAll(text, "\x1b", "") + "\x1b[201~"
 	}
-	w.send(s, text, "user")
+	w.send(s, text, "paste")
 	s.view.ScrollToBottom()
 }
 
@@ -695,6 +680,9 @@ func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	}
 	s := w.current()
 	inter := w.interaction()
+	if w.mac != nil && w.mac.shortcut(e) {
+		return true
+	}
 	switch {
 	case e.Ctrl() && e.Shift() && e.Key == 0x46: // F
 		w.toggleFind(w.find.Hidden)
@@ -891,6 +879,8 @@ type Interaction struct {
 	PagerKey             string `json:"pagerKey"`
 	RightClick           string `json:"rightClick"`
 	CtrlC                string `json:"ctrlC"`
+	// PasteWarnings holds each warning switch (absent = on).
+	PasteWarnings map[string]bool `json:"pasteWarnings"`
 }
 
 func (w *Workspace) interaction() Interaction {
@@ -918,6 +908,18 @@ func (w *Workspace) interaction() Interaction {
 		}
 		if json.Unmarshal(raw["ctrlC"], &s) == nil && oneOf(s, "copy-selection", "send") {
 			p.CtrlC = s
+		}
+		var warn map[string]json.RawMessage
+		_ = json.Unmarshal(raw["pasteWarnings"], &warn)
+		p.PasteWarnings = map[string]bool{}
+		for _, k := range warningKinds {
+			p.PasteWarnings[k] = string(warn[k]) != "false"
+		}
+	}
+	if p.PasteWarnings == nil {
+		p.PasteWarnings = map[string]bool{}
+		for _, k := range warningKinds {
+			p.PasteWarnings[k] = true
 		}
 	}
 	return p
