@@ -213,7 +213,7 @@ func columnsResponsive(g *Grid, w float64) {
 	switch v := viewport(w); {
 	case v <= 1000:
 		g.Cols = []GridCol{{Fr: 1}}
-	case v <= 1280:
+	case v <= 1200:
 		g.Cols = []GridCol{{Fr: 1.35}, {Fr: 1, Min: 250}}
 	default:
 		g.Cols = []GridCol{{Fr: 1.6}, {Fr: 1, Min: 270}}
@@ -256,7 +256,7 @@ func (o *overview) buildStats() ui.Widget {
 	g.Responsive = func(g *Grid, w float64) {
 		v := viewport(w)
 		g.Gap = 15
-		if v <= 1280 {
+		if v <= 1200 {
 			g.Gap = 11
 		}
 		g.Cols = repeatCols(4)

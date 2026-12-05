@@ -29,6 +29,11 @@ type ListCol struct {
 	// Button shows a .btn.small.ghost.
 	Button func(row any) (text string, onClick func())
 	NoSort bool
+	// Check shows a checkbox cell; HeadCheck a checkbox as the header.
+	Check     func(row any) (checked bool, toggle func())
+	HeadCheck func() (checked bool, toggle func())
+	// Width fixes the column's width (padding included).
+	Width float64
 }
 
 func (c ListCol) text(row any) string {
@@ -57,6 +62,11 @@ type ListConfig struct {
 	NoTools bool
 	// Placeholder of the filter field ("Filter <name>..." by default).
 	Placeholder string
+	// StatusOptions adds the status select; Status is a row's status.
+	StatusOptions [][2]string
+	Status        func(row any) string
+	// CardGrid lays the cards out in a grid (cardClass "grid …").
+	CardGrid func(g *Grid, contentW float64)
 }
 
 // listPref is a saved list preference (normalizeListPreference).
@@ -327,6 +337,9 @@ func listRows(cfg *ListConfig, p listPref) []any {
 	q := strings.ToLower(strings.TrimSpace(p.Query))
 	var rows []any
 	for _, r := range cfg.Rows() {
+		if cfg.Status != nil && p.Status != "" && p.Status != "all" && cfg.Status(r) != p.Status {
+			continue
+		}
 		if q != "" {
 			var hay string
 			if cfg.Search != nil {
@@ -406,6 +419,8 @@ type DataList struct {
 	page    int
 	query   *ui.TextField
 	sortSel *ui.Select
+	// statusSel is the status filter (StatusOptions).
+	statusSel *ui.Select
 	count   *ui.Label
 	content *ui.Box
 	foot    *ui.Box
@@ -443,6 +458,26 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 	q := &ui.Box{Node: ui.Node{Children: []ui.Widget{d.query}, Grow: 1, MinW: 160}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	tools := ui.HBox(8, q)
 	tools.Wrap = true
+	if cfg.StatusOptions != nil {
+		var opts []ui.Option
+		for _, o := range cfg.StatusOptions {
+			opts = append(opts, ui.Option{Value: o[0], Text: o[1]})
+		}
+		st := p.Status
+		if st == "" {
+			st = "all"
+		}
+		d.statusSel = ui.NewSelect(opts, st, func(v string) {
+			pr := e.listPref(cfg.View, cfg.DefaultSort, cfg.DefaultDesc)
+			pr.Status = v
+			e.saveListPref(cfg.View, pr)
+			d.page = 0
+			d.Refresh()
+		})
+		d.statusSel.Small = true
+		d.statusSel.Label = "Filter " + cfg.Name + " by status"
+		tools.Children = append(tools.Children, d.statusSel)
+	}
 	if cfg.Card != nil {
 		var opts []ui.Option
 		for _, c := range cfg.Columns {
@@ -471,6 +506,9 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		d.query.SetValue("")
 		if d.sortSel != nil {
 			d.sortSel.Value = pr.Sort + "|" + pr.Direction
+		}
+		if d.statusSel != nil {
+			d.statusSel.Value = "all"
 		}
 		d.page = 0
 		d.Refresh()
@@ -521,11 +559,19 @@ func (d *DataList) Refresh() {
 		if len(shown) == 0 {
 			d.content.Children = []ui.Widget{listEmpty(empty)}
 		} else {
-			g := &ui.Box{Axis: ui.AxisColumn, Gap: cfg.CardGap, Align: ui.AlignStretch}
+			var kids []ui.Widget
 			for _, r := range shown {
-				g.Children = append(g.Children, cfg.Card(r))
+				kids = append(kids, cfg.Card(r))
 			}
-			d.content.Children = []ui.Widget{g}
+			if cfg.CardGrid != nil {
+				g := &Grid{Gap: 16, Responsive: cfg.CardGrid}
+				g.Children = kids
+				d.content.Children = []ui.Widget{g}
+			} else {
+				g := &ui.Box{Axis: ui.AxisColumn, Gap: cfg.CardGap, Align: ui.AlignStretch}
+				g.Children = kids
+				d.content.Children = []ui.Widget{g}
+			}
 		}
 	} else {
 		if d.table == nil {
@@ -612,6 +658,10 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 	least := make([]float64, len(cols))
 	hf := x.Theme.SansFont(10, ui.WeightBold)
 	for i, c := range cols {
+		if c.Width > 0 {
+			want[i], least[i] = c.Width, c.Width
+			continue
+		}
 		head := x.Measure(hf, c.Name).W
 		if !c.NoSort && c.Name != "" {
 			head += 8 + x.Measure(x.Theme.SansFont(8, ui.WeightHeavy), "Desc").W
@@ -716,7 +766,7 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 	for ri, row := range t.rows {
 		h := base
 		for ci, c := range t.cols() {
-			if c.Pill == nil && c.Button == nil {
+			if c.Pill == nil && c.Button == nil && c.Check == nil {
 				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*16.5+20)
 			}
 		}
@@ -762,6 +812,11 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		if !col.NoSort && x.Hovered(t) && cell.Contains(ptr) {
 			tone = th.Accent
 		}
+		if col.HeadCheck != nil {
+			on, _ := col.HeadCheck()
+			paintCheck(x, c, ui.Rect{X: cell.X, Y: head.Y + (thH-1-14)/2, W: 14, H: 14}, on)
+			continue
+		}
 		s := ui.TextFits(c, hf, col.Name, cell.W)
 		ui.TextCentered(c, hf, tone, cell.X, cell, s)
 		if !col.NoSort && col.Name != "" {
@@ -797,6 +852,9 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		for i, col := range t.cols() {
 			cell := ui.Rect{X: t.colX(i) + cellPad, Y: rr.Y + 10, W: t.widths[i] - 2*cellPad, H: rr.H - 20}
 			switch {
+			case col.Check != nil:
+				on, _ := col.Check(row)
+				paintCheck(x, c, ui.Rect{X: cell.X, Y: cell.Y + 1.25, W: 14, H: 14}, on)
 			case col.Pill != nil:
 				st, tx := col.Pill(row)
 				if tx == "" {
@@ -854,6 +912,9 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 				if c.Button != nil && t.buttonRect(x, ri, i).Contains(p) {
 					return ri, i, false
 				}
+				if c.Check != nil && p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
+					return ri, i, false
+				}
 			}
 			return ri, -1, false
 		}
@@ -886,6 +947,12 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		if head {
 			col := t.cols()[c]
+			if col.HeadCheck != nil {
+				if _, toggle := col.HeadCheck(); toggle != nil {
+					toggle()
+				}
+				return true
+			}
 			if col.NoSort {
 				return true
 			}
@@ -904,10 +971,29 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 			d.Refresh()
 			return true
 		}
-		if _, on := t.cols()[c].Button(t.rows[r]); on != nil {
+		col := t.cols()[c]
+		if col.Check != nil {
+			if _, toggle := col.Check(t.rows[r]); toggle != nil {
+				toggle()
+			}
+			return true
+		}
+		if _, on := col.Button(t.rows[r]); on != nil {
 			on()
 		}
 		return true
 	}
 	return false
+}
+
+// paintCheck draws a 14 px checkbox (the page's native input, accent-color).
+func paintCheck(x *ui.Ctx, c ui.Canvas, r ui.Rect, on bool) {
+	th := x.Theme
+	if on {
+		c.FillRoundRect(r, 3, th.Accent)
+		c.StrokePath([][]ui.Point{{{X: r.X + 3.2, Y: r.Y + 7.2}, {X: r.X + 5.8, Y: r.Y + 9.8}, {X: r.X + 10.8, Y: r.Y + 4.4}}}, 1.8, th.PrimaryText)
+		return
+	}
+	c.FillRoundRect(r, 3, th.Input)
+	c.StrokeRoundRect(r, 3, 1, th.Faint)
 }

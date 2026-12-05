@@ -42,6 +42,13 @@ func envOf(s *app.Shell) *env {
 		}
 		e.toast(msg, kind)
 	}
+	readTimes := func() {
+		var prefs map[string]any
+		e.app.State.Get("resultTimePreferences", &prefs)
+		setTimePreferences(prefs)
+	}
+	readTimes()
+	e.app.State.Subscribe("resultTimePreferences", readTimes)
 	return e
 }
 
