@@ -828,88 +828,22 @@ func (s *statRow) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // ---- details and sections ----
 
-// detailsW is a <details> block in a result: a summary line that opens and
-// closes its body (kept per key in memory, as the page keeps open details
-// across redraws).
-type detailsW struct {
-	ui.Node
-	key, title string
-	body       *ui.Box
-}
-
+// details is a <details> block in a result (the shared disclosure), its
+// open state kept per key in memory as the page keeps open details across
+// redraws.
 var detailsOpen = map[string]bool{}
 
-func details(key, title string, open bool, content ...ui.Widget) *detailsW {
-	d := &detailsW{key: key, title: title}
+func details(key, title string, open bool, content ...ui.Widget) ui.Widget {
 	if _, ok := detailsOpen[key]; !ok {
 		detailsOpen[key] = open
 	}
-	d.body = ui.VBox(8, content...)
-	d.body.Align = ui.AlignStretch
-	d.Children = []ui.Widget{d.body}
-	d.Focusable, d.Cursor, d.Label = true, ui.CursorHand, title
+	body := ui.VBox(8, content...)
+	body.Align = ui.AlignStretch
+	d := ui.NewDisclosure(title, detailsOpen[key], body)
+	d.SummarySize = 11
+	d.Gap = 8
+	d.OnToggle = func(open bool) { detailsOpen[key] = open }
 	return d
-}
-
-func (d *detailsW) Measure(x *ui.Ctx, a ui.Size) ui.Size {
-	h := 30.0
-	d.body.Hidden = !detailsOpen[d.key]
-	if !d.body.Hidden {
-		h += d.body.Measure(x, ui.Size{W: a.W - 20, H: math.Inf(1)}).H + 10
-	}
-	return ui.Size{W: a.W, H: h + 10}
-}
-
-func (d *detailsW) Layout(x *ui.Ctx, r ui.Rect) {
-	d.Bounds = r
-	if detailsOpen[d.key] {
-		d.body.Layout(x, ui.Rect{X: r.X + 10, Y: r.Y + 30, W: r.W - 20, H: r.H - 50})
-	}
-}
-
-func (d *detailsW) Paint(x *ui.Ctx, c ui.Canvas) {
-	t := x.Theme
-	r := d.Bounds
-	r.H -= 10
-	c.StrokeRoundRect(r, 8, 1, t.Line)
-	f := t.SansFont(11, ui.WeightSemibold)
-	ch := arrowRight
-	if detailsOpen[d.key] {
-		ch = arrowDown
-	}
-	col := t.Muted
-	if x.Hovered(d) {
-		col = t.Text
-	}
-	drawIcon(c, ch, ui.Rect{X: r.X + 10, Y: r.Y + 9, W: 12, H: 12}, col)
-	c.Text(f, col, r.X+28, r.Y+7, ui.TextFits(c, f, d.title, r.W-40))
-	if x.Focused(d) {
-		c.StrokeRoundRect(ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4}, 10, 2, t.Accent)
-	}
-	if detailsOpen[d.key] {
-		ui.PaintChildren(x, c, &d.Node)
-	}
-}
-
-func (d *detailsW) Event(x *ui.Ctx, e *ui.Event) bool {
-	head := ui.Rect{X: d.Bounds.X, Y: d.Bounds.Y, W: d.Bounds.W, H: 30}
-	switch e.Kind {
-	case ui.MouseDown, ui.MouseMove:
-		return head.Contains(e.Pos)
-	case ui.MouseUp:
-		if e.Button == ui.ButtonLeft && head.Contains(e.Pos) {
-			detailsOpen[d.key] = !detailsOpen[d.key]
-			x.Invalidate()
-			return true
-		}
-	case ui.KeyDown:
-		if e.Key == ui.KeyEnter || e.Key == ui.KeySpace {
-			detailsOpen[d.key] = !detailsOpen[d.key]
-			x.Invalidate()
-			return true
-		}
-	}
-	return false
 }
 
 // section is .data-section: an h3 (11 px muted) over its content.
@@ -1618,7 +1552,7 @@ func (e *env) renderDNS(jd *jobData) []ui.Widget {
 	}
 	out = append(out, helpLine(note), vgap(4))
 	cols := []ListCol{
-		{ID: "type", Name: "Record", Value: func(r any) any { return field(r, "type") }, Pill: func(r any) (string, string) { return "", fieldStr(r, "type") }},
+		{ID: "type", Name: "Record", Value: func(r any) any { return field(r, "type") }, Pill: func(r any) (string, string) { return "plain", fieldStr(r, "type") }},
 		{ID: "name", Name: "Name", Value: func(r any) any { return orText(fieldStr(r, "name"), j.Target) }},
 		{ID: "value", Name: "Value", Type: "ip", Mono: true, Value: func(r any) any { return field(r, "value") }, Text: func(r any) string { return jvString(field(r, "value")) }},
 		{ID: "ttl", Name: "TTL", Type: "number", Value: func(r any) any { return field(r, "ttl") }, Text: func(r any) string {

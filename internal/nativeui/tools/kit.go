@@ -255,7 +255,8 @@ func statusTone(s string) string {
 		return "good"
 	case "failed", "error", "closed", "invalid", "unreachable":
 		return "bad"
-	case "running", "queued":
+	case "running", "queued", "plain":
+		// "plain" is a pill without a status class (<span class="pill">).
 		return ""
 	}
 	return "warn"
@@ -301,14 +302,14 @@ func (p *Pill) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 func paintPill(x *ui.Ctx, c ui.Canvas, r ui.Rect, status, text string) {
 	t := x.Theme
-	bg, border := t.Panel2, t.Border
+	bg, border, fg := t.Panel2, t.Border, t.Text
 	switch statusTone(status) {
 	case "good":
-		bg, border = ui.Mix(t.Good, 0.08, t.Panel), ui.Mix(t.Good, 0.24, t.Border)
+		bg, border, fg = ui.Mix(t.Good, 0.08, t.Panel), ui.Mix(t.Good, 0.24, t.Border), t.Good
 	case "warn":
-		bg = ui.Mix(t.Warn, 0.08, t.Panel)
+		bg, fg = ui.Mix(t.Warn, 0.08, t.Panel), t.Warn
 	case "bad":
-		bg = ui.Mix(t.Bad, 0.08, t.Panel)
+		bg, fg = ui.Mix(t.Bad, 0.08, t.Panel), t.Bad
 	}
 	c.FillRoundRect(r, r.H/2, bg)
 	c.StrokeRoundRect(r, r.H/2, 1, border)
@@ -317,7 +318,7 @@ func paintPill(x *ui.Ctx, c ui.Canvas, r ui.Rect, status, text string) {
 		c.FillRoundRect(ui.Rect{X: px, Y: r.Y + (r.H-6)/2, W: 6, H: 6}, 3, t.Text)
 		px += 12
 	}
-	ui.TextCentered(c, pillFont(x), t.Text, px, r, text)
+	ui.TextCentered(c, pillFont(x), fg, px, r, text)
 }
 
 // emptyState is .empty (with .small): an icon tile, a heading and a line.
