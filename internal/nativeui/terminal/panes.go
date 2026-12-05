@@ -19,6 +19,9 @@ var layoutCount = map[string]int{"single": 1, "columns": 2, "rows": 2, "three": 
 
 func (w *Workspace) layout() Layout {
 	l := Layout{Kind: "single", ColumnRatio: .5, RowRatio: .5}
+	if w.single() {
+		return l
+	}
 	raw := map[string]json.RawMessage{}
 	if w.store().Get("terminalLayout", &raw) {
 		var k string
@@ -243,7 +246,10 @@ type pane struct {
 	hide    *ibtn
 	welcome *ui.Box
 	wkey    string
-	compact bool
+	// note is the notice shown for a session another window shows.
+	note     *ui.Box
+	noteText string
+	compact  bool
 }
 
 func newPane(w *Workspace, i int) *pane {
@@ -343,6 +349,18 @@ func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {
 		body.Y += 35
 		body.H -= 35
 	}
+	if msg := p.w.placeholder(p.session()); msg != "" {
+		if p.note == nil || p.noteText != msg {
+			n := ui.Notice("info", msg, ui.ToneAccent)
+			p.note = ui.VBox(0, ui.Spacer(), n, ui.Spacer())
+			p.note.Align = ui.AlignStretch
+			p.note.StyleFn = func(*ui.Ctx) ui.Style { return ui.Style{Padding: ui.Uniform(18)} }
+			p.noteText = msg
+		}
+		p.note.Layout(x, body)
+		p.Children = append(p.Children, p.note)
+		return
+	}
 	if s := p.session(); s != nil {
 		in := ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
 		if p.compact {
@@ -357,7 +375,7 @@ func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {
 }
 
 func (p *pane) Paint(x *ui.Ctx, c ui.Canvas) {
-	if s := p.session(); s != nil {
+	if s := p.session(); s != nil && p.w.placeholder(s) == "" {
 		c.FillRect(p.Bounds, s.view.Background())
 	}
 	ui.PaintChildren(x, c, &p.Node)

@@ -100,8 +100,10 @@ type Batch struct {
 type Feed struct {
 	engine *engine.Client
 	post   func(func())
-	after  uint64
 	stop   context.CancelFunc
+	// gen counts starts (window thread): a batch read by an earlier loop
+	// is dropped, so output is never applied twice after a rewind.
+	gen int
 	// OnBatch runs on the window thread.
 	OnBatch func(b *Batch)
 	// OnError runs on the window thread with "" when the feed recovers.
@@ -111,29 +113,40 @@ type Feed struct {
 // NewFeed makes a feed; Start begins polling.
 func NewFeed(e *engine.Client, post func(func())) *Feed { return &Feed{engine: e, post: post} }
 
-// Start polls until Stop.
-func (f *Feed) Start() {
+// Start polls from the beginning until Stop.
+func (f *Feed) Start() { f.StartAt(0) }
+
+// StartAt polls the events after seq until Stop.
+func (f *Feed) StartAt(after uint64) {
 	if f.stop != nil || f.engine == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	f.stop = cancel
-	go f.loop(ctx)
+	f.gen++
+	go f.loop(ctx, f.gen, after)
 }
 
-// Stop ends polling.
+// Stop ends polling; batches already read are dropped.
 func (f *Feed) Stop() {
 	if f.stop != nil {
 		f.stop()
 		f.stop = nil
+		f.gen++
 	}
 }
 
-func (f *Feed) loop(ctx context.Context) {
+// Restart polls again from the events after seq (rewindTerminalFeed).
+func (f *Feed) Restart(after uint64) {
+	f.Stop()
+	f.StartAt(after)
+}
+
+func (f *Feed) loop(ctx context.Context, gen int, after uint64) {
 	failed := false
 	for ctx.Err() == nil {
 		var b Batch
-		rc, err := f.engine.Stream(ctx, "GET", "/api/terminals/events?after="+strconv.FormatUint(f.after, 10)+"&wait=15000", nil)
+		rc, err := f.engine.Stream(ctx, "GET", "/api/terminals/events?after="+strconv.FormatUint(after, 10)+"&wait=15000", nil)
 		if err == nil {
 			err = json.NewDecoder(rc).Decode(&b)
 			rc.Close()
@@ -145,7 +158,7 @@ func (f *Feed) loop(ctx context.Context) {
 			failed = true
 			msg := "Terminal output connection interrupted: " + err.Error() + " Reconnecting..."
 			f.post(func() {
-				if f.OnError != nil {
+				if f.gen == gen && f.OnError != nil {
 					f.OnError(msg)
 				}
 			})
@@ -157,12 +170,15 @@ func (f *Feed) loop(ctx context.Context) {
 			continue
 		}
 		if b.Next > 0 {
-			f.after = b.Next
+			after = b.Next
 		}
 		recovered := failed
 		failed = false
 		batch := b
 		f.post(func() {
+			if f.gen != gen {
+				return
+			}
 			if recovered && f.OnError != nil {
 				f.OnError("")
 			}
@@ -172,9 +188,6 @@ func (f *Feed) loop(ctx context.Context) {
 		})
 	}
 }
-
-// After is the sequence the feed has read up to (for detach snapshots).
-func (f *Feed) After() uint64 { return f.after }
 
 // Input queues bytes for one session and sends them in order in chunks of
 // 16 KiB, as enqueueTerminalInput/drainTerminalInput do: at most 1 MiB is
@@ -190,6 +203,9 @@ type Input struct {
 	Err error
 	// OnChange runs on the window thread when queue state changes.
 	OnChange func()
+	// Rev is the session's ownership revision (API.Rev), read on the
+	// window thread when a send starts.
+	Rev func(id string) uint64
 }
 
 type inputChunk struct {
@@ -256,8 +272,9 @@ func (in *Input) drain() {
 	if first.origin == "pager" {
 		body["origin"] = "pager"
 	}
+	ctx := ownedCtx(context.Background(), in.Rev, in.id)
 	go func() {
-		err := in.engine.Post(context.Background(), "/api/terminals/"+in.id+"/input", body, nil)
+		err := in.engine.Post(ctx, "/api/terminals/"+in.id+"/input", body, nil)
 		in.post(func() {
 			in.sending = false
 			if err != nil {
@@ -274,8 +291,25 @@ func (in *Input) drain() {
 	}()
 }
 
-// API is the engine's terminal routes.
-type API struct{ E *engine.Client }
+// API is the engine's terminal routes. Rev is terminalSessionRevision: the
+// session's ownership revision, sent as X-Terminal-Revision with every
+// change to a session (the page's api() does this for input, resize,
+// control, respond, disconnect, reconnect, rename and remove), so a request
+// from a window that no longer owns the session is refused.
+type API struct {
+	E   *engine.Client
+	Rev func(id string) uint64
+}
+
+// ownedCtx adds the session's ownership revision to ctx.
+func ownedCtx(ctx context.Context, rev func(string) uint64, id string) context.Context {
+	if rev == nil {
+		return ctx
+	}
+	return engine.WithHeader(ctx, "X-Terminal-Revision", strconv.FormatUint(rev(id), 10))
+}
+
+func (a API) owned(ctx context.Context, id string) context.Context { return ownedCtx(ctx, a.Rev, id) }
 
 func (a API) path(id, action string) string {
 	if action == "" {
@@ -303,29 +337,29 @@ func (a API) List(ctx context.Context) ([]SessionInfo, error) {
 }
 
 func (a API) Resize(ctx context.Context, id string, cols, rows int) error {
-	return a.E.Post(ctx, a.path(id, "resize"), map[string]int{"cols": cols, "rows": rows}, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "resize"), map[string]int{"cols": cols, "rows": rows}, nil)
 }
 func (a API) Disconnect(ctx context.Context, id string) error {
-	return a.E.Post(ctx, a.path(id, "disconnect"), map[string]any{}, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "disconnect"), map[string]any{}, nil)
 }
 func (a API) Reconnect(ctx context.Context, id string) (SessionInfo, error) {
 	var out struct {
 		Session SessionInfo `json:"session"`
 	}
-	err := a.E.Post(ctx, a.path(id, "reconnect"), map[string]any{}, &out)
+	err := a.E.Post(a.owned(ctx, id), a.path(id, "reconnect"), map[string]any{}, &out)
 	return out.Session, err
 }
 func (a API) Remove(ctx context.Context, id string) error {
-	return a.E.Do(ctx, "DELETE", a.path(id, ""), nil, nil)
+	return a.E.Do(a.owned(ctx, id), "DELETE", a.path(id, ""), nil, nil)
 }
 func (a API) Respond(ctx context.Context, id string, body PromptReply) error {
-	return a.E.Post(ctx, a.path(id, "respond"), body, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "respond"), body, nil)
 }
 func (a API) Control(ctx context.Context, id string, body map[string]any) error {
-	return a.E.Post(ctx, a.path(id, "control"), body, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "control"), body, nil)
 }
 func (a API) Rename(ctx context.Context, id, label string, clear bool) error {
-	return a.E.Post(ctx, a.path(id, "rename"), map[string]any{"label": label, "clear": clear}, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "rename"), map[string]any{"label": label, "clear": clear}, nil)
 }
 func (a API) LineEnding(ctx context.Context, id, ending string) error {
 	return a.E.Post(ctx, a.path(id, "line-ending"), map[string]any{"lineEnding": ending}, nil)

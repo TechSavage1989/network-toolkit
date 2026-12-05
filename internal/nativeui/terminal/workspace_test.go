@@ -136,7 +136,7 @@ func TestPreview(t *testing.T) {
 			{ID: "a", Type: "ssh", Label: "switch-core", Host: "192.0.2.5", Port: 22, State: "connected"},
 			{ID: "b", Type: "ssh", Label: "switch-2", Host: "192.0.2.6", Port: 22, State: "connected"},
 			{ID: "c", Type: "serial", Label: "Console COM3", SerialPort: "COM3", State: "connected"},
-		}, Events: []Event{{SessionID: "a", Type: "output", Data: []byte(previewOutput)}}})
+		}, Next: 1, Events: []Event{{Seq: 1, SessionID: "a", Type: "output", Data: []byte(previewOutput)}}})
 		u.Layout()
 		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-sessions-"+theme.Name)
 		w.toggleSettings()
@@ -171,7 +171,8 @@ func previewOutputTools(t *testing.T, u *ui.UI, w *Workspace, theme string) {
 	w.showInPane("b")
 	s := w.sessions["b"]
 	out := func(text string) {
-		w.apply(&Batch{Events: []Event{{SessionID: "b", Type: "output", Data: []byte(text)}}})
+		seq := w.dv.feedAfter + 1
+		w.apply(&Batch{Next: seq, Events: []Event{{Seq: seq, SessionID: "b", Type: "output", Data: []byte(text)}}})
 	}
 	out("switch-2# ")
 	for _, r := range "show interfaces brief" {
