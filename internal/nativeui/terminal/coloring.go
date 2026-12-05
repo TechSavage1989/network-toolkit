@@ -67,6 +67,12 @@ func themeMap(p Palette) map[string]string {
 
 // coloring reads the highlighting settings for one session type.
 func (w *Workspace) coloring(language string, look Look) Coloring {
+	return w.coloringWith(language, look, "")
+}
+
+// coloringWith colours with the given profile ("" for the chosen one); the
+// Customize dialog previews a rule set that is not in use with it.
+func (w *Workspace) coloringWith(language string, look Look, profile string) Coloring {
 	raw := map[string]json.RawMessage{}
 	w.store().Get("terminalAppearance", &raw)
 	boolOr := func(key string, def bool) bool {
@@ -136,6 +142,9 @@ func (w *Workspace) coloring(language string, look Look) Coloring {
 			colors["syn-"+slot] = pick(slot)
 		}
 		colors["syn-underline"] = theme["foreground"]
+		if profile != "" {
+			prefs.Active = profile
+		}
 		if prefs.Active != "smart" {
 			if set := prefs.Find(prefs.Active); set != nil {
 				c.Ruleset = highlight.Compile(prefs.WithSwitches(*set))

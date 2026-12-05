@@ -32,6 +32,25 @@ type settingsPanel struct {
 	pages map[string]*ui.Box
 	body  *ui.Scroll
 	ov    *ui.Overlay
+	inner *ui.Box
+	tab   string
+	// open remembers which disclosures are open across refreshes.
+	open map[string]bool
+}
+
+// refresh rebuilds the shown page after a change (scroll position kept).
+func (p *settingsPanel) refresh() {
+	if p == nil || p.ov == nil {
+		return
+	}
+	p.pages["appearance"] = p.appearance()
+	if p.tab == "appearance" {
+		p.inner.Children = []ui.Widget{p.pages["appearance"]}
+	}
+	if p.w.x != nil {
+		p.w.x.UI.Layout()
+		p.w.x.Invalidate()
+	}
 }
 
 func (w *Workspace) toggleSettings() {
@@ -65,7 +84,7 @@ func (w *Workspace) toggleSettings() {
 }
 
 func newSettingsPanel(w *Workspace) *settingsPanel {
-	p := &settingsPanel{w: w, pages: map[string]*ui.Box{}}
+	p := &settingsPanel{w: w, pages: map[string]*ui.Box{}, open: map[string]bool{}}
 	p.Axis, p.Align = ui.AxisColumn, ui.AlignStretch
 	p.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 9, Padding: ui.Uniform(1)}
@@ -77,10 +96,12 @@ func newSettingsPanel(w *Workspace) *settingsPanel {
 	p.pages["behavior"] = p.behavior()
 	p.pages["input"] = p.input()
 	inner := &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Uniform(12)}}
+	p.inner = inner
 	p.body = ui.NewScroll(inner)
 	p.body.Grow, p.body.Shrink = 1, true
 	tab := "appearance"
-	show := func(id string) { inner.Children = []ui.Widget{p.pages[id]} }
+	p.tab = tab
+	show := func(id string) { p.tab = id; inner.Children = []ui.Widget{p.pages[id]} }
 	p.tabs = ui.NewTabs([]ui.Tab{{ID: "appearance", Text: "Appearance"}, {ID: "behavior", Text: "Features"}, {ID: "input", Text: "Mouse & keyboard"}}, tab, show)
 	show(tab)
 	tabsRow := &ui.Box{Node: ui.Node{Children: []ui.Widget{p.tabs}}, Axis: ui.AxisRow, Style: ui.Style{Padding: ui.Sym(0, 12)}}
@@ -145,8 +166,8 @@ func (p *settingsPanel) appearance() *ui.Box {
 	bright := ui.NewCheckbox("Show bold text in brighter colors", l.BoldBright, func(v bool) { w.setMember("terminalAppearance", "boldBright", v) })
 	px := ui.HBox(6, size, ui.Text("px", 11, ui.WeightNormal, ui.ToneMuted))
 	size.Grow = 1
-	b := ui.VBox(12, grid(field("Font", font), field("Font size", px), field("Font weight", wsel), field("Line spacing", lh), field("Cursor", cur), field("Color scheme", ssel)), bright,
-		hint("Syntax highlighting profiles and their colors are coming to the native window next."))
+	parts := append([]ui.Widget{grid(field("Font", font), field("Font size", px), field("Font weight", wsel), field("Line spacing", lh), field("Cursor", cur), field("Color scheme", ssel)), bright}, p.highlightSection()...)
+	b := ui.VBox(12, parts...)
 	b.Align = ui.AlignStretch
 	return b
 }

@@ -14,6 +14,8 @@ const (
 	kindPrimary
 	kindGhost
 	kindDanger
+	// kindSummary is a <details> summary row: no box, text on the left.
+	kindSummary
 )
 
 // btn is .btn.small as the Terminal sizes it.
@@ -77,6 +79,12 @@ func (b *btn) colors(x *ui.Ctx) (bg, border, fg ui.Color) {
 		bg = ui.Transparent
 	case kindDanger:
 		fg = t.Bad
+	case kindSummary:
+		bg, border = ui.Transparent, ui.Transparent
+		if x.Hovered(b) {
+			bg = t.Hover
+		}
+		return
 	}
 	if b.Selected {
 		bg, border, fg = t.AccentBg, t.Accent, t.Accent
@@ -108,6 +116,9 @@ func (b *btn) Paint(x *ui.Ctx, c ui.Canvas) {
 		content += tw
 	}
 	px := r.X + math.Max(b.PadH+1, (r.W-content)/2)
+	if b.Kind == kindSummary {
+		px = r.X + b.PadH
+	}
 	if b.Text == "" {
 		px = r.X + (r.W-content)/2
 	}

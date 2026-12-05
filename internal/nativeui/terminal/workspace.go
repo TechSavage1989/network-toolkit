@@ -45,32 +45,34 @@ type Workspace struct {
 	connectPane int
 	feedErr     string
 
-	panel       *ui.Box
-	layoutSel   *ui.Select
-	detach      *btn
-	findB       *ibtn
-	copyB       *ibtn
-	pasteB      *ibtn
-	topB        *ibtn
-	bottomB     *ibtn
-	batchB      *ibtn
-	composerT   *btn
-	settingsT   *btn
-	composer    *ui.Box
-	actions     *ui.Box
-	actionBtns  map[string]*btn
-	notices     *ui.Box
-	find        *findBar
-	settings    *settingsPanel
-	promptSlot  *ui.Box
-	tabs        *ui.TabStrip
-	stage       *stage
-	console     *ui.Box
-	status      *ui.Label
-	focusLbl    *ui.Label
-	sidebar     *sidebar
-	divider     *ui.Fixed
-	connectOpen bool
+	panel         *ui.Box
+	layoutSel     *ui.Select
+	detach        *btn
+	findB         *ibtn
+	copyB         *ibtn
+	pasteB        *ibtn
+	topB          *ibtn
+	bottomB       *ibtn
+	batchB        *ibtn
+	composerT     *btn
+	settingsT     *btn
+	composer      *ui.Box
+	actions       *ui.Box
+	actionBtns    map[string]*btn
+	notices       *ui.Box
+	find          *findBar
+	settings      *settingsPanel
+	custom        *customizer
+	syntaxSamples *[2]string
+	promptSlot    *ui.Box
+	tabs          *ui.TabStrip
+	stage         *stage
+	console       *ui.Box
+	status        *ui.Label
+	focusLbl      *ui.Label
+	sidebar       *sidebar
+	divider       *ui.Fixed
+	connectOpen   bool
 }
 
 func init() {
