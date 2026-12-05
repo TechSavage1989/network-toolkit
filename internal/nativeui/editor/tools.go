@@ -380,9 +380,7 @@ func (e *Editor) toolEnabled(t *textTool) bool {
 	editable := d != nil && !d.Loading && !d.Binary && !d.locked
 	switch t.id {
 	case "format":
-		// The page formats only documents it holds itself; every native
-		// document is held by the engine (as the page's disk-backed ones).
-		return false
+		return e.formatAvailable(d)
 	case "comment", "duplicate":
 		return editable
 	}
@@ -658,7 +656,7 @@ func (e *Editor) decodeBefore() {
 
 func (e *Editor) pageTool(d *Document, t *textTool) {
 	if t.id == "format" {
-		e.setMessage("Automatic formatting is unavailable for this language.", false)
+		e.indentDocument(d)
 		return
 	}
 	if s := e.toolBlocked(d); s != "" {
