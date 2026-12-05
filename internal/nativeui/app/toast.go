@@ -42,6 +42,37 @@ func (s *Shell) Layout(x *nativeui.Ctx, r nativeui.Rect) {
 	s.Box.Layout(x, r)
 }
 
+// ToastUndo shows message with an Undo button for 10 s (offerUndo in
+// ux-settings.js); restore runs once when Undo is pressed in time.
+func (s *Shell) ToastUndo(message string, restore func()) {
+	st := s.toastStack()
+	if st.ctx == nil || st.ctx.UI == nil || restore == nil {
+		return
+	}
+	it := &toastItem{text: message, kind: "undo"}
+	remove := func() {
+		it.timer.Stop()
+		for i, t := range st.items {
+			if t == it {
+				st.items = append(st.items[:i:i], st.items[i+1:]...)
+				break
+			}
+		}
+		st.sync()
+	}
+	undo := nativeui.NewButton("Undo", "", nativeui.BtnGhost, func() {
+		remove()
+		restore()
+	})
+	undo.Small = true
+	it.w = toastWidget(message, "")
+	it.w.Children = append(it.w.Children, undo)
+	it.w.Align = nativeui.AlignCenter
+	st.items = append(st.items, it)
+	it.timer = time.AfterFunc(10*time.Second, func() { s.Post(remove) })
+	st.sync()
+}
+
 // Toast shows message at the bottom right. kind is "", "error" or "success".
 // Call it on the window thread (from an event, or inside Post or Go's done).
 func (s *Shell) Toast(message, kind string) {

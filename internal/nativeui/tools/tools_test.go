@@ -171,3 +171,45 @@ func TestTableCellsWrapInsteadOfCutting(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedTargetsAddDeleteAndUndo(t *testing.T) {
+	r := overviewRoutes()
+	r["/api/state"] = map[string]any{"profiles": []any{map[string]any{"id": "target-a", "name": "Core switch", "target": "192.0.2.1", "tool": "ping", "note": "Rack 4", "extra": "kept"}}}
+	h := newHarness(t, fakeEngine(t, r))
+	h.shell.Show("profiles")
+	h.pump(func() bool { return strings.Contains(h.painted(), "Core switch") })
+	e := envOf(h.shell)
+	if !e.saveProfile("", "Branch", "198.51.100.0/24", "quick", "") {
+		t.Fatal("save refused")
+	}
+	list := e.profiles()
+	if len(list) != 2 || str(list[1], "tool") != "discover" || str(list[0], "extra") != "kept" {
+		t.Fatalf("profiles %v", list)
+	}
+	e.deleteProfile("target-a")
+	if len(e.profiles()) != 1 {
+		t.Fatal("not deleted")
+	}
+	h.pump(func() bool { return strings.Contains(h.painted(), "Undo") })
+	var undo *ui.Button
+	var find func(w ui.Widget)
+	find = func(w ui.Widget) {
+		if b, ok := w.(*ui.Button); ok && b.Text == "Undo" {
+			undo = b
+		}
+		for _, c := range w.Base().Children {
+			find(c)
+		}
+	}
+	for _, o := range h.ui.Overlays() {
+		find(o.Widget)
+	}
+	if undo == nil {
+		t.Fatal("no Undo button")
+	}
+	undo.OnClick()
+	list = e.profiles()
+	if len(list) != 2 || str(list[0], "id") != "target-a" || str(list[0], "extra") != "kept" {
+		t.Fatalf("not restored in place: %v", list)
+	}
+}

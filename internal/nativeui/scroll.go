@@ -8,6 +8,8 @@ type Scroll struct {
 	Node
 	Content Widget
 	Offset  float64
+	// MaxH caps the measured height (max-height with overflow:auto).
+	MaxH    float64
 	content Size
 	drag    bool
 	grab    float64
@@ -25,6 +27,9 @@ const scrollBarW = 8
 
 func (s *Scroll) Measure(x *Ctx, avail Size) Size {
 	m := MeasureOf(x, s.Content, Size{avail.W, math.Inf(1)})
+	if s.MaxH > 0 && m.H > s.MaxH {
+		m.H = s.MaxH
+	}
 	return m
 }
 

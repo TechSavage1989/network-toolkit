@@ -260,12 +260,12 @@ func newSidebar(w *Workspace) *sidebar {
 	s.confirm = newCheck("", w.store().Bool("terminalSessionConfirmDelete", true), func(v bool) {
 		_ = w.store().Set("terminalSessionConfirmDelete", v)
 	})
-	pm := newBtn("Password manager", "lock", kindGhost, nil)
+	pm := newBtn("Password manager", "lock", kindGhost, w.openPasswordManager)
 	pm.Font, pm.PadV, pm.PadH, pm.H = 10, 3, 6, 26
-	pm.Disabled = true
-	hk := newBtn("SSH host keys", "shield", kindGhost, nil)
+	pm.Tooltip = "Saved passwords and keys for SSH, SFTP and FTP"
+	hk := newBtn("SSH host keys", "shield", kindGhost, w.showKnownHosts)
 	hk.Font, hk.PadV, hk.PadH, hk.H = 10, 3, 6, 26
-	hk.Disabled = true
+	hk.Tooltip = "Manage saved SSH host keys"
 	pmRow, hkRow := ui.HBox(0, pm), ui.HBox(0, hk)
 	confirmText := ui.Text("Confirm before removing Saved or Recent entries", 10, ui.WeightNormal, ui.ToneMuted)
 	confirmText.Wrap = true

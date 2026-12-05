@@ -42,6 +42,13 @@ func envOf(s *app.Shell) *env {
 		}
 		e.toast(msg, kind)
 	}
+	readTimes := func() {
+		var prefs map[string]any
+		e.app.State.Get("resultTimePreferences", &prefs)
+		setTimePreferences(prefs)
+	}
+	readTimes()
+	e.app.State.Subscribe("resultTimePreferences", readTimes)
 	return e
 }
 
@@ -108,8 +115,10 @@ type Grid struct {
 	// Responsive changes Cols and Gap by the content width (media queries;
 	// see viewport).
 	Responsive func(g *Grid, contentW float64)
-	cols       []float64
-	rows       []float64
+	// Start keeps each item at its own height (align-items:start).
+	Start bool
+	cols  []float64
+	rows  []float64
 }
 
 func (g *Grid) rowGap() float64 {
@@ -229,7 +238,11 @@ func (g *Grid) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		px := r.X
 		for j := 0; j < len(cols) && i+j < len(kids); j++ {
-			kids[i+j].Layout(x, ui.Rect{X: px, Y: y, W: cols[j], H: rowH})
+			h := rowH
+			if g.Start {
+				h = ui.MeasureOf(x, kids[i+j], ui.Size{W: cols[j], H: math.Inf(1)}).H
+			}
+			kids[i+j].Layout(x, ui.Rect{X: px, Y: y, W: cols[j], H: h})
 			px += cols[j] + g.Gap
 		}
 		y += rowH + g.rowGap()
@@ -244,11 +257,12 @@ func (g *Grid) Event(*ui.Ctx, *ui.Event) bool { return false }
 // statusTone is statusClass() of index.html.
 func statusTone(s string) string {
 	switch strings.ToLower(s) {
-	case "completed", "open", "success", "passed", "reachable", "valid", "ok", "responded":
+	case "completed", "open", "success", "passed", "reachable", "valid", "ok", "responded", "good":
 		return "good"
 	case "failed", "error", "closed", "invalid", "unreachable":
 		return "bad"
-	case "running", "queued":
+	case "running", "queued", "plain":
+		// "plain" is a pill without a status class (<span class="pill">).
 		return ""
 	}
 	return "warn"
@@ -294,14 +308,14 @@ func (p *Pill) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 func paintPill(x *ui.Ctx, c ui.Canvas, r ui.Rect, status, text string) {
 	t := x.Theme
-	bg, border := t.Panel2, t.Border
+	bg, border, fg := t.Panel2, t.Border, t.Text
 	switch statusTone(status) {
 	case "good":
-		bg, border = ui.Mix(t.Good, 0.08, t.Panel), ui.Mix(t.Good, 0.24, t.Border)
+		bg, border, fg = ui.Mix(t.Good, 0.08, t.Panel), ui.Mix(t.Good, 0.24, t.Border), t.Good
 	case "warn":
-		bg = ui.Mix(t.Warn, 0.08, t.Panel)
+		bg, fg = ui.Mix(t.Warn, 0.08, t.Panel), t.Warn
 	case "bad":
-		bg = ui.Mix(t.Bad, 0.08, t.Panel)
+		bg, fg = ui.Mix(t.Bad, 0.08, t.Panel), t.Bad
 	}
 	c.FillRoundRect(r, r.H/2, bg)
 	c.StrokeRoundRect(r, r.H/2, 1, border)
@@ -310,7 +324,7 @@ func paintPill(x *ui.Ctx, c ui.Canvas, r ui.Rect, status, text string) {
 		c.FillRoundRect(ui.Rect{X: px, Y: r.Y + (r.H-6)/2, W: 6, H: 6}, 3, t.Text)
 		px += 12
 	}
-	ui.TextCentered(c, pillFont(x), t.Text, px, r, text)
+	ui.TextCentered(c, pillFont(x), fg, px, r, text)
 }
 
 // emptyState is .empty (with .small): an icon tile, a heading and a line.

@@ -26,6 +26,9 @@ type connectForm struct {
 	// Secrets live only in these fields and the connect request.
 	password, passphrase *ui.TextField
 	privateKey           *ui.TextField
+	// The Saved credential field (SSH and Telnet).
+	credSel    *ui.Select
+	credStatus *ui.Label
 }
 
 // openConnect is openTerminalConnect: start from the last connection's
@@ -54,7 +57,17 @@ func (w *Workspace) openConnect(kind string, base *Config) {
 	f := &connectForm{w: w, draft: last.Normalize()}
 	f.build("")
 	w.connectOpen = true
-	f.d.OnClose = func() { w.connectOpen = false; f.clearSecrets() }
+	w.cform = f
+	f.d.OnClose = func() {
+		w.connectOpen = false
+		f.clearSecrets()
+		if w.cform == f {
+			w.cform = nil
+		}
+	}
+	if w.shell.Engine != nil {
+		w.creds().Refresh(nil)
+	}
 	f.d.Show(w.x)
 }
 
@@ -167,6 +180,7 @@ func (f *connectForm) renderFields() {
 	c := f.draft
 	var kids []ui.Widget
 	f.password, f.privateKey, f.passphrase = nil, nil, nil
+	f.credSel, f.credStatus = nil, nil
 	bind := func(t *ui.TextField, set func(string)) *ui.TextField {
 		t.OnChange = func(v string) { set(v) }
 		return t
@@ -237,6 +251,7 @@ func (f *connectForm) renderFields() {
 			default:
 				kids = append(kids, ui.Notice("info", "Authentication questions will appear in the terminal workspace after the server key is verified.", ui.ToneAccent))
 			}
+			kids = append(kids, f.credentialField())
 			kids = append(kids, separatorLine(), grid(
 				field("Authentication", sel(c.AuthMethod, [][2]string{{"password", "Password"}, {"key", "Private key"}, {"keyboard", "Keyboard interactive"}}, func(v string) { f.read(); f.draft.AuthMethod = v; f.renderFields() })),
 				field("SSH negotiation", sel(c.SSHCompatibility, [][2]string{{"auto", "Automatic (recommended)"}, {"strict", "Modern only (strict)"}}, func(v string) { f.read(); f.draft.SSHCompatibility = v; f.renderFields() })),
@@ -247,6 +262,10 @@ func (f *connectForm) renderFields() {
 				kids = append(kids, ui.Notice("info", "Offers only modern SSH methods. Older devices that need SHA-1 or CBC methods will not connect. Automatic still prefers modern methods whenever the device supports them.", ui.ToneWarn))
 			}
 		} else {
+			f.password = ui.NewTextField("", nil)
+			f.password.Password = true
+			kids = append(kids, field("Username (for a saved password)", text(c.Username, "", func(v string) { f.draft.Username = v })),
+				field("Password (to save)", f.password), f.credentialField())
 			kids = append(kids, field("Connection timeout (ms)", num(c.TimeoutMs, func(n int) { f.draft.TimeoutMs = n })),
 				ui.Notice("info", "Telnet sends data without encryption. With a saved credential linked, the terminal answers the device's username and password prompts once; otherwise sign in through the terminal when the device asks. Input echo is negotiated with the server.", ui.ToneWarn))
 		}
@@ -291,6 +310,21 @@ func (f *connectForm) submit() {
 		return
 	}
 	sec := f.secrets()
+	if c.Type == "telnet" {
+		// A typed Telnet password is only for saving; it never connects.
+		sec = Secrets{}
+	}
+	if (c.Type == "ssh" || c.Type == "telnet") && c.CredentialID != "" {
+		use, err := w.creds().Prepare(c.CredentialID, credTarget(c))
+		if err != nil {
+			f.errLbl.Text = err.Error()
+			return
+		}
+		c.Username, c.AuthMethod = use.Username, use.AuthMethod
+		if c.Type == "telnet" {
+			c.AuthMethod = "password"
+		}
+	}
 	if c.Type == "ssh" && c.CredentialID == "" && c.AuthMethod == "key" && strings.TrimSpace(sec.PrivateKey) == "" {
 		f.errLbl.Text = "Paste a private key or choose its file."
 		return

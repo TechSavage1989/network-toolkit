@@ -94,9 +94,28 @@ func scalar(v any) string {
 
 // Time display (web/assets/result-time.js): 12-hour local time by default.
 var (
-	hour24   = false
-	timeZone *time.Location
+	hour24       = false
+	timeZone     *time.Location
+	timeZoneMode = "local"
 )
+
+// setTimePreferences applies state.resultTimePreferences as
+// normalizePreferences reads it: 12/24 hours, local, UTC or a named zone.
+func setTimePreferences(v any) {
+	m, _ := v.(map[string]any)
+	hour24 = m["hourFormat"] == "24"
+	mode, _ := m["zoneMode"].(string)
+	name, _ := m["timeZone"].(string)
+	timeZone, timeZoneMode = nil, "local"
+	switch mode {
+	case "utc":
+		timeZone, timeZoneMode = time.UTC, "utc"
+	case "named":
+		if loc, err := time.LoadLocation(strings.TrimSpace(name)); err == nil && strings.TrimSpace(name) != "" {
+			timeZone, timeZoneMode = loc, "named"
+		}
+	}
+}
 
 func parseTime(v string) (time.Time, bool) {
 	if v == "" {

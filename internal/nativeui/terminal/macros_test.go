@@ -104,6 +104,7 @@ func engineWorkspace(t *testing.T, h http.Handler) (*Workspace, *ui.UI, func()) 
 	queue := make(chan func(), 64)
 	w.shell.SetPost(func(fn func()) { queue <- fn })
 	w.api.E = engine.New(srv.URL, "token")
+	w.shell.Engine = w.api.E
 	settle := func() {
 		t.Helper()
 		idle := time.NewTimer(150 * time.Millisecond)

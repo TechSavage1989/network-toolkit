@@ -1,0 +1,23 @@
+{
+  "app": "Network Toolkit",
+  "version": "1.22.0",
+  "exported": "2026-12-05T15:30:00.250Z",
+  "label": "Branch office <check>",
+  "notes": "Line one & \"two\"\nline three",
+  "system": {"hostname": "WS-01", "os": "windows", "arch": "amd64", "adapters": [{"name": "Ethernet", "addresses": ["192.0.2.10/24"], "mtu": 1500, "up": true}]},
+  "jobs": [
+    {"id": "a", "tool": "quick", "target": "192.0.2.1", "status": "completed", "started": "2026-12-05T15:00:00Z", "finished": "2026-12-05T15:00:03.5Z",
+     "options": {"count": 4, "sourceAddress": "192.0.2.10", "sourceInterfaceIndex": 7},
+     "result": {"summary": "Reachable", "data": {"source": {"mode": "selected", "status": "validated", "interfaceIndex": 7, "interfaceName": "Ethernet", "interfaceDescription": "Intel NIC", "address": "192.0.2.10", "family": "ipv4", "nameResolution": "bound_dns", "dnsServer": "192.0.2.53"},
+       "checks": [{"name": "Ping", "status": "success", "rttMs": 1.23456, "detail": "ok", "extra": {"a": 1}}, {"name": "DNS", "status": "failed", "detail": "timeout", "time": "2026-12-05T15:00:01Z"}],
+       "long": "a\nb", "lossPercent": 0.0004, "empty": [], "flags": [true, false, null]}},
+     "events": [{"time": "2026-12-05T15:00:00.1Z", "level": "info", "message": "Started"}, {"time": "bad", "level": "warning", "message": "Odd", "data": {"type": "note", "value": 3}}]},
+    {"id": "b", "tool": "discover", "target": "192.0.2.0/24", "status": "running", "started": "2026-12-05T15:10:00Z",
+     "result": {"data": {"scope": "subnet", "hosts": [{"address": "192.0.2.20", "hostname": "printer", "responded": true, "latencyMs": 2.5, "mac": "00:00:5e:00:53:01", "vendor": "ICANN", "openPorts": [80, 443], "time": "2026-12-05T15:10:05Z"}, {"address": "192.0.2.3", "responded": false, "status": "cancelled"}], "scanned": 254}},
+     "events": [{"time": "2026-12-05T15:10:01Z", "level": "info", "message": "Progress", "data": {"type": "progress", "value": {"done": 10, "total": 254}}}]},
+    {"id": "c", "tool": "ping", "target": "example.com", "status": "failed", "error": "Host unreachable", "started": "2026-12-05T15:20:00Z", "finished": "2026-12-05T15:22:10Z",
+     "sampleStatistics": {"sent": 3, "received": 0, "lossPercent": 100},
+     "events": [{"time": "2026-12-05T15:20:01Z", "level": "error", "message": "No reply", "data": {"type": "sample", "value": {"sequence": 1, "status": "timeout", "rttMs": null}}}]},
+    {"id": "d", "tool": "routes", "status": "completed", "started": "0001-01-01T00:00:00Z", "result": {"summary": "3 routes"}}
+  ]
+}
