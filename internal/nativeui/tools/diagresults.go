@@ -638,6 +638,9 @@ type kvGrid struct {
 	hover int
 	// SpanLast lets an odd last item take the whole row (grid-column:1/-1).
 	SpanLast bool
+	// Compact is the local network page's grid: no copy-button minimum
+	// height, so a one-line cell is 54 px.
+	Compact bool
 }
 
 var (
@@ -666,6 +669,22 @@ func kvGridOf(items [][2]string) *kvGrid {
 	return g
 }
 
+// valTop is where a value starts in its cell: the local network page's
+// compact grid (.local-kv) puts it 1 px higher, under a 13 px label line.
+func (g *kvGrid) valTop() float64 {
+	if g.Compact {
+		return 10 + 13 + 4
+	}
+	return 10 + 15 + 3
+}
+
+func (g *kvGrid) copyLift() float64 {
+	if g.Compact {
+		return 3
+	}
+	return 0
+}
+
 func (g *kvGrid) colW(w float64) float64 { return (w - 2 - 1) / 2 }
 
 func (g *kvGrid) valW(i int, cw float64) float64 {
@@ -678,6 +697,9 @@ func (g *kvGrid) valW(i int, cw float64) float64 {
 
 func (g *kvGrid) cellH(x *ui.Ctx, i int, cw float64) float64 {
 	h := g.vals[i].Measure(x, ui.Size{W: g.valW(i, cw), H: math.Inf(1)}).H
+	if g.Compact {
+		return 10 + 13 + 4 + h + 10
+	}
 	if valueCopyable(g.items[i][0], g.items[i][1]) {
 		h = math.Max(h, 22)
 	}
@@ -734,7 +756,7 @@ func (g *kvGrid) Layout(x *ui.Ctx, r ui.Rect) {
 				w = 2*cw + 1
 			}
 			g.rects = append(g.rects, ui.Rect{X: cx, Y: y, W: w, H: rh})
-			g.vals[i].Layout(x, ui.Rect{X: cx + 12, Y: y + 10 + 15 + 3, W: g.valW(i, w), H: rh - 38})
+			g.vals[i].Layout(x, ui.Rect{X: cx + 12, Y: y + g.valTop(), W: g.valW(i, w), H: rh - g.valTop() - 10})
 		}
 		y += rh + 1
 	}
@@ -748,7 +770,7 @@ func (g *kvGrid) box() ui.Rect {
 
 func (g *kvGrid) copyRect(i int) ui.Rect {
 	c := g.rects[i]
-	return ui.Rect{X: c.X + c.W - 12 - 22, Y: c.Y + 10 + 15 + 3, W: 22, H: 22}
+	return ui.Rect{X: c.X + c.W - 12 - 22, Y: c.Y + g.valTop() - g.copyLift(), W: 22, H: 22}
 }
 
 func (g *kvGrid) Paint(x *ui.Ctx, c ui.Canvas) {
