@@ -25,16 +25,18 @@ func init() {
 		Build:       func(s *app.Shell) ui.Widget { return pageScroll(newOverview(envOf(s)).root) },
 		Actions: func(s *app.Shell) ui.Widget {
 			e := envOf(s)
-			cust := ui.NewButton("Customize", "settings", ui.BtnDefault, func() { openOverviewCustomize(e) })
+			cust := newXbtn("Customize", "settings", "ghost", 12, 10, 30, func() { openOverviewCustomize(e) })
+			cust.Gap = 6
 			cust.Tooltip = "Choose which Overview sections are shown and their order"
-			refresh := ui.NewButton("Refresh", "refresh", ui.BtnDefault, func() {
+			refresh := newXbtn("Refresh", "refresh", "ghost", 12, 10, 30, func() {
 				e.app.RefreshSystem(nil)
 				e.app.Jobs.PollSoon()
 				if o := overviews[e]; o != nil {
 					o.loadExtras(true)
 				}
 			})
-			return ui.HBox(8, cust, refresh)
+			refresh.Gap = 6
+			return ui.HBox(6, cust, refresh)
 		},
 	})
 }
@@ -107,6 +109,7 @@ type overview struct {
 
 	sections map[string]ui.Widget
 	arranged string
+	target   *overviewTarget
 
 	// stats
 	computer, computerFoot, active, activeFoot, ipv4, ipv4Foot, diag, diagFoot *ui.Label
@@ -136,7 +139,11 @@ func newOverview(e *env) *overview {
 	overviews[e] = o
 	o.body = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	o.warnings = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
-	o.root = pageRoot(o.body, o.warnings)
+	o.target = newOverviewTarget(e)
+	targetBox := ui.VBox(0, o.target.w)
+	targetBox.Align = ui.AlignStretch
+	targetBox.Style.Padding = ui.Insets{Bottom: 20}
+	o.root = pageRoot(targetBox, o.body, o.warnings)
 
 	o.sections["stats"] = o.buildStats()
 	o.sections["network"] = o.buildNetwork()
@@ -148,6 +155,9 @@ func newOverview(e *env) *overview {
 
 	e.app.SubscribeSystem(o.refreshSystem)
 	e.app.Jobs.Subscribe(o.refreshJobs)
+	// The engine's connection state arrives with the jobs: the active
+	// adapter count waits for it (online ? up.length : '-').
+	e.app.Jobs.Subscribe(o.refreshSystem)
 	e.app.State.Subscribe("overviewLayout", o.arrange)
 	o.root.onLayout = func(*ui.Ctx) {
 		if o.e.shell.Active == "overview" {
@@ -977,7 +987,7 @@ func newPublicIPPanel(e *env) *publicIPPanel {
 	msg := &ui.Box{Node: ui.Node{Children: []ui.Widget{p.message}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Top: 5, Left: 43}}}
 	p.messageBox = msg
 	b := infoCard(ui.Sym(13, 16), main, foot, msg)
-	p.w = &ui.Box{Node: ui.Node{Children: []ui.Widget{b}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Bottom: 14}}}
+	p.w = &ui.Box{Node: ui.Node{Children: []ui.Widget{b}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Bottom: 2}}}
 	p.render()
 	return p
 }

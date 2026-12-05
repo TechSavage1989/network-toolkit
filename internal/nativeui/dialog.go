@@ -21,6 +21,24 @@ type Dialog struct {
 	ui                            *UI
 	// OnClose runs when the dialog is dismissed (Escape, Close or a footer action that calls Close).
 	OnClose func()
+	// Top, when set, places the dialog that far from the window's top
+	// instead of centring it (the command palette's clamp(34px,9vh,100px)).
+	Top func(winH float64) float64
+	// closeText replaces the × with a bordered "Close" button
+	// (.ux-command-close); see UseCloseText.
+	closeText *Button
+}
+
+// UseCloseText shows a text Close button in the header instead of the ×.
+func (d *Dialog) UseCloseText(text string) {
+	b := NewButton(text, "", BtnDefault, func() { d.Close() })
+	b.Small = true
+	d.closeText = b
+	for i, c := range d.Children {
+		if c == Widget(d.close) {
+			d.Children[i] = b
+		}
+	}
 }
 
 // NewDialog builds a dialog; call Show to open it.
@@ -84,7 +102,12 @@ func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 
 func (d *Dialog) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
-	d.close.Layout(x, Rect{r.Right() - d.padX() - 30, r.Y + (d.headH()-30)/2, 30, 30})
+	if d.closeText != nil {
+		s := MeasureOf(x, d.closeText, Size{r.W, math.Inf(1)})
+		d.closeText.Layout(x, Rect{r.Right() - d.padX() - s.W, r.Y + (d.headH()-s.H)/2, s.W, s.H})
+	} else {
+		d.close.Layout(x, Rect{r.Right() - d.padX() - 30, r.Y + (d.headH()-30)/2, 30, 30})
+	}
 	footH := 0.0
 	if len(d.Foot) > 0 {
 		footH = MeasureOf(x, d.foot, Size{r.W, math.Inf(1)}).H
@@ -123,7 +146,12 @@ func (d *Dialog) Show(x *Ctx) {
 	d.ov.Place = func(x *Ctx, win Rect) Rect {
 		s := d.Measure(x, Size{win.W - 40, win.H})
 		s.H = math.Min(s.H, win.H*0.9)
-		return Rect{math.Round((win.W - s.W) / 2), math.Round((win.H - s.H) / 2), s.W, s.H}
+		y := math.Round((win.H - s.H) / 2)
+		if d.Top != nil {
+			y = math.Round(d.Top(win.H))
+			s.H = math.Min(s.H, win.H-y-20)
+		}
+		return Rect{math.Round((win.W - s.W) / 2), y, s.W, s.H}
 	}
 	d.ui = x.UI
 	x.UI.Open(d.ov)

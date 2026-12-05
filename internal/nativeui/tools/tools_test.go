@@ -137,7 +137,7 @@ func TestOverviewShowsTheComputerAndItsNetwork(t *testing.T) {
 		return strings.Contains(s, "LAB-PC") && strings.Contains(s, "DHCP server 192.0.2.2") && strings.Contains(s, "203.0.113.7") && strings.Contains(s, "Ping")
 	})
 	s := h.painted()
-	for _, want := range []string{"Computer", "Active adapters", "Local IPv4", "192.0.2.25", "Mask 255.255.255.0 (/24) · Ethernet - Example Adapter",
+	for _, want := range []string{"Current target", "Enter to run", "Run device check", "Source interface", "Computer", "Active adapters", "Local IPv4", "192.0.2.25", "Mask 255.255.255.0 (/24) · Ethernet - Example Adapter",
 		"Default gateways", "Configured DNS servers", "DHCP server", "Public IP", "IPv4 detected", "No IPv6 route.",
 		"Scan a local network", "Network adapters", "On LAB-PC", "Recent activity", "192.0.2.10", "View"} {
 		if !strings.Contains(s, want) {

@@ -72,6 +72,17 @@ type settingRowW struct {
 	ui.Node
 	text    *ui.Box
 	control ui.Widget
+	// padY replaces settingPadY (the help sheet's rows are 12 px); center
+	// puts the text in the middle of a taller control (.ux-help-row).
+	padY   float64
+	center bool
+}
+
+func (r *settingRowW) pad() float64 {
+	if r.padY > 0 {
+		return r.padY
+	}
+	return settingPadY
 }
 
 const settingPadY, settingGap = 9.0, 12.0
@@ -90,7 +101,7 @@ func (r *settingRowW) Measure(x *ui.Ctx, a ui.Size) ui.Size {
 		tw -= settingGap
 	}
 	ts := ui.MeasureOf(x, r.text, ui.Size{W: tw, H: math.Inf(1)})
-	return ui.Size{W: a.W, H: math.Max(ts.H, cs.H) + 2*settingPadY + 1}
+	return ui.Size{W: a.W, H: math.Max(ts.H, cs.H) + 2*r.pad() + 1}
 }
 
 func (r *settingRowW) Layout(x *ui.Ctx, b ui.Rect) {
@@ -99,11 +110,15 @@ func (r *settingRowW) Layout(x *ui.Ctx, b ui.Rect) {
 	tw := b.W - cs.W
 	if cs.W > 0 {
 		tw -= settingGap
-		inner := b.H - 2*settingPadY - 1
-		r.control.Layout(x, ui.Rect{X: b.X + b.W - cs.W, Y: b.Y + settingPadY + (inner-cs.H)/2, W: cs.W, H: cs.H})
+		inner := b.H - 2*r.pad() - 1
+		r.control.Layout(x, ui.Rect{X: b.X + b.W - cs.W, Y: b.Y + r.pad() + (inner-cs.H)/2, W: cs.W, H: cs.H})
 	}
 	ts := ui.MeasureOf(x, r.text, ui.Size{W: tw, H: math.Inf(1)})
-	r.text.Layout(x, ui.Rect{X: b.X, Y: b.Y + settingPadY, W: tw, H: ts.H})
+	y := b.Y + r.pad()
+	if r.center {
+		y += (b.H - 2*r.pad() - 1 - ts.H) / 2
+	}
+	r.text.Layout(x, ui.Rect{X: b.X, Y: y, W: tw, H: ts.H})
 }
 
 func (r *settingRowW) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -300,10 +315,10 @@ func (s *settingsDialog) buildGeneral() {
 	e := s.e
 	label := ui.NewTextField("Client, location or ticket number", func(v string) { e.app.State.Set("reportLabel", v) })
 	label.SetValue(e.app.State.String("reportLabel", ""))
-	label.Height, label.FontSize = 34, 12
+	label.Height, label.FontSize = 32, 12
 	kids := []ui.Widget{
 		formField("Default report label", label, ""),
-		marginTop(notice("", "info", "", "Preferences, saved targets, and connection profiles are stored in the app data folder. Diagnostic results stay in the current session until you export them."), 12),
+		marginTop(notice("", "info", "", "Preferences, saved targets, and connection profiles are stored in the app data folder. Diagnostic results stay in the current session until you export them."), 2),
 	}
 	if raw, ok := e.app.Status["storageWritable"]; ok && string(raw) == "false" {
 		kids = append(kids, marginTop(notice("warn", "alert", "", "The app data folder is not writable. Settings may not persist. Choose a writable data location below."), 12))
@@ -587,7 +602,7 @@ func (s *settingsDialog) loadStorage() {
 
 func (s *settingsDialog) renderStorage() {
 	e := s.e
-	kids := []ui.Widget{h3("App data location"), marginTop(helpLine("Preferences, saved targets and connections, trusted SSH keys, vendor updates, window positions, and browser cache use the app data folder."), 6)}
+	kids := []ui.Widget{ui.Text("App data location", 11, ui.WeightSemibold, ui.ToneText), marginTop(helpLine("Preferences, saved targets and connections, trusted SSH keys, vendor updates, window positions, and browser cache use the app data folder."), 6)}
 	info := storageUI.info
 	online := e.app.Jobs.Online()
 	if info == nil {
@@ -603,7 +618,9 @@ func (s *settingsDialog) renderStorage() {
 	if info.RestartRequired {
 		items = append(items, [2]string{"Next launch", orText(info.NextRootDir, info.DefaultDir)})
 	}
-	kids = append(kids, marginTop(kvGridOf(items), 8))
+	grid := kvGridOf(items)
+	grid.Compact = true
+	kids = append(kids, marginTop(grid, 8))
 	if info.Explicit {
 		kids = append(kids, marginTop(notice("info", "info", "", "This run uses an explicit data directory. Relaunch without the directory override to change the default location."), 2))
 	}
@@ -613,7 +630,7 @@ func (s *settingsDialog) renderStorage() {
 		draft = *storageUI.draft
 	}
 	path.SetValue(draft)
-	path.Height, path.FontSize, path.ReadOnly = 34, 12, disabled
+	path.Height, path.FontSize, path.ReadOnly = 32, 12, disabled
 	copyBox := ui.NewCheckbox("Copy current saved settings", storageUI.copy, func(v bool) { storageUI.copy = v })
 	copyBox.Disabled = disabled
 	copyRow := stack(3, copyBox, &ui.Label{Text: "Copies profiles, trusted keys, vendor updates, window positions, and Text Editor tabs kept for the next launch. Existing app files at the destination are not overwritten. Live browser cache is not copied.", Size: 11, Tone: ui.ToneMuted, Wrap: true, LineHeight: 1.45})

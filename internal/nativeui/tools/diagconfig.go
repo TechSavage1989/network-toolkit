@@ -33,6 +33,9 @@ type diagConfig struct {
 	sections []*diagSection
 	syncs    []func()
 	inputs   map[string]ui.Widget
+	// idleHint shows the automatic-routing hint, which the Overview's
+	// target bar shows and the diagnostic configuration keeps off screen.
+	idleHint bool
 }
 
 func newDiagConfig(p *diagPage) *diagConfig {
@@ -208,6 +211,8 @@ func (c *diagConfig) syncSource() {
 		c.srcHint.Text, c.srcHint.Tone = msg, ui.ToneWarn
 	case src != nil:
 		c.srcHint.Text, c.srcHint.Tone = "Shared across diagnostics. Probes and DNS queries use this source; edits apply to the next run.", ui.ToneFaint
+	case c.idleHint:
+		c.srcHint.Text, c.srcHint.Tone = "Uses the system routing table. Select an adapter and IP to choose the source for diagnostic probes.", ui.ToneFaint
 	default:
 		// The web page keeps this hint off screen (.source-hint is clipped).
 		c.srcHint.Text = ""
