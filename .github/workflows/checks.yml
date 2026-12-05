@@ -805,7 +805,10 @@ jobs:
           retention-days: 7
 
   windows-terminal:
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'TechSavage1989/network-toolkit' && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-terminal') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    # Always a GitHub runner, whatever NTK_SERVER2025_JOBS lists: this job records
+    # real packets with netsh trace (TestPacketNetshTraceCapture), which needs a
+    # clean machine, and it failed on the Server 2025 runner (main run 47546465994).
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
