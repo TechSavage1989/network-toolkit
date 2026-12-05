@@ -159,7 +159,7 @@ func newCapturePrefs(p *capturePage) *capturePrefs {
 	}
 	c.store = appstate.Of(p.shell.Engine, p.shell.Post).State
 	c.read()
-	for _, key := range []string{"packetMapSettings", "packetDetails", "packetInsightsOpen"} {
+	for _, key := range []string{"packetMapSettings", "packetDetails", "packetInsightsOpen", "resultTimePreferences"} {
 		c.store.Subscribe(key, func() {
 			c.read()
 			if p.packets == nil {
@@ -183,6 +183,7 @@ func (c *capturePrefs) read() {
 		c.details = normalizeDetailPrefs(raw)
 	}
 	c.insights = c.store.Bool("packetInsightsOpen", true)
+	setResultTimePreferences(c.store.Raw("resultTimePreferences"))
 }
 
 func (c *capturePrefs) saveMaps() {

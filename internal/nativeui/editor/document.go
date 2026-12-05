@@ -71,6 +71,10 @@ type Document struct {
 	Caret, Anchor Pos
 	ScrollY       float64
 	ScrollX       float64
+	// The wrapped view's top: a line and how far the view is past its top
+	// (padTop included).
+	wrapLine int64
+	wrapPx   float64
 
 	backend Backend
 	post    func(func())

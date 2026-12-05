@@ -102,6 +102,7 @@ func (e *Editor) readPreferences() {
 	}
 	// Controls.
 	e.wrap.Checked, e.syntax.Checked = e.wordWrap, e.highlight
+	e.view.SetWrap(e.wordWrap)
 	e.indent.Value = strconv.Itoa(indent)
 	e.setIndent(e.indent.Value)
 	e.fontSize.SetValue(strconv.Itoa(font))
