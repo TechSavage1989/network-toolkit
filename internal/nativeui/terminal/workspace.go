@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	ui "networktoolkit/internal/nativeui"
@@ -27,6 +28,16 @@ type session struct {
 	startup int
 	out     *outState
 	serial  *serialLines
+	// Linked windows (detach.go): lastSeq is the last output event shown
+	// (entry.lastOutputSeq); busy moves the session; awaiting waits for the
+	// engine to accept a returned display; restoring writes a snapshot;
+	// viewNote is the notice of a moved session; outRev counts output and
+	// snapRev is the outRev of the last checkpoint.
+	lastSeq         uint64
+	busy, awaiting  bool
+	restoring       bool
+	viewNote        string
+	outRev, snapRev uint64
 }
 
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
@@ -51,6 +62,7 @@ type Workspace struct {
 
 	panel         *ui.Box
 	layoutSel     *ui.Select
+	layoutHelp    *ibtn
 	detach        *btn
 	findB         *ibtn
 	copyB         *ibtn
@@ -83,18 +95,22 @@ type Workspace struct {
 	credHooked    bool
 	// revisions are the engine's ownership revisions (terminalSessionRevision).
 	revisions   map[string]uint64
+	revMu       sync.Mutex
 	pasteStarts map[string]*pasteStart
 	cons        consoleBar
 	serialUI    serialBar
+	dv          detachState
 }
 
 func init() {
 	// The main window's File Transfer page shows a session's files.
 	OpenSFTPTool = app.OpenSFTPSession
+	OpenFTPEntry = app.OpenFTPLibraryEntry
 	app.Register("terminal", app.Page{
-		Title:     "Terminal",
-		FullBleed: true,
-		Build:     func(s *app.Shell) ui.Widget { return NewWorkspace(s) },
+		Title:      "Terminal",
+		FullBleed:  true,
+		OwnHeading: true,
+		Build:      func(s *app.Shell) ui.Widget { return NewWorkspace(s) },
 	})
 }
 
@@ -102,12 +118,17 @@ func init() {
 func NewWorkspace(s *app.Shell) *Workspace {
 	w := &Workspace{shell: s, sessions: map[string]*session{}, actionBtns: map[string]*btn{}, paneMax: -1, connectPane: -1}
 	w.app = appstate.Of(s.Engine, s.Post)
-	w.api = API{E: s.Engine}
+	workspaces[s] = w
+	w.api = API{E: s.Engine, Rev: w.revision}
 	// Bindings of kind "terminal" (SFTP drags, editor files) carry the
 	// session's ownership revision.
 	app.TerminalRevision = func(id string) uint64 { return w.revision(id) }
 	w.Axis, w.Align, w.Gap = ui.AxisRow, ui.AlignStretch, 6
 	w.Grow = 1
+	if v := s.View(); v != nil && v.Kind == app.ViewTerminal {
+		vi := *v
+		w.dv.view = &vi
+	}
 	w.build()
 	if s.Engine != nil {
 		w.feed = NewFeed(s.Engine, s.Post)
@@ -116,7 +137,15 @@ func NewWorkspace(s *app.Shell) *Workspace {
 			w.feedErr = msg
 			w.sync()
 		}
-		w.feed.Start()
+		if w.detached() {
+			// The feed starts once the transferred display is restored.
+			s.BeforeClose = append(s.BeforeClose, w.beforeClose)
+			w.applyViewMode()
+			w.initDetached()
+		} else {
+			w.feed.Start()
+			w.startViews()
+		}
 	}
 	w.sync()
 	w.mac.render()
@@ -155,8 +184,9 @@ func (w *Workspace) build() {
 	w.layoutSel.Small = true
 	w.layoutSel.Label = "Terminal pane layout"
 	layoutHelp := newIbtn("info", "Pane shortcuts", func() { w.paneHelp() })
-	w.detach = newBtn("Detach", "maximize", kindGhost, nil)
-	w.detach.Tooltip = "Move the terminal workspace to its own linked window"
+	w.layoutHelp = layoutHelp
+	w.detach = newBtn("Detach", "maximize", kindGhost, func() { w.moveWindow() })
+	w.detach.Tooltip = "Detached workspaces are available in the Windows application."
 	w.detach.Disabled = true
 	w.topB = newIbtn("arrowUp", "Scroll to top", func() { w.withView(func(v *View) { v.ScrollToTop() }) })
 	w.bottomB = newIbtn("arrowDown", "Scroll to bottom", func() { w.withView(func(v *View) { v.ScrollToBottom() }) })
@@ -169,7 +199,13 @@ func (w *Workspace) build() {
 		w.mac.renderComposer()
 	})
 	w.composerT.Tooltip = "Show or hide the command bar. Press again to hide it."
-	w.settingsT = newBtn("Settings", "settings", kindGhost, func() { w.toggleSettings() })
+	w.settingsT = newBtn("Settings", "settings", kindGhost, func() {
+		if w.single() {
+			w.displaySettings()
+			return
+		}
+		w.toggleSettings()
+	})
 	w.mac = newMacroUI(w)
 	w.files = newSFTPUI(w)
 	w.composer = w.mac.buildComposer()
@@ -178,6 +214,11 @@ func (w *Workspace) build() {
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
+	// A narrow window's Show navigation and Search come first
+	// (.terminal-command-start>#mobileMenu); hidden in a wide window.
+	if nav := w.shell.NavSlot(); nav != nil {
+		cmdbar.Children = append([]ui.Widget{nav}, cmdbar.Children...)
+	}
 	w.layoutSel.FixedW = 145
 
 	// Command composer (Command bar).
@@ -373,11 +414,16 @@ func (w *Workspace) apply(b *Batch) {
 			w.syncConsole()
 		}
 	}()
-	w.noteOwners(b.View)
+	w.receiveViewState(b.View)
 	for _, info := range b.Sessions {
-		w.upsert(info)
+		if w.wanted(info.ID) {
+			w.upsert(info)
+		}
 	}
 	for _, ev := range b.Events {
+		if ev.Seq <= w.dv.feedAfter && !b.Reset {
+			continue
+		}
 		s := w.sessions[ev.SessionID]
 		if ev.Type == "status" && ev.Session != nil && ev.Session.State == "removed" {
 			w.drop(ev.SessionID)
@@ -387,11 +433,19 @@ func (w *Workspace) apply(b *Batch) {
 			continue
 		}
 		if ev.Type == "output" && len(ev.Data) > 0 {
+			if !w.shown(s) || s.restoring || s.awaiting || ev.Seq <= s.lastSeq {
+				continue
+			}
+			s.lastSeq = ev.Seq
+			s.outRev++
 			s.view.Write(w.x, ev.Data)
 			s.out.observe(ev.Data)
 			w.schedulePager(s)
 			outputSeen = true
 		}
+	}
+	if b.Next > 0 {
+		w.dv.feedAfter = b.Next
 	}
 	if b.Reset {
 		live := map[string]bool{}
@@ -419,6 +473,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		s.view = NewView(w.look(), w.termOptions())
 		s.view.SetColoring(w.coloring(info.Type, s.view.Look()))
 		s.input = NewInput(w.shell.Engine, w.shell.Post, info.ID)
+		s.input.Rev = w.revision
 		s.input.OnChange = func() { w.sync() }
 		id := info.ID
 		s.view.OnInput = func(data, origin string) {
@@ -529,7 +584,7 @@ func (w *Workspace) openSFTP() {
 
 // send is enqueueTerminalInput.
 func (w *Workspace) send(s *session, data, origin string) {
-	if s == nil || s.info.State != "connected" || data == "" {
+	if s == nil || s.info.State != "connected" || data == "" || s.busy || !w.canMutate(s) {
 		return
 	}
 	if s.info.Type == "serial" && data == "\r" {
@@ -578,7 +633,7 @@ func (w *Workspace) resized(id string, cols, rows int) {
 	}
 	cols, rows = clamp(cols, 2, 500), clamp(rows, 2, 300)
 	s.view.ResizeEmulator(cols, rows)
-	if s.info.State != "connected" || s.lastSize == [2]int{cols, rows} {
+	if s.info.State != "connected" || s.lastSize == [2]int{cols, rows} || !w.canMutate(s) {
 		return
 	}
 	if s.resize != nil {
@@ -870,13 +925,17 @@ func (w *Workspace) sync() {
 	if !has && !w.find.Hidden {
 		w.find.Hidden, w.findB.Selected = true, false
 	}
-	liveNow := has && live(s.info.State) && s.info.State != "disconnecting"
+	mut := has && w.canMutate(s) && !s.busy
+	liveNow := mut && live(s.info.State) && s.info.State != "disconnecting"
+	if has && !mut {
+		w.pasteB.Disabled = true
+	}
 	for id, b := range w.actionBtns {
 		switch id {
 		case "disconnect", "disconnect-more", "ctrlc", "ctrld", "ctrlz":
 			b.Disabled = !liveNow
 		case "reconnect", "reconnect-more":
-			b.Disabled = !has || live(s.info.State)
+			b.Disabled = !mut || live(s.info.State)
 		case "sftp":
 			b.Disabled = !has || !sftpEligible(s)
 		default:
@@ -914,6 +973,9 @@ func (w *Workspace) sync() {
 	if w.feedErr != "" {
 		notes = append(notes, ui.Notice("alert", w.feedErr, ui.ToneWarn))
 	}
+	if msg := w.viewNotice(s); msg != "" {
+		notes = append(notes, ui.Notice("info", msg, ui.ToneAccent))
+	}
 	if has && s.input.Err != nil {
 		msg := s.input.Err.Error() + " " + groupDigits(uint64(s.input.Queued())) + " bytes are still queued locally."
 		if s.info.State == "connected" {
@@ -933,6 +995,7 @@ func (w *Workspace) sync() {
 	w.syncPrompt()
 	w.syncConsole()
 	w.syncSerial()
+	w.syncDetach()
 	w.sidebar.sync()
 }
 
@@ -1138,11 +1201,19 @@ func (w *Workspace) noteOwners(raw json.RawMessage) {
 	if json.Unmarshal(raw, &v) != nil {
 		return
 	}
-	w.revisions = map[string]uint64{}
+	next := map[string]uint64{}
 	for id, o := range v.Owners {
-		w.revisions[id] = o.Revision
+		next[id] = o.Revision
 	}
+	w.revMu.Lock()
+	w.revisions = next
+	w.revMu.Unlock()
 }
 
-// revision is terminalSessionRevision(id): 0 until a session has moved.
-func (w *Workspace) revision(id string) uint64 { return w.revisions[id] }
+// revision is terminalSessionRevision(id): 0 until a session has moved. It
+// is read by requests running off the window thread too.
+func (w *Workspace) revision(id string) uint64 {
+	w.revMu.Lock()
+	defer w.revMu.Unlock()
+	return w.revisions[id]
+}

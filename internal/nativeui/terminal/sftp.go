@@ -210,6 +210,9 @@ func (f *sftpUI) live(m *sftpModel) bool { return m != nil && f.models[m.id] == 
 
 func (f *sftpUI) post(ctx context.Context, body map[string]any, out any) error {
 	body["protocol"] = "ssh"
+	if id, ok := body["sessionId"].(string); ok && id != "" {
+		ctx = ownedCtx(ctx, f.w.revision, id)
+	}
 	return f.w.api.E.Post(ctx, "/api/remote-browser", body, out)
 }
 

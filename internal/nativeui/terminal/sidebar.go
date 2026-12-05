@@ -335,8 +335,13 @@ func (s *sidebar) sync() {
 	collapsed := s.w.store().Bool("terminalSidebarCollapsed", false)
 	// SFTP is offered only for a connected SSH terminal; without one the
 	// sidebar shows Saved (activeTab).
-	files := s.w.files != nil && s.w.files.available()
+	files := s.w.files != nil && s.w.files.available() && !s.w.single()
 	s.railBtn["files"].Hidden = !files
+	// A one-session window keeps only Macros (DETACHED_TERMINAL).
+	s.railBtn["saved"].Hidden, s.railBtn["recent"].Hidden = s.w.single(), s.w.single()
+	if s.w.single() {
+		s.tab = "macros"
+	}
 	if s.tab == "files" && !files {
 		s.tab = "saved"
 		_ = s.w.store().Set("terminalSidebarTab", "saved")
@@ -373,7 +378,7 @@ func (s *sidebar) sync() {
 		items = s.w.recent()
 	}
 	q := strings.ToLower(strings.TrimSpace(s.search.Value))
-	sig := s.tab + "|" + q + "|" + s.folder + "|" + string(s.w.store().Raw("terminalProfiles")) + string(s.w.store().Raw("terminalRecent")) + string(s.w.store().Raw("ftpProfiles"))
+	sig := s.tab + "|" + q + "|" + s.folder + "|" + string(s.w.store().Raw("terminalProfiles")) + string(s.w.store().Raw("terminalRecent")) + string(s.w.store().Raw("ftpProfiles")) + string(s.w.store().Raw("ftpRecent"))
 	if sig == s.sig {
 		return
 	}
@@ -391,8 +396,12 @@ func (s *sidebar) sync() {
 		count++
 		rows = append(rows, &libRow{s: s, kind: s.tab, p: p})
 	}
+	ftp := s.ftpSection(s.tab, q, s.folder)
+	if s.tab == "saved" && OpenFTPEntry != nil {
+		count += len(s.w.ftpItems("saved"))
+	}
 	s.section.title, s.section.count = titles[s.tab], count
-	if len(rows) == 0 && s.tab != "macros" {
+	if len(rows) == 0 && len(ftp) == 0 && s.tab != "macros" {
 		msg := "Save a connection to open it here."
 		if s.tab == "recent" {
 			msg = "Connections you open appear here."
@@ -403,7 +412,7 @@ func (s *sidebar) sync() {
 		l := hint(msg)
 		rows = append(rows, &ui.Box{Node: ui.Node{Children: []ui.Widget{l}}, Style: ui.Style{Padding: ui.Sym(10, 6)}})
 	}
-	s.rows.Children = rows
+	s.rows.Children = append(rows, ftp...)
 }
 
 // railTab is .terminal-sidebar-tab: 42x65, icon over a 9 px label.
