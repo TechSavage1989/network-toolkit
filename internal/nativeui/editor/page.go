@@ -171,7 +171,7 @@ func (e *Editor) buildOptions() {
 	}
 	e.eol = optSelect(opts("LF", "LF", "CRLF", "CRLF", "CR", "CR"), "LF", 60, func(v string) { e.setFormat(func(f *Format) { f.EOL = v }) })
 	e.indent = optSelect(opts("4", "4 spaces", "2", "2 spaces", "0", "Tabs"), "4", 80, e.setIndent)
-	e.wrap = newOptCheck("Wrap", false, func(on bool) { e.wordWrap = on; e.keepPreferences() })
+	e.wrap = newOptCheck("Wrap", false, func(on bool) { e.wordWrap = on; e.view.SetWrap(on); e.invalidate(); e.keepPreferences() })
 	e.syntax = newOptCheck("Highlight", true, func(on bool) { e.highlight = on; e.keepPreferences() })
 	langs := []ui.Option{{Value: "", Text: "Auto"}}
 	for _, l := range syntax.Languages() {

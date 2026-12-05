@@ -37,34 +37,15 @@ func (r *Regexp) Groups() int { return r.re.groups }
 // and returns the start and end of the match and of every group, -1 for a
 // group that did not take part; nil when there is none. steps limits the
 // work (0: the engine's own budget); past it the error is ErrTooSlow.
-func (r *Regexp) Exec(text []rune, from, steps int) (out []int, err error) {
+func (r *Regexp) Exec(text []rune, from, steps int) ([]int, error) {
 	re := r.re
-	m := &matcher{re: re, text: text, caps: make([]int, 2*(re.groups+1)), limit: steps}
-	defer func() {
-		if v := recover(); v != nil {
-			if v != errBudget {
-				panic(v)
-			}
-			out, err = nil, ErrTooSlow
-		}
-	}()
-	for s := from; s <= len(text); s++ {
-		if re.bol && s > 0 && !(re.multiline && lineTerm(text[s-1])) {
-			continue
-		}
-		if re.first != nil && (s >= len(text) || !re.first.has(text[s], re.icase)) {
-			continue
-		}
-		for i := range m.caps {
-			m.caps[i] = -1
-		}
-		if re.root.match(m, s, func(i int) bool {
-			out = append([]int(nil), m.caps...)
-			out[0], out[1] = s, i
-			return true
-		}) {
-			return out, nil
-		}
+	m := re.matcher(text, steps)
+	defer re.release(m)
+	if m.search(from) {
+		return append([]int(nil), m.caps...), nil
+	}
+	if m.dead {
+		return nil, ErrTooSlow
 	}
 	return nil, nil
 }

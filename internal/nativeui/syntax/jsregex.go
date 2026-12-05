@@ -9,13 +9,17 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"unicode"
 )
 
 // regex is a compiled JavaScript regular expression (flags i and m; Prism's
 // grammars use no others). Positions are rune indexes.
 type regex struct {
-	root      node
+	root      node // the syntax tree (kept for the reference engine in tests)
+	prog      []inst
+	regs      int
+	pool      sync.Pool
 	groups    int
 	icase     bool
 	multiline bool
@@ -27,90 +31,7 @@ type regex struct {
 // errBudget stops a match that backtracks too long (the worker's timeout).
 var errBudget = errors.New("regular expression too slow")
 
-type matcher struct {
-	re    *regex
-	text  []rune
-	caps  []int
-	steps int
-	limit int // a smaller budget than stepBudget when set (Regexp.Exec)
-}
-
 const stepBudget = 20_000_000
-
-type cont func(i int) bool
-
-type node interface {
-	match(m *matcher, i int, k cont) bool
-}
-
-// execAll finds the first match at or after from and returns the start
-// and end of the match and of every group (-1 for a group that did not
-// take part); nil when there is none or the budget ran out.
-func (re *regex) execAll(text []rune, from int) []int {
-	m := &matcher{re: re, text: text, caps: make([]int, 2*(re.groups+1))}
-	var out []int
-	func() {
-		defer func() {
-			if r := recover(); r != nil && r != errBudget {
-				panic(r)
-			}
-		}()
-		for s := from; s <= len(text) && out == nil; s++ {
-			for i := range m.caps {
-				m.caps[i] = -1
-			}
-			re.root.match(m, s, func(i int) bool {
-				out = append([]int(nil), m.caps...)
-				out[0], out[1] = s, i
-				return true
-			})
-		}
-	}()
-	return out
-}
-
-// exec finds the first match at or after from: start, end and group 1
-// (g1s, g1e; -1 when it did not take part).
-func (re *regex) exec(text []rune, from int) (start, end, g1s, g1e int, ok bool, err error) {
-	m := &matcher{re: re, text: text, caps: make([]int, 2*(re.groups+1))}
-	defer func() {
-		if r := recover(); r != nil {
-			if r == errBudget {
-				err = errBudget
-				ok = false
-				return
-			}
-			panic(r)
-		}
-	}()
-	for s := from; s <= len(text); s++ {
-		if re.bol && s > 0 && !(re.multiline && lineTerm(text[s-1])) {
-			continue
-		}
-		if re.first != nil && (s >= len(text) || !re.first.has(text[s], re.icase)) {
-			continue
-		}
-		for i := range m.caps {
-			m.caps[i] = -1
-		}
-		end := -1
-		if re.root.match(m, s, func(i int) bool { end = i; return true }) {
-			g1s, g1e = -1, -1
-			if re.groups >= 1 {
-				g1s, g1e = m.caps[2], m.caps[3]
-			}
-			return s, end, g1s, g1e, true, nil
-		}
-	}
-	return 0, 0, -1, -1, false, nil
-}
-
-func (m *matcher) step() {
-	m.steps++
-	if m.steps > stepBudget || m.limit > 0 && m.steps > m.limit {
-		panic(errBudget)
-	}
-}
 
 func lineTerm(r rune) bool { return r == '\n' || r == '\r' || r == 0x2028 || r == 0x2029 }
 
@@ -118,53 +39,39 @@ func isWord(r rune) bool {
 	return r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
 }
 
-// ---- nodes ----
+// ---- syntax tree (compiled to a program by vm.go) ----
+
+type node interface{}
 
 type seq []node
 
-func (s seq) match(m *matcher, i int, k cont) bool { return s.at(0, m, i, k) }
-func (s seq) at(n int, m *matcher, i int, k cont) bool {
-	if n == len(s) {
-		return k(i)
-	}
-	return s[n].match(m, i, func(j int) bool { return s.at(n+1, m, j, k) })
-}
-
 type alt []node
-
-func (a alt) match(m *matcher, i int, k cont) bool {
-	for _, n := range a {
-		if n.match(m, i, k) {
-			return true
-		}
-	}
-	return false
-}
 
 // single matches one character; char, class and dot are singles.
 type single interface {
-	node
-	one(m *matcher, r rune) bool
+	one(re *regex, r rune) bool
 }
 
 type char rune
 
-func (c char) one(m *matcher, r rune) bool {
+func (c char) one(re *regex, r rune) bool {
 	if rune(c) == r {
 		return true
 	}
-	return m.re.icase && fold(rune(c)) == fold(r)
-}
-func (c char) match(m *matcher, i int, k cont) bool {
-	m.step()
-	return i < len(m.text) && c.one(m, m.text[i]) && k(i+1)
+	return re.icase && fold(rune(c)) == fold(r)
 }
 
 // fold is the JavaScript case canonicalization of a non-Unicode regex
 // (toUpperCase, kept only when it stays one character outside ASCII→non-ASCII).
 func fold(r rune) rune {
+	if r < 128 {
+		if r >= 'a' && r <= 'z' {
+			return r - 32
+		}
+		return r
+	}
 	u := unicode.ToUpper(r)
-	if r >= 128 && u < 128 {
+	if u < 128 {
 		return r
 	}
 	return u
@@ -176,12 +83,37 @@ type class struct {
 	ranges []rng
 	subs   []*class
 	neg    bool
+	ready  bool      // ascii holds the answers below 128
+	ascii  [4]uint64 // bits 0-127: case-sensitive; 128-255: ignoring case
+}
+
+// prepare records the class's answers for ASCII characters.
+func (c *class) prepare() {
+	if c.ready {
+		return
+	}
+	for r := rune(0); r < 128; r++ {
+		if c.has(r, false) {
+			c.ascii[r>>6] |= 1 << (r & 63)
+		}
+		if c.has(r, true) {
+			c.ascii[2+r>>6] |= 1 << (r & 63)
+		}
+	}
+	c.ready = true
 }
 
 func (c *class) has(r rune, icase bool) bool {
+	if c.ready && r >= 0 && r < 128 {
+		k := r >> 6
+		if icase {
+			k += 2
+		}
+		return c.ascii[k]&(1<<(r&63)) != 0
+	}
 	in := c.raw(r)
 	if !in && icase {
-		for _, x := range []rune{unicode.ToLower(r), unicode.ToUpper(r), unicode.SimpleFold(r)} {
+		for _, x := range [...]rune{unicode.ToLower(r), unicode.ToUpper(r), unicode.SimpleFold(r)} {
 			if x != r && c.raw(x) {
 				in = true
 				break
@@ -205,95 +137,26 @@ func (c *class) raw(r rune) bool {
 	return false
 }
 
-func (c *class) one(m *matcher, r rune) bool { return c.has(r, m.re.icase) }
-func (c *class) match(m *matcher, i int, k cont) bool {
-	m.step()
-	return i < len(m.text) && c.has(m.text[i], m.re.icase) && k(i+1)
-}
+func (c *class) one(re *regex, r rune) bool { return c.has(r, re.icase) }
 
 type dot struct{}
 
-func (dot) one(m *matcher, r rune) bool { return m.re.dotAll || !lineTerm(r) }
-func (d dot) match(m *matcher, i int, k cont) bool {
-	m.step()
-	return i < len(m.text) && d.one(m, m.text[i]) && k(i+1)
-}
+func (dot) one(re *regex, r rune) bool { return re.dotAll || !lineTerm(r) }
 
 type bol struct{}
 
-func (bol) match(m *matcher, i int, k cont) bool {
-	if i == 0 || m.re.multiline && lineTerm(m.text[i-1]) {
-		return k(i)
-	}
-	return false
-}
-
 type eol struct{}
 
-func (eol) match(m *matcher, i int, k cont) bool {
-	if i == len(m.text) || m.re.multiline && lineTerm(m.text[i]) {
-		return k(i)
-	}
-	return false
-}
-
 type boundary bool // true: \B
-
-func (b boundary) match(m *matcher, i int, k cont) bool {
-	before := i > 0 && isWord(m.text[i-1])
-	after := i < len(m.text) && isWord(m.text[i])
-	if (before != after) != bool(b) {
-		return k(i)
-	}
-	return false
-}
 
 type group struct {
 	n    int
 	body node
 }
 
-func (g group) match(m *matcher, i int, k cont) bool {
-	os, oe := m.caps[2*g.n], m.caps[2*g.n+1]
-	if g.body.match(m, i, func(j int) bool {
-		ps, pe := m.caps[2*g.n], m.caps[2*g.n+1]
-		m.caps[2*g.n], m.caps[2*g.n+1] = i, j
-		if k(j) {
-			return true
-		}
-		m.caps[2*g.n], m.caps[2*g.n+1] = ps, pe
-		return false
-	}) {
-		return true
-	}
-	m.caps[2*g.n], m.caps[2*g.n+1] = os, oe
-	return false
-}
-
 type look struct {
 	neg  bool
 	body node
-}
-
-func (l look) match(m *matcher, i int, k cont) bool {
-	saved := append([]int(nil), m.caps...)
-	ok := l.body.match(m, i, func(int) bool { return true })
-	if l.neg {
-		copy(m.caps, saved)
-		if ok {
-			return false
-		}
-		return k(i)
-	}
-	if !ok {
-		copy(m.caps, saved)
-		return false
-	}
-	if k(i) {
-		return true
-	}
-	copy(m.caps, saved)
-	return false
 }
 
 // behind is a lookbehind: some start before i from which the body ends
@@ -303,38 +166,7 @@ type behind struct {
 	body node
 }
 
-func (b behind) match(m *matcher, i int, k cont) bool {
-	saved := append([]int(nil), m.caps...)
-	ok := false
-	for j := i; j >= 0 && !ok; j-- {
-		ok = b.body.match(m, j, func(e int) bool { return e == i })
-	}
-	if ok != b.neg && k(i) {
-		return true
-	}
-	copy(m.caps, saved)
-	return false
-}
-
 type backref int
-
-func (b backref) match(m *matcher, i int, k cont) bool {
-	s, e := m.caps[2*int(b)], m.caps[2*int(b)+1]
-	if s < 0 || e < 0 {
-		return k(i)
-	}
-	n := e - s
-	if i+n > len(m.text) {
-		return false
-	}
-	for j := 0; j < n; j++ {
-		a, c := m.text[s+j], m.text[i+j]
-		if a != c && !(m.re.icase && fold(a) == fold(c)) {
-			return false
-		}
-	}
-	return k(i + n)
-}
 
 type repeat struct {
 	body     node
@@ -342,59 +174,7 @@ type repeat struct {
 	greedy   bool
 }
 
-func (r repeat) match(m *matcher, i int, k cont) bool {
-	if s, ok := r.body.(single); ok {
-		n := 0
-		for (r.max < 0 || n < r.max) && i+n < len(m.text) && s.one(m, m.text[i+n]) {
-			n++
-			m.step()
-		}
-		if n < r.min {
-			return false
-		}
-		if r.greedy {
-			for c := n; c >= r.min; c-- {
-				if k(i + c) {
-					return true
-				}
-			}
-			return false
-		}
-		for c := r.min; c <= n; c++ {
-			if k(i + c) {
-				return true
-			}
-		}
-		return false
-	}
-	return r.from(m, 0, i, k)
-}
-
-func (r repeat) from(m *matcher, count, i int, k cont) bool {
-	m.step()
-	more := func() bool {
-		if r.max >= 0 && count >= r.max {
-			return false
-		}
-		return r.body.match(m, i, func(j int) bool {
-			if j == i && count >= r.min {
-				return false // an empty iteration past the minimum ends the loop
-			}
-			return r.from(m, count+1, j, k)
-		})
-	}
-	if count < r.min {
-		return more()
-	}
-	if r.greedy {
-		return more() || k(i)
-	}
-	return k(i) || more()
-}
-
 type empty struct{}
-
-func (empty) match(m *matcher, i int, k cont) bool { return k(i) }
 
 // ---- parser ----
 
@@ -430,7 +210,11 @@ func compile(source, flags string) (*regex, error) {
 		return nil, fmt.Errorf("unexpected ) at %d", p.pos)
 	}
 	re.root, re.groups = n, p.groups
+	re.prog, re.regs = program(n, p.groups)
 	re.first, re.bol = firstOf(n)
+	if re.first != nil {
+		re.first.prepare()
+	}
 	return re, nil
 }
 
