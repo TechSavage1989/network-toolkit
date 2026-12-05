@@ -1,10 +1,18 @@
-# v1.21.111 Beta 1 - Speed test for the Internet and the local network
+# v1.21.112 Beta 1 - Speed test for the Internet and the local network
 
 Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
 
 Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
 
 Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
+# v1.21.111 Beta 1 - Readable interface on 1280×800 screens
+
+Owner report on v1.21.108: at 1280×800 (Windows Server over ScreenConnect) the 65% Automatic Interface size was unreadable; the owner's bar is MobaXterm's clarity at that resolution. Automatic now keeps 100% from a 1280×720 logical work area and scales down in 5% steps only below it, never under 75% (`internal/desktop/ui_scale.go`). Room on small screens should come from denser layouts, not smaller text.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's server. In the Edge window a size change applies at the next start.
 
 # v1.21.110 Beta 1 - Captured packets appear right after Stop
 

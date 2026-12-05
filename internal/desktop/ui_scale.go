@@ -15,13 +15,18 @@ import (
 // page simply sees a larger CSS viewport and a smaller devicePixelRatio.
 const (
 	// A monitor work area of at least this many logical pixels (DIPs) gets
-	// 100%. Smaller work areas zoom out in steps of uiScaleStep (owner report
-	// on v1.21.95: at 1280×800 the interface was still "way too big", so a
-	// 1280×800 display gets 65%).
-	uiScaleReferenceWidth  = 1920
-	uiScaleReferenceHeight = 1000
+	// 100%. Smaller work areas zoom out in steps of uiScaleStep. A 1280×800
+	// display keeps 100%, as MobaXterm's Autodetect does: 65% was unreadable
+	// (owner, v1.21.108: "i basically cant read this on a 1280x 800 screen")
+	// and the owner's bar is "clarity at least as good as the likes of
+	// mobaxterm" there. Shrinking text below 100% blurs it, most of all over
+	// remote desktop tools that scale the screen again. (On v1.21.95 100% felt
+	// "way too big" because the Edge window was 860 px tall on an 800 px
+	// screen; it is now sized to the work area and maximized.)
+	uiScaleReferenceWidth  = 1280
+	uiScaleReferenceHeight = 720
 	// Automatic never goes below this, so text stays readable.
-	uiScaleAutoMin = 0.6
+	uiScaleAutoMin = 0.75
 	uiScaleStep    = 0.05
 	// A chosen size outside these bounds is ignored (automatic is used).
 	uiScaleMin = 0.5
@@ -32,8 +37,8 @@ const (
 )
 
 // autoUIScale returns the automatic zoom for a monitor work area of the given
-// size in logical pixels: 100% from 1920×1000, then the largest 5% step that
-// fits the smaller ratio, never under 60%.
+// size in logical pixels: 100% from 1280×720, then the largest 5% step that
+// fits the smaller ratio, never under 75%.
 func autoUIScale(width, height float64) float64 {
 	if !(width > 0) || !(height > 0) || math.IsInf(width, 0) || math.IsInf(height, 0) {
 		return 1

@@ -1,4 +1,4 @@
-## 1.21.111 Beta 1 - Speed test for the Internet and the local network
+## 1.21.112 Beta 1 - Speed test for the Internet and the local network
 
 - Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
 - New **Diagnose → Speed test** (`web/assets/speed-test.js`, `internal/speedtest`, `cmd/network-toolkit/speed_test_tool.go`): download, upload, latency (median of 20), jitter (mean difference of consecutive samples) and latency under load, with live progress, throughput charts, Copy result and a 20-entry session history kept in the engine's memory only.
@@ -6,6 +6,12 @@
 - **LAN**: the app's own protocol between two copies (`NTKSPEED/1`, default port 5299). The server starts only on **Start server**, shows this computer's addresses and a random six digit access code, refuses wrong codes (ten a minute lock the address out for the minute) and caps connections, line length and test length. Pure Go: no iperf or other helper program.
 - Main window only (`/api/speed-test`, never served to detached views); the form is the per-window `speedTest` key and the other computer's access code is never saved; the sidebar activity dot shows a running test or server.
 - Checks: `go test ./internal/speedtest` (LAN over loopback both ways, wrong code, lockout, non-server, cancel; Internet against an httptest stand-in), `TestSpeedTest*` (API guards, LAN run through the API, Stop, activity), `scripts/speed-test.test.cjs`.
+
+## 1.21.111 Beta 1 - Readable interface on 1280×800 screens
+
+- Owner report on v1.21.108 (Windows Server over ScreenConnect at 1280×800): "i basically cant read this on a 1280x 800 screen", then "i need the clarity to be at least as good as the likes of mobaxterm here on lower resolution". Automatic Interface size had chosen 65% there. `autoUIScale` now keeps 100% from a 1280×720 DIP work area (MobaXterm's Autodetect also keeps its normal size there), then 5% steps down to 75%. The Edge app window gets no `--force-device-scale-factor` at 100%, so its text is not resampled.
+- Checks: `TestAutoUIScale`, `TestBrowserScale`.
+- A detached Text Editor window closed while its background ownership check was running refused to close and moved nothing. It now waits for that check (at most 5 seconds) and then returns its documents to the main window; the main window's close waits the same way (`settlePoll` in editor-windows.js). This was the intermittent CI failure of `TestNativeEditorTransferInstalledWebView2` ("real backend never recorded pending transfer"). Check: scripts/editor-window-menu.test.cjs.
 
 ## 1.21.110 Beta 1 - Captured packets appear right after Stop
 
