@@ -39,8 +39,16 @@ type TabStrip struct {
 	// OnClickActive runs when the active tab is clicked without a drag
 	// (the editor returns the focus to the text).
 	OnClickActive func(x *Ctx, i int)
+	// OnFileDrag, when set, makes each tab's icon a drag handle that
+	// never reorders (the editor drags the tab out as a file): it runs
+	// with "start" once the pressed icon moved 5 px and with "end" when
+	// the button is released or the next press begins.
+	OnFileDrag func(x *Ctx, i int, phase string)
 
 	scroll float64
+	file   int // tab whose icon is pressed (-1 none)
+	fileOn bool
+	fileAt Point
 	press  int // tab index pressed, for a drag reorder
 	drag   bool
 	dragX  float64
@@ -57,7 +65,7 @@ const (
 
 // NewTabStrip makes a strip with the file icon, menu and new buttons.
 func NewTabStrip(label string, items func() []StripTab, active func() int) *TabStrip {
-	t := &TabStrip{Items: items, Active: active, Icon: "file", press: -1}
+	t := &TabStrip{Items: items, Active: active, Icon: "file", press: -1, file: -1}
 	t.FixedH = 40
 	t.Label = label
 	return t
@@ -65,7 +73,7 @@ func NewTabStrip(label string, items func() []StripTab, active func() int) *TabS
 
 // NewTerminalTabStrip makes the Terminal's strip (#terminalTabs).
 func NewTerminalTabStrip(items func() []StripTab, active func() int) *TabStrip {
-	t := &TabStrip{Items: items, Active: active, Terminal: true, press: -1}
+	t := &TabStrip{Items: items, Active: active, Terminal: true, press: -1, file: -1}
 	t.FixedH = 42.2
 	t.Label = "Terminal sessions"
 	return t
@@ -318,6 +326,8 @@ func (t *TabStrip) hit(x *Ctx, p Point) (index int, part string) {
 			return i, "close"
 		case g.actions.Contains(p):
 			return i, "actions"
+		case t.OnFileDrag != nil && t.Icon != "" && (Rect{X: g.tab.X + 5, Y: g.tab.Y + 5, W: 20, H: 20}).Contains(p):
+			return i, "icon"
 		case g.tab.Contains(p):
 			return i, "tab"
 		}
@@ -334,6 +344,11 @@ func (t *TabStrip) call(f func(int), i int) {
 func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseMove:
+		if t.file >= 0 && !t.fileOn && math.Hypot(e.Pos.X-t.fileAt.X, e.Pos.Y-t.fileAt.Y) >= 5 {
+			t.fileOn = true
+			t.OnFileDrag(x, t.file, "start")
+			return true
+		}
 		if t.press >= 0 && e.Button == 0 {
 			if math.Abs(e.Pos.X-t.dragX) > 5 {
 				t.drag = true
@@ -358,6 +373,7 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		x.Invalidate()
 		return true
 	case MouseDown:
+		t.endFile(x)
 		i, part := t.hit(x, e.Pos)
 		if e.Button == ButtonMiddle && i >= 0 {
 			t.call(t.OnClose, i)
@@ -370,6 +386,15 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 			}
 			return true
 		}
+		if part == "icon" && e.Button == ButtonLeft {
+			t.call(t.OnSelect, i)
+			t.file, t.fileOn, t.fileAt = i, false, e.Pos
+			x.Capture(t)
+			return true
+		}
+		if part == "icon" {
+			part = "tab"
+		}
 		if part == "tab" {
 			t.call(t.OnSelect, i)
 			t.press, t.drag, t.dragX = i, false, e.Pos.X
@@ -377,6 +402,16 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		x.Capture(t)
 		return true
 	case MouseUp:
+		if t.file >= 0 {
+			wasOn := t.fileOn
+			t.endFile(x)
+			if !wasOn && e.Button == ButtonLeft && t.OnClickActive != nil {
+				if i, part := t.hit(x, e.Pos); part == "icon" || part == "tab" {
+					t.OnClickActive(x, i)
+				}
+			}
+			return true
+		}
 		pressed := t.press
 		dragged := t.drag
 		t.press, t.drag = -1, false
@@ -404,6 +439,15 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		return true
 	}
 	return false
+}
+
+// endFile ends an icon press, telling OnFileDrag when its drag started.
+func (t *TabStrip) endFile(x *Ctx) {
+	i, on := t.file, t.fileOn
+	t.file, t.fileOn = -1, false
+	if on && t.OnFileDrag != nil {
+		t.OnFileDrag(x, i, "end")
+	}
 }
 
 // clamp keeps the strip's scroll within its tabs and shows the active tab.

@@ -75,6 +75,9 @@ type Editor struct {
 	tools toolsState
 	// preferred is the connection the Terminal asked the Files panel to show.
 	preferred *preferredSource
+	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
+	dragAPI *tabDragAPI
+	tabDrag *tabDrag
 	// insertBar is the pick-a-position bar of Send to Text Editor.
 	insertBar ui.Widget
 	// closing is set once the user chose to close the window.
@@ -862,6 +865,7 @@ func (e *Editor) newTabsFor(side int) *ui.TabStrip {
 		}
 		e.moveTab(e.indexOf(a), e.indexOf(b))
 	}
+	t.OnFileDrag = e.tabFileDragFor(side)
 	t.OnClickActive = func(x *ui.Ctx, i int) {
 		if d := at(i); d != nil && d != e.active {
 			e.activate(d)

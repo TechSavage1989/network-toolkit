@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"context"
+
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
@@ -16,6 +18,7 @@ func init() {
 			editors[s] = e
 			e.attachFiles(s)
 			e.hookShell(s)
+			shellTabDrag(e, s)
 			e.win = newWindowSync(e, s, "")
 			e.win.start()
 			return pageWithReset(e, func() {
@@ -38,6 +41,7 @@ func init() {
 		}
 		e.sidebar.sync()
 		e.win = newWindowSync(e, s, s.View().ID)
+		shellTabDrag(e, s)
 		s.InstallBlockers = append(s.InstallBlockers, e.installBlock)
 		s.BeforeClose = append(s.BeforeClose, e.win.beforeViewClose)
 		e.win.start()
@@ -53,4 +57,19 @@ func pageWithReset(e *Editor, reset func()) ui.Widget {
 	b.Tooltip = "Restore panel sizes, positions, and result column widths for this tool"
 	row := &ui.Box{Node: ui.Node{Children: []ui.Widget{b}}, Axis: ui.AxisRow, Align: ui.AlignCenter}
 	return &ui.Box{Node: ui.Node{Children: []ui.Widget{row, e}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Gap: 6}
+}
+
+func shellTabDrag(e *Editor, s *app.Shell) {
+	if !s.CanDragToExplorer() {
+		return
+	}
+	e.enableTabDrag(tabDragAPI{
+		call: func(ctx context.Context, method, path string, body, out any) error {
+			if method == "GET" {
+				return s.Engine.Get(ctx, path, out)
+			}
+			return s.Engine.Post(ctx, path, body, out)
+		},
+		drag: s.DragToExplorer,
+	})
 }
