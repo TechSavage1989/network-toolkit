@@ -234,7 +234,7 @@ func (b *welcomeBtn) Paint(x *ui.Ctx, c ui.Canvas) {
 	px := r.X + (r.W-content)/2
 	ui.Icon(c, b.Icon, ui.Rect{X: px, Y: r.Y + (r.H-b.IconSize)/2, W: b.IconSize, H: b.IconSize}, fg)
 	ui.TextCentered(c, f, fg, px+b.IconSize+b.Gap, r, b.Text)
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		ring(c, x, r)
 	}
 }
