@@ -1,3 +1,9 @@
+## 1.21.110 Beta 1 - Captured packets appear right after Stop
+
+- Owner report on v1.21.108 (Windows Server 2016, 20,410 packets in about 55 s): "it took a long time to load the packets on screen". The engine loads and decodes that many packets in under half a second; the wait was `netsh trace stop`, which post-processes the ETL file before it returns. `packetNetshQuickStop` now queries the `NetTrace` session with `ControlTraceW`, stops it only while its log file is our ETL file (`packetSameFile`: same path or `os.SameFile`), reads and sends the packets, and only then runs `netsh trace stop` while `netsh trace show status` still names our file, so netsh ends its own record of the trace. Otherwise it stops with netsh as before.
+- The capture's note no longer stays at "Stopping Windows network tracing…": it says "Reading the recorded packets.", then "Read N packets from the Windows network trace."
+- Checks: `TestETWLayouts` (EVENT_TRACE_PROPERTIES layout), `TestPacketNetshTraceCapture` (hosted, now two captures in a row: both must stop directly, and the second start proves netsh was left ready).
+
 ## 1.21.108 Beta 1 - Own window on Windows Server
 
 - Owner report on v1.21.105: "toolkit should not have to open as edge on server 2016 or 2019". Windows Server never receives the Evergreen WebView2 Runtime (Edge on Windows cannot host WebView2), so `decideBrowserWindow` opened an Edge app window. Setup now carries Microsoft's online installer and runs it silently when neither registration of the runtime exists (`-WebView2Runtime` section, never fatal). The release workflow downloads it from Microsoft's fixed link and refuses it unless Windows reports a valid signature by Microsoft Corporation.

@@ -29,7 +29,9 @@ func TestPacketNetshStartArguments(t *testing.T) {
 
 // TestPacketNetshTraceCapture records real traffic with netsh trace on the
 // hosted runner (administrator), with a temporary folder whose path has a
-// space, and reads the ETL file back as packets.
+// space, and reads the ETL file back as packets. It records twice: the first
+// trace is stopped through the event trace API (packetNetshQuickStop), so the
+// second start proves that netsh was left ready for the next capture.
 func TestPacketNetshTraceCapture(t *testing.T) {
 	if os.Getenv("TOOLKIT_NETSH_CAPTURE_TEST") != "1" {
 		t.Skip("set TOOLKIT_NETSH_CAPTURE_TEST=1 on an administrator runner")
@@ -43,6 +45,12 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 	}
 	t.Setenv("TMP", temp)
 	t.Setenv("TEMP", temp)
+	for round := 1; round <= 2; round++ {
+		packetNetshCaptureRound(t, round, temp)
+	}
+}
+
+func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	o := capture.Options{Interface: "nics", Duration: 8, MaxMB: 16}
 	if e := o.Normalize(); e != nil {
 		t.Fatal(e)
@@ -71,7 +79,7 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 		seen[kind{ev.Provider, ev.ID}]++
 		if ev.Provider == ndisCapProvider && ev.ID == ndisCapFragmentEvent && sample == nil {
 			sample = append([]byte(nil), ev.UserData[:min(len(ev.UserData), 32)]...)
-			t.Logf("first fragment event: keyword=%#x userData=%d bytes, starts %x", ev.Keyword, len(ev.UserData), sample)
+			t.Logf("round %d first fragment event: keyword=%#x userData=%d bytes, starts %x", round, ev.Keyword, len(ev.UserData), sample)
 		}
 	}
 	defer func() { packetNetshObserve = nil }()
@@ -79,9 +87,13 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 	var lost uint64
 	notes := []string{}
 	ready := false
+	var shown time.Duration
 	e := packetCaptureNetsh(ctx, o, func(m packetCaptureMessage) error {
 		if m.Type == "ready" {
 			ready = true
+		}
+		if len(m.Packets) > 0 && shown == 0 {
+			shown = time.Since(deadlineOf(ctx))
 		}
 		packets = append(packets, m.Packets...)
 		lost += m.Lost
@@ -91,16 +103,28 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 		return nil
 	})
 	for k, n := range seen {
-		t.Logf("events: provider %x id %d: %d", k.provider, k.id, n)
+		t.Logf("round %d events: provider %x id %d: %d", round, k.provider, k.id, n)
 	}
-	t.Logf("lost=%d notes=%q", lost, notes)
+	t.Logf("round %d lost=%d notes=%q; first packets %v after the end of the recording", round, lost, notes, shown)
 	if e != nil {
 		status, statusError := packetNetshRun(context.Background(), 30*time.Second, "trace", "show", "status")
 		t.Logf("netsh trace show status (%v):\n%s", statusError, status)
-		t.Fatal(e)
+		t.Fatalf("round %d: %v", round, e)
 	}
 	if !ready || len(packets) == 0 {
-		t.Fatalf("ready=%v packets=%d", ready, len(packets))
+		t.Fatalf("round %d: ready=%v packets=%d", round, ready, len(packets))
+	}
+	quick := false
+	for _, note := range notes {
+		if strings.Contains(note, "still closing") {
+			quick = true
+		}
+		if strings.Contains(note, "Stopping Windows network tracing") {
+			t.Fatalf("round %d stopped the trace through netsh, not directly: %q", round, notes)
+		}
+	}
+	if !quick || !strings.HasPrefix(notes[len(notes)-1], "Read ") {
+		t.Fatalf("round %d notes %q", round, notes)
 	}
 	sawTest := false
 	for _, r := range packets {
@@ -111,10 +135,12 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("netsh trace captured %d packets (test packet seen: %v)", len(packets), sawTest)
+	t.Logf("round %d: netsh trace captured %d packets (test packet seen: %v)", round, len(packets), sawTest)
 	if !sawTest {
 		t.Fatal("the UDP packet this check sent was not captured")
 	}
+	status, _ := packetNetshRun(context.Background(), 30*time.Second, "trace", "show", "status")
+	t.Logf("round %d netsh trace show status afterwards:\n%s", round, status)
 	if owned, e := packetNetshOwns(context.Background(), temp); e != nil || owned {
 		t.Fatalf("a trace is still running: %v %v", owned, e)
 	}
@@ -122,4 +148,9 @@ func TestPacketNetshTraceCapture(t *testing.T) {
 	if len(entries) != 0 {
 		t.Fatalf("the capture left %d entries in the temporary folder", len(entries))
 	}
+}
+
+func deadlineOf(ctx context.Context) time.Time {
+	d, _ := ctx.Deadline()
+	return d
 }

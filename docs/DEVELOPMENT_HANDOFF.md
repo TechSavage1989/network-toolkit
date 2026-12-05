@@ -1,3 +1,11 @@
+# v1.21.110 Beta 1 - Captured packets appear right after Stop
+
+Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends netsh's `NetTrace` session directly through the event trace API (only while it writes our file), shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.109 (open PR 239).
+
+Known limits: not yet timed by hand on Windows Server 2016; the hosted check runs on Windows Server 2022. If the session cannot be stopped directly, the slower netsh stop is used as before.
+
 # v1.21.108 Beta 1 - Own window on Windows Server
 
 Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window. The programs carry Microsoft's ~2 MB online installer, so a portable copy needs no extra file and never downloads a program; a server with no browser at all gets the same install from the native explanation window.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unsafe"
 
 	"networktoolkit/internal/capture"
 )
@@ -215,4 +216,52 @@ type etwLogFile struct {
 	IsKernelTrace       uint32
 	_                   uint32
 	Context             uintptr
+}
+
+// EVENT_TRACE_PROPERTIES (WNODE_HEADER first), followed in the same buffer by
+// room for the logger name and the log file name that a query fills in.
+type etwTraceProperties struct {
+	WnodeBufferSize     uint32
+	WnodeProviderID     uint32
+	WnodeHistorical     uint64
+	WnodeTimeStamp      int64
+	WnodeGUID           [16]byte
+	WnodeClientContext  uint32
+	WnodeFlags          uint32
+	BufferSize          uint32
+	MinimumBuffers      uint32
+	MaximumBuffers      uint32
+	MaximumFileSize     uint32
+	LogFileMode         uint32
+	FlushTimer          uint32
+	EnableFlags         uint32
+	AgeLimit            int32
+	NumberOfBuffers     uint32
+	FreeBuffers         uint32
+	EventsLost          uint32
+	BuffersWritten      uint32
+	LogBuffersLost      uint32
+	RealTimeBuffersLost uint32
+	LoggerThreadID      uintptr
+	LogFileNameOffset   uint32
+	LoggerNameOffset    uint32
+}
+
+// etwNameChars is the room, in UTF-16 units, for each name after the
+// properties (MAX_PATH-sized names fit with plenty to spare).
+const etwNameChars = 1024
+
+type etwTraceQuery struct {
+	Properties etwTraceProperties
+	LoggerName [etwNameChars]uint16
+	LogFile    [etwNameChars]uint16
+}
+
+func newETWTraceQuery() *etwTraceQuery {
+	q := &etwTraceQuery{}
+	q.Properties.WnodeBufferSize = uint32(unsafe.Sizeof(*q))
+	q.Properties.WnodeFlags = 0x00020000 // WNODE_FLAG_TRACED_GUID
+	q.Properties.LoggerNameOffset = uint32(unsafe.Offsetof(q.LoggerName))
+	q.Properties.LogFileNameOffset = uint32(unsafe.Offsetof(q.LogFile))
+	return q
 }
