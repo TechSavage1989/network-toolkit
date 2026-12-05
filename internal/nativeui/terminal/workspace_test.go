@@ -159,7 +159,35 @@ func TestPreview(t *testing.T) {
 			t.Fatal("Settings is not a toggle")
 		}
 		previewMacros(t, u, w, theme.Name)
+		previewSFTP(t, u, w, theme.Name)
 	}
+}
+
+// previewSFTP renders the SFTP tab with a made-up folder.
+func previewSFTP(t *testing.T, u *ui.UI, w *Workspace, theme string) {
+	w.setLayout(Layout{Kind: "single", ColumnRatio: .5, RowRatio: .5})
+	w.showInPane("a")
+	f := w.files
+	m := f.current()
+	m.status, m.loaded, m.folder, m.home = "supported", true, "/home/admin", "/home/admin"
+	m.entries = []sftpEntry{
+		{Name: "configs", Path: "/home/admin/configs", Directory: true},
+		{Name: "backups", Path: "/home/admin/backups", Directory: true},
+		{Name: "running-config-2026-12-05.cfg", Path: "/home/admin/running-config-2026-12-05.cfg", Size: 48213.0},
+		{Name: "notes.txt", Path: "/home/admin/notes.txt", Size: 812.0},
+		{Name: "firmware-image-with-a-rather-long-name-v17.12.1.bin", Path: "/home/admin/fw.bin", Size: 52428800.0},
+	}
+	m.gen++
+	m.selected = "/home/admin/notes.txt"
+	w.sidebar.show("files")
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-sftp-"+theme)
+	m.selected = "/home/admin/configs"
+	f.command("delete")
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-sftp-delete-"+theme)
+	closeTop(u)
+	w.sidebar.show("saved")
 }
 
 // previewMacros renders the Macros panel and its dialogs with a made-up library.

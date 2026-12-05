@@ -29,7 +29,9 @@ type btn struct {
 	PadV, PadH, H, Font, IconSize, Gap float64
 	Weight                             int
 	// Joined drops the left border (split button's chevron half).
-	Joined  bool
+	Joined bool
+	// Clear has no fill (.btn.ghost with another kind, as .ghost.danger).
+	Clear   bool
 	OnClick func()
 }
 
@@ -86,6 +88,9 @@ func (b *btn) colors(x *ui.Ctx) (bg, border, fg ui.Color) {
 		}
 		return
 	}
+	if b.Clear {
+		bg = ui.Transparent
+	}
 	if b.Selected {
 		bg, border, fg = t.AccentBg, t.Accent, t.Accent
 	}
@@ -129,7 +134,7 @@ func (b *btn) Paint(x *ui.Ctx, c ui.Canvas) {
 	if tw > 0 {
 		ui.TextCentered(c, f, fg, px, r, ui.TextFits(c, f, b.Text, r.Right()-px-1))
 	}
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		ring(c, x, r)
 	}
 }
@@ -206,7 +211,7 @@ func (b *ibtn) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.StrokeRoundRect(r, 6, 1, border)
 	g := b.Glyph
 	ui.Icon(c, b.Icon, ui.Rect{X: r.X + (r.W-g)/2, Y: r.Y + (r.H-g)/2, W: g, H: g}, fg)
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		ring(c, x, r)
 	}
 }
@@ -303,7 +308,7 @@ func (c *check) Paint(x *ui.Ctx, cv ui.Canvas) {
 		cv.StrokeRoundRect(box, 3, 1, t.Faint)
 	}
 	ui.TextCentered(cv, c.font(x), fg, box.Right()+6, r, c.Text)
-	if x.Focused(c) {
+	if x.FocusVisible(c) {
 		ring(cv, x, box)
 	}
 }
