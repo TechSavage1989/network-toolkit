@@ -1018,6 +1018,10 @@ func (e *Editor) openContextMenu(x *ui.Ctx, at ui.Point) {
 		{Label: "Go to line", Icon: "goto", Shortcut: "Ctrl+G", Action: e.GoToLine},
 		{Divider: true},
 	}
+	if e.sendTerm == nil {
+		// No Terminal to send to in this window (the standalone Text Editor).
+		items = append(items[:8:8], items[10:]...)
+	}
 	items = append(items, e.toolItems()...)
 	openCascade(x, at, items, "Text Editor actions", false, 0, func() { e.view.focus(x) })
 }

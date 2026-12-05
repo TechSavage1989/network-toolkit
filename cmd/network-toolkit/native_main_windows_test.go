@@ -18,6 +18,16 @@ import (
 // top-level "Network Toolkit" window of the app's own process, no WebView2
 // child), and it must keep running.
 func TestNativeMainWindow(t *testing.T) {
+	startNativeWindow(t, "Network Toolkit")
+}
+
+// TestNativeStandaloneEditorWindow starts the standalone Text Editor
+// (--editor-standalone) the same way: its window is the native editor.
+func TestNativeStandaloneEditorWindow(t *testing.T) {
+	startNativeWindow(t, "Network Toolkit Text Editor", "--editor-standalone")
+}
+
+func startNativeWindow(t *testing.T, want string, args ...string) {
 	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the native main window")
 	}
@@ -26,7 +36,7 @@ func TestNativeMainWindow(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-mod=vendor", "-o", app, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	cmd := exec.Command(app, "--data-dir", filepath.Join(work, "data"))
+	cmd := exec.Command(app, append([]string{"--data-dir", filepath.Join(work, "data")}, args...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(kv), "NETWORK_TOOLKIT_WINDOW=") {
 			cmd.Env = append(cmd.Env, kv)
@@ -59,7 +69,7 @@ func TestNativeMainWindow(t *testing.T) {
 	findChild := user32.NewProc("FindWindowExW")
 	threadProcess := user32.NewProc("GetWindowThreadProcessId")
 	visible := user32.NewProc("IsWindowVisible")
-	title, _ := syscall.UTF16PtrFromString("Network Toolkit")
+	title, _ := syscall.UTF16PtrFromString(want)
 	var hwnd uintptr
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
@@ -82,7 +92,7 @@ func TestNativeMainWindow(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	if hwnd == 0 {
-		t.Fatalf("no visible Network Toolkit window of the app's process within 60 s\n%s", appLog())
+		t.Fatalf("no visible %q window of the app's process within 60 s\n%s", want, appLog())
 	}
 	// The WebView2 host puts its browser in a child window of this class; the
 	// native interface draws itself and has none.

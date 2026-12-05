@@ -132,6 +132,8 @@ type Shell struct {
 	explorerDrag ExplorerDragHost
 	// view is set in a detached window (NewViewShell).
 	view *ViewInfo
+	// app is set in a standalone app's window (NewAppShell).
+	app string
 	// page is the shown page's registration.
 	page Page
 	// version and footSlot are parts of the footer (.app-version and
@@ -248,6 +250,10 @@ func newShell(e *engine.Client, version string) *Shell {
 // Show switches to page id. Unknown or unbuilt pages show a placeholder so
 // the shell is usable while the pages are written.
 func (s *Shell) Show(id string) {
+	// A standalone app shows its one tool; nothing else opens in it.
+	if s.app != "" {
+		return
+	}
 	if prev, ok := pages[s.Active]; ok && s.Active != id && prev.Leave != nil {
 		prev.Leave(s)
 	}
