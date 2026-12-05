@@ -426,6 +426,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 		}
 	}
 	pv.list.OnMenu = func(at ui.Rect) { v.menu(p.side, at) }
+	pv.list.DragOut = func(at ui.Point) *explorerOut { return c.dragOut(p.side, at) }
 	pv.list.OnSelect = func() { c.active = p.side; pv.update() }
 	pv.list.OnKey = func(k ui.Key, ctrl bool) bool {
 		c.active = p.side
