@@ -1,3 +1,11 @@
+# v1.21.115 Beta 1 - Native interface
+
+The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
+
+Release channel: `beta` (unchanged).
+
+Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs open natively, with peer send between them. README screenshots still show the Classic interface.
+
 # v1.21.114 Beta 1 - Speed test for the Internet and the local network
 
 Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.

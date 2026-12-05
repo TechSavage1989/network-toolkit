@@ -1,3 +1,9 @@
+## 1.21.115 Beta 1 - Native interface
+
+- Owner decision (2026-12-05): the whole app native, with no WebView2 or Edge dependency, replicating the current design, in one release. `internal/nativeui` (controls, Windows host with GDI+ shapes and GDI ClearType text, engine client over the page's own `/api/` routes, app shell) now draws the main window by default on Windows, including every tool page, the Terminal, the Text Editor, packet capture and file transfers; popped-out Terminal and Text Editor windows follow it (`runNativeView`). See docs/NATIVE_UI.md.
+- App settings → Appearance → Interface (`interfaceMode`, shared, read at start by `nativeInterfaceChosen`): Native (default) or Classic, the web interface. `NETWORK_TOOLKIT_WINDOW=webview2|browser` still forces the web interface; a native window that fails to open falls back to it. The separate Terminal and Text Editor programs (`--terminal`, `--editor-standalone`) open natively too (`app.NewStandaloneShell`, `app.NewAppShell`); peer send between them is native in both directions.
+- Checks: `TestNativeMainWindow`, `TestNativeStandaloneEditorWindow`, `TestNativeStandaloneTerminal` (windows-terminal job, with `go test ./internal/nativeui/...` on Windows), `TestNativeInterfaceIsTheDefaultUnlessClassicIsChosen`; hosted Checks set `NETWORK_TOOLKIT_WINDOW=webview2` so the WebView2 checks cover Classic.
+
 ## 1.21.114 Beta 1 - Speed test for the Internet and the local network
 
 - Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
@@ -791,7 +797,6 @@
 - Searchable command palette (Ctrl+Shift+P), shortcut help (F1), visible Editor and Terminal tab actions.
 - Visible Terminal sidebar show/hide control and File Transfer pane reset.
 - Existing security, update approval, connection profiles, macros and unsaved documents retained.
-
 
 
 For current release notes, see [GitHub Releases](https://github.com/TechSavage1989/network-toolkit/releases). Earlier release handoffs remain under docs/RELEASE###_HANDOFF.md and archived notes under docs/releases/.
@@ -2174,7 +2179,6 @@ and other endpoint security settings can block inbound traffic.
 
 PREVIOUS UPDATE - 1.17.36 - SFTP AND TFTP CLIENT TOOLS
 
-
 Two file-transfer client tools were introduced in Diagnostics, alongside SMTP
 Test introduced in version 1.17.35. Each tool has its own configuration,
 recorded runs, cancellation, transfer progress, and structured results.
@@ -2210,7 +2214,6 @@ Sending mail remains disabled unless selected. SMTP credentials are excluded
 from stored results and UI settings.
 
 PREVIOUS UPDATES - LIVE PACKET CAPTURE AND DIAGNOSTIC COLORS (1.17.34)
-
 
 Packet capture now uses the same backend-assigned severity for each packet row,
 the fine packet map, and the overview's aggregated alert coloring. The mixed
@@ -2304,7 +2307,6 @@ to support right/bottom docking, resizing and collapsing.
 
 These features use Network Toolkit's built-in decoder; they do not import
 Wireshark dissectors or provide full protocol support or decrypted payloads.
-
 
 Overview information cards now use one consistent visual component style.
 Computer, Active adapters, Local IPv4, Diagnostics, Default gateways,
