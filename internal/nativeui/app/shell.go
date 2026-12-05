@@ -133,6 +133,14 @@ type Shell struct {
 	waiting []func()
 	// explorerDrag is the host's Explorer file drag (SetExplorerDrag).
 	explorerDrag ExplorerDragHost
+	// view is set in a detached window (NewViewShell).
+	view *ViewInfo
+	// BeforeClose run when the user closes the window; any false keeps it
+	// open (the Text Editor asks about unsaved documents first).
+	BeforeClose []func() bool
+	// ForceClose closes the window without BeforeClose, once a page has
+	// asked its own question; set by the host.
+	ForceClose func()
 }
 
 // SetPost connects the shell to its window's thread (win32.Window.Post).
@@ -175,10 +183,18 @@ func Go[T any](s *Shell, work func() (T, error), done func(T, error)) {
 
 // NewShell builds the main window for an engine.
 func NewShell(e *engine.Client, version string) *Shell {
+	s := newShell(e, version)
+	s.Children = []nativeui.Widget{s.sidebar(), s.content}
+	s.Show("overview")
+	return s
+}
+
+// newShell builds the page area (notice, heading, slot and footer) without
+// the sidebar.
+func newShell(e *engine.Client, version string) *Shell {
 	s := &Shell{Engine: e, Version: version, navBtns: map[string]*navButton{}, built: map[string]nativeui.Widget{}}
 	s.Axis = nativeui.AxisRow
 	s.Align = nativeui.AlignStretch
-	sidebar := s.sidebar()
 	s.eyebrow = &nativeui.Label{Size: 10, Weight: nativeui.WeightBold, Tone: nativeui.ToneAccent, Upper: true, Spacing: 1.5}
 	s.title = &nativeui.Label{Size: 25, Weight: nativeui.WeightBold, Tone: nativeui.ToneText, LineHeight: 1.25}
 	s.desc = &nativeui.Label{Size: 12, Tone: nativeui.ToneMuted, Wrap: true}
@@ -199,8 +215,6 @@ func NewShell(e *engine.Client, version string) *Shell {
 	s.notice = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
 	s.notice.Hidden = true
 	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.notice, s.heading, s.slot, s.foot}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}}}
-	s.Children = []nativeui.Widget{sidebar, s.content}
-	s.Show("overview")
 	return s
 }
 

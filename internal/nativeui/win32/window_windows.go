@@ -601,3 +601,13 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	}
 	return call(pDefWindowProcW, hwnd, uintptr(m), wp, lp)
 }
+
+// Raise restores a minimized window and asks Windows to bring it to the
+// front (the owner engine allowed this process first; otherwise Windows
+// flashes the taskbar button instead).
+func (w *Window) Raise() {
+	if r, _, _ := pIsIconic.Call(w.hwnd); r != 0 {
+		call(pShowWindow, w.hwnd, 9) // SW_RESTORE
+	}
+	call(pSetForegroundWindow, w.hwnd)
+}
