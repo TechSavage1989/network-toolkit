@@ -12,15 +12,14 @@ func TestAutoUIScale(t *testing.T) {
 	}{
 		{1920, 1040, 1}, // 1080p at 100% with a taskbar
 		{2560, 1400, 1}, // larger displays never zoom in
-		{1600, 900, 1},  // the reference size
-		{1680, 1010, 1},
-		{1600, 860, .95}, // 1600×900 with a taskbar
-		{1536, 824, .9},  // 1920×1080 at 125%
-		{1440, 860, .9},
-		{1366, 728, .8}, // 1366×768 with a taskbar
-		{1280, 760, .8}, // 1280×800 (or 1920×1200 at 150%) with a taskbar: readable
-		{1280, 680, .75},
-		{1024, 728, .75}, // never under 75%
+		{1600, 900, 1},
+		{1536, 824, 1}, // 1920×1080 at 125%
+		{1366, 728, 1}, // 1366×768 with a taskbar
+		{1280, 760, 1}, // 1280×800 with a taskbar: crisp, as MobaXterm
+		{1280, 720, 1}, // the reference size
+		{1280, 680, .9},
+		{1024, 728, .8},
+		{800, 560, .75}, // never under 75%
 		{0, 800, 1},
 		{math.NaN(), 800, 1},
 		{math.Inf(1), 800, 1},
@@ -80,8 +79,9 @@ func TestBrowserScale(t *testing.T) {
 		want                         BrowserScale
 	}{
 		{"1080p at 100%", 1, 1920, 1040, 0, "", BrowserScale{Zoom: 1, Width: 1280, Height: 860}},
-		{"1280×800 at 100%", 1, 1280, 760, 0, "", BrowserScale{DeviceScale: .8, Zoom: .8, Width: 1600, Height: 950, Maximize: true}},
-		{"1080p at 125%", 1.25, 1920, 1030, 0, "", BrowserScale{DeviceScale: 1.125, Zoom: .9, Width: 1422, Height: 916, Maximize: true}},
+		{"1280×800 at 100%", 1, 1280, 760, 0, "", BrowserScale{Zoom: 1, Width: 1280, Height: 760, Maximize: true}},
+		{"1080p at 125%", 1.25, 1920, 1030, 0, "", BrowserScale{Zoom: 1, Width: 1280, Height: 824, Maximize: true}},
+		{"1024×768 at 100%", 1, 1024, 728, 0, "", BrowserScale{DeviceScale: .8, Zoom: .8, Width: 1280, Height: 910, Maximize: true}},
 		{"chosen 100% on a small display", 1, 1280, 760, 1, "", BrowserScale{Zoom: 1, Width: 1280, Height: 760, Maximize: true}},
 		{"chosen 80% on a large display", 1, 2560, 1400, .8, "", BrowserScale{DeviceScale: .8, Zoom: .8, Width: 1600, Height: 1075}},
 		{"environment wins", 1, 1280, 760, .8, "1", BrowserScale{Zoom: 1, Width: 1280, Height: 760, Maximize: true}},
