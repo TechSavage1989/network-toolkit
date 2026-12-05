@@ -263,6 +263,10 @@ func cursorHandle(c nativeui.Cursor) uintptr {
 		id = idcSizeNS
 	case nativeui.CursorNotAllowed:
 		id = idcNo
+	case nativeui.CursorMove:
+		id = 32646 // IDC_SIZEALL
+	case nativeui.CursorCross:
+		id = 32515 // IDC_CROSS
 	}
 	return call(pLoadCursorW, 0, id)
 }

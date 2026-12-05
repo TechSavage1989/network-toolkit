@@ -3,6 +3,7 @@ package editor
 import (
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
+	"networktoolkit/internal/nativeui/appstate"
 )
 
 func init() {
@@ -11,6 +12,7 @@ func init() {
 		FullBleed: true, Footer: true,
 		Build: func(s *app.Shell) ui.Widget {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
+			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			return pageWithReset(e, func() {
 				e.resetLayout()
 				s.Toast("Layout restored for Text Editor.", "success")

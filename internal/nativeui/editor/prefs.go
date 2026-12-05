@@ -1,0 +1,137 @@
+package editor
+
+import (
+	"encoding/json"
+	"strconv"
+)
+
+// PrefStore is the app's saved settings (appstate.Store): the editor keeps
+// its preferences in the shared key editorPreferences, as the page's
+// readPreferences and keepPreferences do.
+type PrefStore interface {
+	Raw(key string) json.RawMessage
+	Set(key string, v any) error
+	Subscribe(key string, fn func()) func()
+}
+
+const prefKey = "editorPreferences"
+
+// findTransparency is editorPreferences.findTransparency (setPreferences in
+// editor-find.js).
+type findTransparency struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	Level   int    `json:"level"`
+}
+
+// UsePreferences reads the editor's preferences from the app's settings and
+// follows them when another window or app changes them.
+func (e *Editor) UsePreferences(s PrefStore) {
+	e.prefs = s
+	e.readPreferences()
+	s.Subscribe(prefKey, e.readPreferences)
+}
+
+func (e *Editor) prefMap() map[string]json.RawMessage {
+	m := map[string]json.RawMessage{}
+	if e.prefs != nil {
+		_ = json.Unmarshal(e.prefs.Raw(prefKey), &m)
+	}
+	return m
+}
+
+// readPreferences applies editorPreferences with the page's defaults and
+// checks: a value out of range is the default.
+func (e *Editor) readPreferences() {
+	e.reading = true
+	defer func() { e.reading = false }()
+	m := e.prefMap()
+	var b struct {
+		WordWrap      *bool            `json:"wordWrap"`
+		Syntax        *bool            `json:"syntax"`
+		Indent        *int             `json:"indent"`
+		FontSize      *int             `json:"fontSize"`
+		Palette       *string          `json:"palette"`
+		ToolbarLabels *string          `json:"toolbarLabels"`
+		AskSave       *bool            `json:"askSaveBeforeClose"`
+		Find          *json.RawMessage `json:"findTransparency"`
+	}
+	raw, _ := json.Marshal(m)
+	_ = json.Unmarshal(raw, &b)
+	e.wordWrap = b.WordWrap != nil && *b.WordWrap
+	e.highlight = b.Syntax == nil || *b.Syntax
+	indent := 4
+	if b.Indent != nil && (*b.Indent == 0 || *b.Indent == 2 || *b.Indent == 4 || *b.Indent == 8) {
+		indent = *b.Indent
+	}
+	font := 13
+	if b.FontSize != nil && *b.FontSize >= 10 && *b.FontSize <= 24 {
+		font = *b.FontSize
+	}
+	e.paletteName = "auto"
+	if b.Palette != nil {
+		for _, p := range []string{"auto", "dark", "light", "pastel", "forest", "highContrast", "custom"} {
+			if *b.Palette == p {
+				e.paletteName = p
+			}
+		}
+	}
+	e.askOnClose = b.AskSave == nil || *b.AskSave
+	var ft findTransparency
+	if b.Find != nil {
+		_ = json.Unmarshal(*b.Find, &ft)
+	}
+	e.find.trans.enabled = ft.Enabled
+	e.find.trans.mode = "blur"
+	if ft.Mode == "always" {
+		e.find.trans.mode = "always"
+	}
+	e.find.trans.level = 70
+	if ft.Level >= 20 && ft.Level <= 95 {
+		e.find.trans.level = float64(ft.Level)
+	}
+	// Controls.
+	e.wrap.Checked, e.syntax.Checked = e.wordWrap, e.highlight
+	e.indent.Value = strconv.Itoa(indent)
+	e.setIndent(e.indent.Value)
+	e.fontSize.SetValue(strconv.Itoa(font))
+	e.view.FontSize, e.view.maxWidth = float64(font), 0
+	e.palette.Value = e.paletteName
+	labels := b.ToolbarLabels != nil && *b.ToolbarLabels == "text"
+	if labels != e.labels {
+		e.setLabels(labels)
+	}
+	if e.find.win != nil {
+		e.find.win.sync()
+	}
+	e.invalidate()
+}
+
+// keepPreferences writes the editor's preferences into editorPreferences,
+// keeping every member this window does not set (compare and map settings
+// of the page, the session switch).
+func (e *Editor) keepPreferences() {
+	if e.prefs == nil || e.reading {
+		return
+	}
+	m := e.prefMap()
+	put := func(k string, v any) {
+		b, _ := json.Marshal(v)
+		m[k] = b
+	}
+	indent, _ := strconv.Atoi(e.indent.Value)
+	font := int(e.view.FontSize)
+	labels := "icons"
+	if e.labels {
+		labels = "text"
+	}
+	put("wordWrap", e.wordWrap)
+	put("syntax", e.highlight)
+	put("indent", indent)
+	put("fontSize", font)
+	put("palette", e.paletteName)
+	put("toolbarLabels", labels)
+	put("askSaveBeforeClose", e.askOnClose)
+	put("findTransparency", findTransparency{Enabled: e.find.trans.enabled, Mode: e.find.trans.mode, Level: int(e.find.trans.level)})
+	_ = e.prefs.Set(prefKey, m)
+}

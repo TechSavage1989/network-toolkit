@@ -1,6 +1,9 @@
 package nativeui
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // MenuItem is one row of a menu or dropdown list.
 type MenuItem struct {
@@ -10,7 +13,10 @@ type MenuItem struct {
 	Checked  bool
 	Disabled bool
 	Divider  bool // a separator line instead of an item
-	Action   func()
+	// Header is a group label (<optgroup label>): 10 px uppercase muted
+	// text that cannot be chosen.
+	Header bool
+	Action func()
 }
 
 // Menu is a popup list (.ntk-picker, context and toolbar menus).
@@ -25,6 +31,9 @@ type Menu struct {
 
 const menuRowH = 30
 
+// menuHeaderH is an optgroup label row: 6 px above, 2 px below a 10 px line.
+const menuHeaderH = 22
+
 func (m *Menu) Measure(x *Ctx, _ Size) Size {
 	f := x.Theme.SansFont(12, WeightNormal)
 	w := m.MinW
@@ -32,6 +41,11 @@ func (m *Menu) Measure(x *Ctx, _ Size) Size {
 	for _, it := range m.Items {
 		if it.Divider {
 			h += 9
+			continue
+		}
+		if it.Header {
+			h += menuHeaderH
+			w = math.Max(w, 20+x.Measure(x.Theme.SansFont(10, WeightBold), strings.ToUpper(it.Text)).W+float64(len([]rune(it.Text)))*0.4)
 			continue
 		}
 		iw := 24 + x.Measure(f, it.Text).W + 24
@@ -56,6 +70,8 @@ func (m *Menu) rows() []Rect {
 		h := float64(menuRowH)
 		if it.Divider {
 			h = 9
+		} else if it.Header {
+			h = menuHeaderH
 		}
 		out[i] = Rect{m.Bounds.X + 4, y, m.Bounds.W - 8, h}
 		y += h
@@ -77,6 +93,10 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 		it := m.Items[i]
 		if it.Divider {
 			c.FillRect(Rect{row.X + 4, row.Y + 4, row.W - 8, 1}, t.Line)
+			continue
+		}
+		if it.Header {
+			paintMenuHeader(c, t, row, it.Text)
 			continue
 		}
 		fg := t.Text
@@ -104,7 +124,7 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 
 func (m *Menu) indexAt(p Point) int {
 	for i, r := range m.rows() {
-		if r.Contains(p) && !m.Items[i].Divider {
+		if r.Contains(p) && !m.Items[i].Divider && !m.Items[i].Header {
 			return i
 		}
 	}
@@ -115,14 +135,14 @@ func (m *Menu) step(d int) {
 	n := len(m.Items)
 	for k := 0; k < n; k++ {
 		m.Active = (m.Active + d + n) % n
-		if !m.Items[m.Active].Divider && !m.Items[m.Active].Disabled {
+		if it := m.Items[m.Active]; !it.Divider && !it.Header && !it.Disabled {
 			return
 		}
 	}
 }
 
 func (m *Menu) choose(i int) {
-	if i < 0 || i >= len(m.Items) || m.Items[i].Disabled || m.Items[i].Divider {
+	if i < 0 || i >= len(m.Items) || m.Items[i].Disabled || m.Items[i].Divider || m.Items[i].Header {
 		return
 	}
 	if m.onClose != nil {
@@ -197,4 +217,16 @@ func OpenMenu(x *Ctx, anchor Rect, items []MenuItem, minW float64) {
 	}
 	x.UI.Open(o)
 	x.UI.SetFocus(m)
+}
+
+// paintMenuHeader draws an optgroup label (dropdowns.css: padding 6px 10px
+// 2px, 10 px, weight 650, letter-spacing .04em, uppercase, muted).
+func paintMenuHeader(c Canvas, t Theme, row Rect, text string) {
+	f := t.SansFont(10, WeightBold)
+	px := row.X + 10
+	for _, r := range strings.ToUpper(text) {
+		s := string(r)
+		c.Text(f, t.Muted, px, row.Y+6, s)
+		px += c.MeasureText(f, s).W + 0.4
+	}
 }

@@ -6,6 +6,9 @@ import "math"
 type Option struct {
 	Value string
 	Text  string
+	// Group is the <optgroup label> the option belongs to; consecutive
+	// options with the same Group share one header in the open list.
+	Group string
 }
 
 // Select is a closed <select> that opens the app-coloured list (.ntk-picker).
@@ -102,14 +105,20 @@ func (s *Select) paintCompact(x *Ctx, c Canvas) {
 }
 
 func (s *Select) open(x *Ctx) {
-	items := make([]MenuItem, len(s.Options))
-	active := 0
-	for i, o := range s.Options {
+	items := make([]MenuItem, 0, len(s.Options))
+	active, group := 0, ""
+	for _, o := range s.Options {
 		o := o
-		items[i] = MenuItem{Text: o.Text, Checked: o.Value == s.Value, Action: func() { s.set(o.Value) }}
-		if o.Value == s.Value {
-			active = i
+		if o.Group != group {
+			group = o.Group
+			if group != "" {
+				items = append(items, MenuItem{Text: group, Header: true})
+			}
 		}
+		if o.Value == s.Value {
+			active = len(items)
+		}
+		items = append(items, MenuItem{Text: o.Text, Checked: o.Value == s.Value, Action: func() { s.set(o.Value) }})
 	}
 	OpenMenu(x, s.Bounds, items, s.Bounds.W)
 	if top := x.UI.top(); top != nil {
