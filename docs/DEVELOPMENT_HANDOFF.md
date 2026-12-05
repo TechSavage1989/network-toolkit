@@ -1,3 +1,11 @@
+# v1.21.114 Beta 1 - Speed test for the Internet and the local network
+
+Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
 # v1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
 
 Owner report on v1.21.109: TOBDC1 still refused the installer's signature (0x800B0109). Its time stamp chains to Microsoft Root Certificate Authority 2010, which 1.21.109 did not consider. The installer the program carries is now recognised by its exact bytes and started without the computer's certificate check; other installer files keep the check, now over the signer and time stamp chains with pinned Microsoft roots.

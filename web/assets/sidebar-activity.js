@@ -1,7 +1,7 @@
 /* Read-only live activity. Saved profiles, tabs and cached results are not sources. */
 (function(root){
  'use strict';
- const pages=new Set(['quick','ping','trace','dns','smtp','tcp','http','tls','identify','discover','monitor','capture','local','hosts','wol','terminal','sftp','tftp','editor']);
+ const pages=new Set(['quick','ping','trace','dns','smtp','tcp','http','tls','identify','discover','monitor','capture','speedtest','local','hosts','wol','terminal','sftp','tftp','editor']);
  const kinds=['connections','servers','operations','captures','documents'];
  const interval=1000,timeout=2500,freshness=4000;
  let initialized=false,running=false,request=null,available=()=>false,lastAvailable=false;

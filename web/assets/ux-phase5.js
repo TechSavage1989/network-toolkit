@@ -15,6 +15,7 @@ const guides=Object.freeze({
  discover:['Find devices on a network','Enter a permitted subnet such as 192.0.2.0/28, review the scope, then start discovery.'],
  monitor:['Watch a connection','Enter a hostname or IP address, choose a test interval, then start monitoring.'],
  capture:['Capture network traffic','Choose an interface and capture settings, then start recording packets. Only capture traffic you are authorized to inspect.'],
+ speedtest:['Measure connection speed','Choose the Internet test, or the LAN test with another computer running Network Toolkit, then start it. The test moves real data across the network.'],
  wol:['Wake a device','Enter the device MAC address and select the network adapter before sending Wake on LAN.'],
  sftp:['Browse or transfer files','Choose a server and SFTP login method, then connect. Verify the server identity when prompted.'],
  ftp:['Transfer files','Choose FTP or FTPS, enter the server and credentials, then connect. Prefer an encrypted option when supported.'],
@@ -41,6 +42,7 @@ function recovery(tool){
  if(tool==='dns')return 'Check the name, DNS server and network connection, then try the lookup again.';
  if(['sftp','ftp','tftp'].includes(tool))return 'Check the server address, connection and access permissions, then retry. Do not bypass a certificate or host-key warning.';
  if(tool==='capture')return 'Check the selected interface and capture permissions, then try again.';
+ if(tool==='speedtest')return 'Check the Internet connection, or the other computer\'s address, port and access code, then try again.';
  if(['hosts','local','ipconfig'].includes(tool))return 'Review the selected adapter or file and Windows permissions before trying again.';
  if(tool==='smtp'||tool==='tls'||tool==='http')return 'Check the server address and connection settings, then try again. Keep certificate verification enabled.';
  return 'Check the target, your network connection and the selected options, then try again.';
