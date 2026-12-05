@@ -116,6 +116,9 @@ func (e *env) toolOptions(tool string) map[string]any {
 
 // currentTarget is currentTarget() for the single-target tools.
 func (e *env) currentTarget(tool string) string {
+	if networkMode(tool) {
+		return e.networkRange()
+	}
 	if tool == "wol" {
 		return e.formString("wol", "target")
 	}
@@ -123,6 +126,10 @@ func (e *env) currentTarget(tool string) string {
 }
 
 func (e *env) setCurrentTarget(tool, v string) {
+	if networkMode(tool) {
+		e.setNetworkRange(v)
+		return
+	}
 	if tool == "wol" {
 		e.setForm("wol", "target", v)
 		return
@@ -179,6 +186,8 @@ func newDiagPage(e *env, tool string) ui.Widget {
 	unsub := []func(){
 		e.app.Jobs.Subscribe(func() { p.refresh() }),
 		e.app.State.Subscribe("target", func() { p.refresh() }),
+		e.app.State.Subscribe("networkRange", func() { p.refresh() }),
+		e.app.State.Subscribe("configurationNetworkTab", func() { p.refresh() }),
 		e.app.State.Subscribe("forms", func() { p.refresh() }),
 		e.app.State.Subscribe("diagnosticSource", func() { p.refresh() }),
 	}
@@ -381,6 +390,16 @@ func (p *diagPage) refresh() {
 		p.tValue.Text = "Enter a target"
 	}
 	meta := "Settings apply to the next run"
+	if networkMode(p.tool) {
+		plan := p.e.scanPlan()
+		p.tLabel.Text = "Scan scopes"
+		if target == "" {
+			p.tValue.Text = "Add a network, host or range"
+		} else if len(plan.Scopes) > 0 {
+			p.tValue.Text = strings.Join(plan.Scopes, ", ")
+		}
+		meta = plan.commandMeta()
+	}
 	if active != nil {
 		meta = "Running: " + strings.Join(strings.Fields(orText(active.Target, "Local computer")), " ") + " · Edits apply to the next run"
 	}
@@ -538,7 +557,11 @@ func (p *diagPage) start() {
 		e.toast(msg, "error")
 	}
 	if target == "" {
-		fail("Enter a target first.")
+		if networkMode(t) {
+			fail("Add a network, host or range to the scan scopes.")
+		} else {
+			fail("Enter a target first.")
+		}
 		return
 	}
 	if msg := e.sourceValidation(t, false); msg != "" {
@@ -549,7 +572,14 @@ func (p *diagPage) start() {
 	if t == "smtp" {
 		opts["password"] = p.password
 	}
-	if t != "wol" {
+	if networkMode(t) {
+		plan := e.scanPlan()
+		if !plan.OK {
+			fail(plan.Err)
+			return
+		}
+		target = plan.CIDR
+	} else if t != "wol" {
 		if _, err := parseSubnet(target); err == nil {
 			fail("This test checks one device. Use Network discovery to scan a network or address range.")
 			return

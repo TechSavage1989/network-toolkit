@@ -524,7 +524,20 @@ func (o *overview) buildDiscovery() ui.Widget {
 // (data-scan-network="discover", with data-adapter-key when given).
 func (e *env) scanNetwork(adapterKey string) {
 	if adapterKey != "" {
-		e.app.State.Set("networkAdapter", adapterKey)
+		found := false
+		for _, ch := range localIPv4Choices(e.app.System.Interfaces) {
+			if ch.Key == adapterKey {
+				found = true
+				e.app.State.Set("networkAdapter", ch.Key)
+				e.setNetworkRange(ch.Network)
+			}
+		}
+		if !found {
+			e.toast("This IPv4 adapter is no longer available. Refresh the local network information.", "error")
+			return
+		}
+	} else {
+		e.ensureNetworkSelection()
 	}
 	e.navigate("discover")
 }

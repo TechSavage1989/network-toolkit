@@ -27,6 +27,7 @@ type diagConfig struct {
 	body     *diagConfigBody
 	foot     *ui.Box
 	target   *ui.TextField
+	scopes   *ui.TextArea
 	source   *ui.Select
 	srcHint  *ui.Label
 	sections []*diagSection
@@ -96,6 +97,22 @@ func (c *diagConfig) targetColumn() *ui.Box {
 	label := p.def.Label
 	if label == "" {
 		label = "Current target"
+	}
+	if networkMode(p.tool) {
+		save := newXbtn("", "bookmark", "iconbtn", 13, 6, 33, func() { p.e.saveCurrentTarget(p.tool) })
+		save.IconOnly, save.IconSz, save.MinW = true, 15, 29
+		save.Label = "Save current target"
+		save.H = 33
+		entry := ui.HBox(5, c.scopeField(), save)
+		entry.Align = ui.AlignStart
+		col := ui.VBox(4, fieldLabel(label, 11), entry)
+		col.Align = ui.AlignStretch
+		out := ui.VBox(9, col, c.sourceControl())
+		out.Align = ui.AlignStretch
+		sec := c.networksSection()
+		c.sections = append(c.sections, sec)
+		out.Children = append(out.Children, sec)
+		return out
 	}
 	c.target = ui.NewTextField(p.def.Target, func(v string) {
 		p.e.setCurrentTarget(p.tool, v)
@@ -215,8 +232,8 @@ func (c *diagConfig) optionsColumn() *ui.Box {
 	col := ui.VBox(8)
 	col.Align = ui.AlignStretch
 	grid := &formGrid{Gap: 8, ColGap: 7}
-	if p.tool == "tcp" {
-		grid.items = append(grid.items, formItem{c.tcpPreset(), true})
+	if p.tool == "tcp" || p.tool == "discover" {
+		grid.items = append(grid.items, formItem{c.portPreset(), true})
 	}
 	for _, f := range primary {
 		w, wide := c.field(f)
@@ -258,8 +275,11 @@ func (c *diagConfig) optionsColumn() *ui.Box {
 	if t.Note != "" {
 		notes = append(notes, t.Note)
 	}
-	if p.tool == "quick" || p.tool == "tcp" {
+	if p.tool == "quick" || p.tool == "tcp" || p.tool == "discover" {
 		notes = append(notes, "TCP ports accept individual numbers and ranges, for example 22,443,8000-8010. Separate entries with commas, spaces or new lines. You can edit the port list directly.")
+	}
+	if p.tool == "discover" {
+		notes = append(notes, discoveryPresetDescription(c.presetID()), "About the results: every started address is kept, including silent, errored and interrupted checks; addresses that never started have no row. A refused TCP connection is response evidence and may come from a firewall. Unanswered probes do not prove a device is offline.")
 	}
 	for _, f := range t.fields() {
 		if f.Desc != "" {
@@ -291,6 +311,9 @@ func (c *diagConfig) fieldSummary(f diagField) string {
 	case "intervalMs":
 		return valueText(v) + " ms interval"
 	case "concurrency":
+		if networkMode(c.p.tool) {
+			return valueText(v) + " concurrent hosts"
+		}
 		return valueText(v) + " concurrent connections"
 	case "serverName":
 		if s := valueText(v); s != "" {
@@ -355,10 +378,15 @@ func (c *diagConfig) field(f diagField) (ui.Widget, bool) {
 		tf.Password, tf.FontSize, tf.Height = true, 11, 33
 		control = tf
 	default:
-		if f.ID == "ports" && tool == "tcp" {
+		if f.ID == "ports" && (tool == "tcp" || tool == "discover") {
 			ta := ui.NewTextArea("", func(val string) { c.portsInput(val) })
 			ta.Mono, ta.FontSize, ta.Rows = true, 11, 2
-			ta.Value = valueText(v)
+			ta.SetValue(valueText(v))
+			c.syncs = append(c.syncs, func() {
+				if v := valueText(e.formValue(tool, f)); v != ta.Value && !focused(ta) {
+					ta.SetValue(v)
+				}
+			})
 			c.inputs[f.ID] = ta
 			control = ta
 			break
@@ -463,7 +491,8 @@ func (e *env) formValueID(tool, id string) any {
 	return nil
 }
 
-// ---- TCP port presets (configuration-layout.js tcpPresets) ----
+// ---- TCP port presets (configuration-layout.js tcpPresets,
+// DISCOVERY_PORT_PRESETS) ----
 
 var tcpPresets = [][3]string{
 	{"common", "Common services", "22,53,80,443,445,3389"},
@@ -473,8 +502,49 @@ var tcpPresets = [][3]string{
 	{"extended", "Expanded common", "20-25,53,67-69,80,110,123,135,139,143,161,389,443,445,465,587,636,993,995,1433,1521,3306,3389,5432,5900,8080,8443"},
 }
 
-func portSignature(v string) string {
-	ports, err := parsePorts(v, 1024)
+var discoveryPresets = [][3]string{
+	{"common", "Common services", "22,80,443,445,3389"},
+	{"management", "Network management", "22,23,80,443,830,8080,8443"},
+	{"web", "Web services", "80,443,8000,8080,8443"},
+	{"remote", "Remote access", "22,23,3389,5900,5985,5986"},
+	{"windows", "Windows / AD", "53,88,135,139,389,445,464,636,3268,3269,3389,5985,5986"},
+	{"files", "File sharing", "21,22,139,445,548,2049"},
+	{"printers", "Printers", "80,443,515,631,9100"},
+	{"email", "Email", "25,110,143,465,587,993,995"},
+	{"databases", "Databases", "1433,1521,3306,5432,6379,27017"},
+	{"extended", "Expanded common", "21,22,23,25,53,80,88,110,135,139,143,389,443,445,464,465,515,548,587,631,636,830,993,995,1433,1521,2049,3268,3269,3306,3389,5432,5900,5985,5986,6379,8000,8080,8443,9100,27017"},
+}
+
+var discoveryPresetDescriptions = map[string]string{
+	"common":     "SSH, web, SMB and Remote Desktop. The original discovery default.",
+	"management": "SSH, Telnet, NETCONF and common web management ports.",
+	"web":        "HTTP, HTTPS and common alternate web ports.",
+	"remote":     "SSH, Telnet, Remote Desktop, VNC and Windows Remote Management.",
+	"windows":    "Common Windows, Active Directory, file sharing and administration TCP ports.",
+	"files":      "FTP, SSH/SFTP, SMB, AFP and NFS TCP ports.",
+	"printers":   "Web management, LPD, IPP and raw printer TCP ports.",
+	"email":      "SMTP, POP3 and IMAP, including their common encrypted ports.",
+	"databases":  "Common SQL Server, Oracle, MySQL, PostgreSQL, Redis and MongoDB ports.",
+	"extended":   "All ports from these presets combined. More ports increase the scan workload.",
+}
+
+// discoveryPresetDescription is discoveryPortPresetDescription(id).
+func discoveryPresetDescription(id string) string {
+	if d, ok := discoveryPresetDescriptions[id]; ok {
+		return d + " TCP only. Edit the ports below, or choose Custom ports to restore your last custom list."
+	}
+	return "Enter TCP ports or ranges, such as 22,443,8000-8010. Separate entries with commas, spaces or new lines. Your custom list is remembered when you use presets."
+}
+
+func (c *diagConfig) presets() ([][3]string, int) {
+	if c.p.tool == "discover" {
+		return discoveryPresets, 64
+	}
+	return tcpPresets, 1024
+}
+
+func portSignature(v string, limit int) string {
+	ports, err := parsePorts(v, limit)
 	if err != nil {
 		return "\x00"
 	}
@@ -485,67 +555,86 @@ func portSignature(v string) string {
 	return strings.Join(parts, ",")
 }
 
-func (c *diagConfig) tcpPresetID() string {
-	e := c.p.e
-	if e.formString("tcp", "portPreset") == "custom" {
+// presetID is tcpPresetSelection / discoveryPortPresetSelection: the
+// chosen preset when it still matches the ports, else the first match.
+func (c *diagConfig) presetID() string {
+	e, tool := c.p.e, c.p.tool
+	saved := e.formString(tool, "portPreset")
+	if saved == "custom" {
 		return "custom"
 	}
-	sig := portSignature(valueText(e.formValue("tcp", diagTools["tcp"].Primary[0])))
-	for _, p := range tcpPresets {
-		if portSignature(p[2]) == sig {
+	list, limit := c.presets()
+	sig := portSignature(valueText(e.formValue(tool, diagTools[tool].Primary[0])), limit)
+	for _, p := range list {
+		if p[0] == saved && portSignature(p[2], limit) == sig {
+			return p[0]
+		}
+	}
+	for _, p := range list {
+		if portSignature(p[2], limit) == sig {
 			return p[0]
 		}
 	}
 	return "custom"
 }
 
-func (c *diagConfig) tcpPreset() ui.Widget {
+func (c *diagConfig) portPreset() ui.Widget {
+	list, limit := c.presets()
 	var opts []ui.Option
-	for _, p := range tcpPresets {
-		n, _ := parsePorts(p[2], 1024)
+	for _, p := range list {
+		n, _ := parsePorts(p[2], limit)
 		opts = append(opts, ui.Option{Value: p[0], Text: p[1] + " (" + itoa(len(n)) + " ports)"})
 	}
 	opts = append(opts, ui.Option{Value: "custom", Text: "Custom ports"})
-	var sel *ui.Select
-	sel = ui.NewSelect(opts, c.tcpPresetID(), func(id string) {
+	tool := c.p.tool
+	sel := ui.NewSelect(opts, c.presetID(), func(id string) {
 		e := c.p.e
-		if c.tcpPresetID() == "custom" {
-			e.setForm("tcp", "customPorts", valueText(e.formValue("tcp", diagTools["tcp"].Primary[0])))
+		if c.presetID() == "custom" {
+			e.setForm(tool, "customPorts", valueText(e.formValue(tool, diagTools[tool].Primary[0])))
 		}
 		ports := ""
-		for _, p := range tcpPresets {
+		for _, p := range list {
 			if p[0] == id {
 				ports = p[2]
 			}
 		}
 		if ports == "" {
-			ports = e.formString("tcp", "customPorts")
+			ports = e.formString(tool, "customPorts")
 		}
-		e.setForm("tcp", "ports", ports)
-		e.setForm("tcp", "portPreset", id)
+		e.setForm(tool, "ports", ports)
+		e.setForm(tool, "portPreset", id)
 		if ta, ok := c.inputs["ports"].(*ui.TextArea); ok {
-			ta.Value = ports
+			ta.SetValue(ports)
 		}
 	})
 	sel.Small = true
-	c.syncs = append(c.syncs, func() { sel.Value = c.tcpPresetID() })
+	c.syncs = append(c.syncs, func() { sel.Value = c.presetID() })
 	col := ui.VBox(4, fieldLabel("Port list", 10), sel)
 	col.Align = ui.AlignStretch
 	return col
 }
 
 func (c *diagConfig) portsInput(v string) {
-	e := c.p.e
-	e.setForm("tcp", "ports", v)
+	e, tool := c.p.e, c.p.tool
+	list, limit := c.presets()
+	e.setForm(tool, "ports", v)
 	id := "custom"
-	for _, p := range tcpPresets {
-		if portSignature(p[2]) == portSignature(v) {
+	cur := e.formString(tool, "portPreset")
+	for _, p := range list {
+		if p[0] == cur && portSignature(p[2], limit) == portSignature(v, limit) {
 			id = p[0]
 		}
 	}
-	e.setForm("tcp", "portPreset", id)
+	if tool == "tcp" && id == "custom" {
+		for _, p := range list {
+			if portSignature(p[2], limit) == portSignature(v, limit) {
+				id = p[0]
+			}
+		}
+	}
+	e.setForm(tool, "portPreset", id)
 	if id == "custom" {
-		e.setForm("tcp", "customPorts", v)
+		e.setForm(tool, "customPorts", v)
 	}
 }
 
@@ -560,6 +649,18 @@ func (c *diagConfig) details() (string, string, bool) {
 	critical := false
 	var parts []string
 	switch tool {
+	case "discover":
+		plan := e.scanPlan()
+		if plan.OK {
+			parts = append(parts, groupThousands(plan.Hosts)+plural(plan.Hosts, " host", " hosts"))
+			if len(plan.Ports) > 0 {
+				parts = append(parts, itoa(len(plan.Ports))+" TCP ports")
+			}
+			parts = append(parts, groupThousands(plan.Probes)+" checks")
+		} else {
+			warning = strings.TrimSpace(strings.Join(nonEmpty(warning, plan.Err), " "))
+		}
+		parts = append(parts, "Names "+onOff(o["resolveHostnames"] == true, "on", "off"), "Model "+onOff(o["identify"] == true, "on", "off"))
 	case "ping":
 		if n, _ := toNumber(o["count"]); n == 0 && s("count") != "" {
 			parts = append(parts, "Until stopped")
@@ -1042,4 +1143,14 @@ func clipUnits(s string, n int) string {
 		return s
 	}
 	return string(utf16.Decode(u[:n]))
+}
+
+func nonEmpty(v ...string) []string {
+	var out []string
+	for _, s := range v {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
