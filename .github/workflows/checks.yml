@@ -27,6 +27,14 @@ env:
   # the checks that drive the web interface through WebView2 keep testing it
   # as the Classic interface. TestNativeMainWindow starts the default.
   NETWORK_TOOLKIT_WINDOW: webview2
+  # The owner's self-hosted runner can run a job as a different Windows account
+  # from the one that owns its checkout, and Git then refuses the repository
+  # ("dubious ownership"), which fails every `go build` that stamps VCS data.
+  # Trust the checkout for this run only (environment, never a saved setting
+  # on the runner).
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: '*'
 
 # Windows jobs run on GitHub's windows-latest unless the repository variable
 # NTK_SERVER2025_JOBS (a JSON list of job names, for example
