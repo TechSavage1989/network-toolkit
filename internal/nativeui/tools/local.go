@@ -30,11 +30,12 @@ func init() {
 		resultRenderers[t] = (*env).renderLocalResult
 	}
 	app.Register("local", app.Page{
-		Title:     "Local network",
-		FullBleed: true,
-		Footer:    true,
-		Padding:   &ui.Insets{Top: 8, Right: 10, Bottom: 6, Left: 10},
-		Build:     func(s *app.Shell) ui.Widget { return newLocalPage(envOf(s)) },
+		Title:      "Local network",
+		FullBleed:  true,
+		Footer:     true,
+		OwnHeading: true,
+		Padding:    &ui.Insets{Top: 8, Right: 10, Bottom: 6, Left: 10},
+		Build:      func(s *app.Shell) ui.Widget { return newLocalPage(envOf(s)) },
 		Leave: func(*app.Shell) {
 			clearWifiSecret()
 			if wifiPanelShown != nil {

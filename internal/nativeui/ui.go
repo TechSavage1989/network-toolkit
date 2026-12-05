@@ -66,6 +66,15 @@ func (x *Ctx) Capture(w Widget) {
 	}
 }
 
+// WindowSize is the window's size (for rules that depend on it, as CSS
+// media queries on the viewport do).
+func (x *Ctx) WindowSize() Size {
+	if x.UI == nil {
+		return Size{}
+	}
+	return x.UI.size
+}
+
 // Measure is the host measurer's MeasureText.
 func (x *Ctx) Measure(f Font, s string) Size {
 	if x.Host == nil || x.Host.Measurer() == nil {

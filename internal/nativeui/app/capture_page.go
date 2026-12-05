@@ -24,6 +24,17 @@ func init() {
 		Description: "Record, inspect and filter network packets, or analyze PCAP and PCAPNG files.",
 		Diagnostic:  true,
 		Build:       func(s *Shell) ui.Widget { return newCapturePage(s) },
+		// addToolLayoutReset: the page heading's Reset layout.
+		Actions: func(s *Shell) ui.Widget {
+			b := ui.NewButton("Reset layout", "refresh", ui.BtnGhost, func() {
+				if p, ok := s.built["capture"].(*capturePage); ok {
+					p.resetLayout()
+				}
+			})
+			b.Small = true
+			b.Tooltip = "Restore panel sizes, positions, and result column widths for this tool"
+			return b
+		},
 	})
 }
 
@@ -216,6 +227,7 @@ type capturePage struct {
 	keepHost, keepPorts, maxMB, maxPackets   *ui.TextField
 	keepMAC, keepVLAN                        *ui.TextField
 	availability, errLbl                     *ui.Label
+	errBox                                   *ui.Box
 	status                                   *ui.Label
 	statusBox                                *ui.Box
 	coach                                    *captureCoach
@@ -274,7 +286,10 @@ func fieldBox(label string, control ui.Widget) *ui.Box {
 
 func (p *capturePage) build() {
 	// Command bar.
+	// The command bar's title is hidden in the app chrome
+	// (.app-chrome-ready .packet-commandbar>strong{display:none}).
 	title := ui.HBox(6, iconGlyph("activity", 16, toneColor(ui.ToneText)), ui.Text("Packet capture", 12, ui.WeightBold, ui.ToneText))
+	title.Hidden = true
 	p.picker = smallSelect([]ui.Option{{Value: "", Text: "New capture"}}, "", func(v string) { p.selectCapture(v, true); p.refresh(true) })
 	p.picker.MaxW = 230
 	p.picker.Label = "Retained capture"
@@ -390,6 +405,9 @@ func (p *capturePage) build() {
 	p.errLbl = para("", 11, ui.ToneBad)
 	errBox := &ui.Box{Axis: ui.AxisColumn, Style: ui.Style{Padding: ui.Sym(6, 9)}}
 	errBox.Children = []ui.Widget{p.errLbl}
+	// #packetCaptureError:empty{display:none}
+	errBox.Hidden = true
+	p.errBox = errBox
 	p.status = para("Open a capture file or start recording.", 10, ui.ToneText)
 	p.statusBox = styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
 		return ui.Style{Background: t.Panel2, Padding: ui.Sym(3, 7), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(true, false, true, false)}
@@ -731,6 +749,7 @@ func (p *capturePage) layout() {
 func (p *capturePage) setError(msg string) {
 	p.errLbl.Text = msg
 	p.errLbl.Hidden = msg == ""
+	p.errBox.Hidden = msg == ""
 }
 
 func (p *capturePage) captureTarget(id string) string { return p.targets[id] }
@@ -1010,6 +1029,20 @@ func (p *capturePage) poll() {
 }
 
 // refresh is the page's refresh(): the capture list, then the shown view.
+// resetLayout is resetCurrentToolLayout() for the capture page: the
+// packet details pane returns to its default size, place and visibility.
+func (p *capturePage) resetLayout() {
+	if p.prefs != nil {
+		p.prefs.details = detailPrefs{Width: 360, Height: 260, Dock: "auto"}
+		p.prefs.saveDetails()
+		if p.packets != nil {
+			p.packets.applyPrefs()
+		}
+	}
+	p.layout()
+	p.shell.Toast("Layout restored for Packet capture.", "success")
+}
+
 func (p *capturePage) refresh(force bool) {
 	if p.busy {
 		p.queued = true

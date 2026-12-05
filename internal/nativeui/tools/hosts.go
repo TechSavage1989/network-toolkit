@@ -23,11 +23,12 @@ import (
 
 func init() {
 	app.Register("hosts", app.Page{
-		Title:     "Hosts file",
-		FullBleed: true,
-		Footer:    true,
-		Padding:   &ui.Insets{Top: 8, Right: 10, Bottom: 6, Left: 10},
-		Build:     func(s *app.Shell) ui.Widget { return newHostsPage(envOf(s)) },
+		Title:      "Hosts file",
+		FullBleed:  true,
+		Footer:     true,
+		OwnHeading: true,
+		Padding:    &ui.Insets{Top: 8, Right: 10, Bottom: 6, Left: 10},
+		Build:      func(s *app.Shell) ui.Widget { return newHostsPage(envOf(s)) },
 	})
 }
 

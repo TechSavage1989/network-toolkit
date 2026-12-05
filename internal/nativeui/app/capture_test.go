@@ -169,7 +169,7 @@ func TestCapturePageShowsTheTroubleshootingReview(t *testing.T) {
 	h := newPageHarness(t)
 	h.settle("the review", func() bool { return h.page.report != nil && h.page.selected == "c1" })
 	text := h.paintText()
-	for _, want := range []string{"Packet capture", "A connection was refused", "198.51.100.7 refused the connection", "Problem", "View example packets", "Traffic at a glance", "Connections cut off or refused", "Capture 1 is ready to review."} {
+	for _, want := range []string{"A connection was refused", "198.51.100.7 refused the connection", "Problem", "View example packets", "Traffic at a glance", "Connections cut off or refused", "Capture 1 is ready to review."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("page does not show %q", want)
 		}

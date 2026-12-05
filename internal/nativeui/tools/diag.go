@@ -46,10 +46,11 @@ func lastTest(key string, members []string, def string) string {
 
 func registerDiag(tool string) {
 	app.Register(tool, app.Page{
-		Title:     titleFor(tool),
-		FullBleed: true,
-		Footer:    true,
-		Padding:   &ui.Insets{Top: 8, Right: 10, Bottom: 6, Left: 10},
+		Title:      titleFor(tool),
+		FullBleed:  true,
+		Footer:     true,
+		OwnHeading: true,
+		Padding:    &ui.Insets{Top: 8, Right: 10, Bottom: 6, Left: 10},
 		Build: func(s *app.Shell) ui.Widget {
 			return newDiagPage(envOf(s), tool)
 		},
@@ -208,6 +209,12 @@ func (p *diagPage) headRow() *ui.Box {
 	// the row is too narrow (.nt-target-tests{flex:0 1 auto;min-width:0;
 	// overflow-x:auto}), the other buttons keep their size.
 	row := &ui.Box{Axis: ui.AxisRow, Gap: 6, Align: ui.AlignCenter}
+	// A narrow window's Show navigation and Search come first in the row.
+	if p.e.shell != nil {
+		if slot := p.e.shell.NavSlot(); slot != nil {
+			row.Children = append(row.Children, slot)
+		}
+	}
 	var group string
 	var members []string
 	switch {
