@@ -56,7 +56,7 @@ def backup(directory, repo, tag, expected_commit, expected_manifest):
 
 
 def publish(output, directory, repo, tag, expected_commit, expected_manifest, expected_new_commit, expected_request_commit=""):
-    release.require(repo == 'TechSavage1989/network-toolkit', 'Revision tool is restricted to the main source repository')
+    release.require(repo in release.MAIN_REPOSITORIES, 'Revision tool is restricted to the main source repository')
     release.require(re.fullmatch(r'[0-9a-f]{40}', expected_new_commit), 'Expected new commit must be a full SHA')
     current = release.verify(output, tag)
     previous = json.loads((directory / 'release-before.json').read_text())

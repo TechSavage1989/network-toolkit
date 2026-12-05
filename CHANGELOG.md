@@ -1,3 +1,9 @@
+## 1.21.114 Beta 1 - Ready for the move to the TechSavageWorks organization
+
+- The owner will transfer this repository from TechSavage1989 to the TechSavageWorks organization. GitHub then redirects the old owner's API and download URLs (the API to `/repositories/<id>/...`) and its release metadata names the new owner in `browser_download_url`. The update feed, the beta feed, the companion install and Install the full version compared asset URLs with the old owner only and would have refused every release after the move. `updateTrustedAssetURL` now accepts `https://github.com/<owner>/network-toolkit/releases/download/<tag>/<name>` for `TechSavage1989` and `TechSavageWorks` only (exact match, as before); the feed URLs stay on the old owner and the redirect check stays host-only. Checksums, sizes, tags and hosts are checked as before.
+- Release tooling: `github_release.py` (one-time revision request) and `revise_release.py` accept either owner through `MAIN_REPOSITORIES`, and read main from the running repository. checks.yml's self-hosted runner condition accepts either owner.
+- Checks: `TestOrgMove*` (old owner, new owner, the `/repositories/<id>` redirect, and another owner refused), `revise_release_test.py`.
+
 ## 1.21.111 Beta 1 - Readable interface on 1280×800 screens
 
 - Owner report on v1.21.108 (Windows Server over ScreenConnect at 1280×800): "i basically cant read this on a 1280x 800 screen", then "i need the clarity to be at least as good as the likes of mobaxterm here on lower resolution". Automatic Interface size had chosen 65% there. `autoUIScale` now keeps 100% from a 1280×720 DIP work area (MobaXterm's Autodetect also keeps its normal size there), then 5% steps down to 75%. The Edge app window gets no `--force-device-scale-factor` at 100%, so its text is not resampled.

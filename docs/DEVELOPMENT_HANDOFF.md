@@ -1,3 +1,11 @@
+# v1.21.114 Beta 1 - Ready for the move to the TechSavageWorks organization
+
+Bridge release before the repository moves from TechSavage1989 to the TechSavageWorks organization. The updater, Install the full version and the release scripts accept release assets under either owner of this repository (exact URLs; any other owner is refused). Feed and release URLs stay on TechSavage1989 until the move is done and redirect afterwards; switch the constants (`updateRepository`, `updateReleasesURL`, `RELEASES` in app-updater.js, `scripts/setup_github.py`) to TechSavageWorks in a later release, keeping the old owner accepted.
+
+Release channel: `beta` (unchanged).
+
+Known limits: copies older than 1.21.114 refuse releases after the move; they need this release (or a manual download) first. After the move the owner's self-hosted runner and `NTK_SERVER2025_JOBS` must still be available to the repository under the organization.
+
 # v1.21.111 Beta 1 - Readable interface on 1280×800 screens
 
 Owner report on v1.21.108: at 1280×800 (Windows Server over ScreenConnect) the 65% Automatic Interface size was unreadable; the owner's bar is MobaXterm's clarity at that resolution. Automatic now keeps 100% from a 1280×720 logical work area and scales down in 5% steps only below it, never under 75% (`internal/desktop/ui_scale.go`). Room on small screens should come from denser layouts, not smaller text.

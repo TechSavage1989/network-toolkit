@@ -22,6 +22,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_PATTERN = r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)'
 STABLE_EXE = 'Network_Toolkit.exe'
+# The main repository, under its current owner and the organization it moves
+# to (GitHub keeps the name and redirects the old owner). Any other owner or
+# fork is refused.
+MAIN_REPOSITORIES = ('TechSavage1989/network-toolkit', 'TechSavageWorks/network-toolkit')
 FIRST_WINDOWS_SETUP = (1, 21, 35)
 # The separate Text Editor and Terminal programs (docs/SEPARATE_EXECUTABLES.md)
 # ship inside the portable ZIP, the Update ZIP and Setup, never as assets of
@@ -202,8 +206,8 @@ def prepare_request(path, default_branch):
     require(os.environ.get('GITHUB_EVENT_NAME') == 'push' and
             os.environ.get('GITHUB_REF') == 'refs/heads/release-revision-v1.17.63',
             'One-time revision request is restricted to its exact branch')
-    require(os.environ.get('GITHUB_REPOSITORY') == 'TechSavage1989/network-toolkit',
-            'One-time revision is restricted to the main repository')
+    repository = os.environ.get('GITHUB_REPOSITORY')
+    require(repository in MAIN_REPOSITORIES, 'One-time revision is restricted to the main repository')
     request_commit = git('rev-parse', 'HEAD')
     require(request_commit == os.environ.get('GITHUB_SHA'), 'Request checkout differs from triggering commit')
     request = json.loads(Path(path).read_text())
@@ -213,7 +217,7 @@ def prepare_request(path, default_branch):
             request['old_manifest'] == '513dbd928837fe23785cf89a0bcbdb3d94613d7b759efcd0884459fc4116225f',
             'One-time revision differs from the authorized original release')
     require(re.fullmatch(r'[0-9a-f]{40}', request['new_commit']), 'Invalid new source commit')
-    head = gh_json('repos/TechSavage1989/network-toolkit/git/ref/heads/main')['object']['sha']
+    head = gh_json(f'repos/{repository}/git/ref/heads/main')['object']['sha']
     require(head == request['new_commit'], 'Revision source is no longer main')
     subprocess.run(['git', 'merge-base', '--is-ancestor', head, 'HEAD'], cwd=ROOT, check=True)
     require(git('diff', '--name-only', head, 'HEAD') == '.github/revision-request.json',

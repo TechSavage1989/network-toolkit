@@ -235,12 +235,11 @@ func fullInstallParseRelease(data []byte, acceptBeta bool) (*fullInstallRelease,
 		return nil, errors.New("The release feed did not provide a published version")
 	}
 	result := &fullInstallRelease{Version: version, Name: fullInstallSetupName(version), Beta: item.Prerelease}
-	base := "https://github.com/" + updateRepository + "/releases/download/" + item.Tag + "/"
 	for _, asset := range item.Assets {
 		if asset.Name != result.Name && asset.Name != "SHA256SUMS" {
 			continue
 		}
-		if asset.URL != base+asset.Name || asset.Size <= 0 {
+		if !updateTrustedAssetURL(asset.URL, item.Tag, asset.Name) || asset.Size <= 0 {
 			return nil, errors.New("Release asset URL or size does not match the trusted update repository")
 		}
 		if asset.Name == result.Name {
