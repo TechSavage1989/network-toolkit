@@ -55,6 +55,10 @@ type View struct {
 	maxWidth    float64
 	caretOff    int64
 	anchorOff   int64
+	// Wrap is word wrap (rows in wrap.go).
+	Wrap    bool
+	wraps   map[int64]*wrapEntry
+	wrapFor wrapKey
 }
 
 const (
@@ -105,6 +109,9 @@ func (v *View) textRect(x *ui.Ctx) ui.Rect {
 }
 
 func (v *View) hbarH(x *ui.Ctx) float64 {
+	if v.Wrap {
+		return 0
+	}
 	if v.contentW(x) > v.Bounds.W-v.gutter(x)-barW {
 		return barW
 	}
@@ -190,6 +197,13 @@ func (v *View) lineWidth(x *ui.Ctx, s string) float64 { return v.xOf(x, s, u16le
 
 // lineAtY is the line under window y (may be past the end).
 func (v *View) lineAtY(x *ui.Ctx, y float64) int64 {
+	if v.Wrap {
+		r, ok := v.rowAtY(x, y)
+		if !ok {
+			return v.Doc.wrapLine
+		}
+		return r.line
+	}
 	t := v.textRect(x)
 	n := int64(math.Floor((y - t.Y + v.Doc.ScrollY - padTop) / v.lineH()))
 	if n < 0 {
@@ -203,6 +217,18 @@ func (v *View) lineAtY(x *ui.Ctx, y float64) int64 {
 
 // posAt is the position under a window point, when its line is in the page.
 func (v *View) posAt(x *ui.Ctx, p ui.Point) (Pos, bool) {
+	if v.Wrap {
+		r, ok := v.rowAtY(x, p.Y)
+		if !ok {
+			return Pos{}, false
+		}
+		t := v.textRect(x)
+		c := v.colIn(x, r.s, r.start, r.end, r.start.px+p.X-t.X-padLeft)
+		if !r.last && c >= r.end && r.end > r.start.col {
+			c = r.end - 1
+		}
+		return Pos{r.line, c}, true
+	}
 	n := v.lineAtY(x, p.Y)
 	s, ok := v.Doc.Line(n)
 	if !ok {
@@ -255,6 +281,11 @@ func (v *View) offsetOr(p Pos) int64 {
 // reveal scrolls so the caret is in view.
 func (v *View) reveal(x *ui.Ctx) {
 	d := v.Doc
+	if v.Wrap {
+		d.ScrollX = 0
+		v.revealWrapped(x)
+		return
+	}
 	t := v.textRect(x)
 	lh := v.lineH()
 	top := padTop + float64(d.Caret.Line)*lh
@@ -327,6 +358,19 @@ func (v *View) selectionRect(x *ui.Ctx) (ui.Rect, bool) {
 	}
 	tr := v.textRect(x)
 	lh := v.lineH()
+	if v.Wrap {
+		for _, r := range v.rows(x) {
+			if r.line == a.Line && (a.Col < r.end || r.last) && a.Col >= r.start.col {
+				x0 := v.xIn(x, s, r.start, a.Col)
+				x1 := v.xIn(x, s, r.start, r.end)
+				if b.Line == a.Line && b.Col <= r.end {
+					x1 = v.xIn(x, s, r.start, b.Col)
+				}
+				return ui.Rect{X: tr.X + padLeft + x0 - r.start.px, Y: r.y, W: math.Max(2, x1-x0), H: lh}, true
+			}
+		}
+		return ui.Rect{}, false
+	}
 	left := tr.X + padLeft - d.ScrollX
 	x0 := v.xOf(x, s, a.Col)
 	x1 := v.lineWidth(x, s)
@@ -372,19 +416,24 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	tr := v.textRect(x)
 	lh := v.lineH()
 	f := v.font(x)
+	visible := int64(math.Ceil(tr.H/lh)) + 1
 	first := int64(math.Floor((d.ScrollY - padTop) / lh))
+	if v.Wrap {
+		first = d.wrapLine
+	}
 	if first < 0 {
 		first = 0
 	}
-	rows := int64(math.Ceil(tr.H/lh)) + 1
-	d.Ensure(first, rows)
-	last := min(d.Lines()-1, first+rows)
+	d.Ensure(first, visible)
+	last := min(d.Lines()-1, first+visible)
+	rows := v.rows(x)
+	if v.Wrap && len(rows) > 0 {
+		last = rows[len(rows)-1].line
+	}
 	selA, selB := v.Selection()
 	focused := x.Focused(v)
-	// Gutter numbers.
-	c.PushClip(ui.Rect{X: r.X, Y: r.Y, W: g - 1, H: tr.H})
-	for n := first; n <= last; n++ {
-		y := tr.Y + padTop + float64(n)*lh - d.ScrollY
+	// Gutter numbers: one per line, on its first row.
+	number := func(n int64, y float64) {
 		label := strconv.FormatInt(n+1, 10)
 		w := c.MeasureText(f, label).W
 		col := t.Faint
@@ -393,6 +442,18 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.FillRoundRect(ui.Rect{X: r.X + 4, Y: y + lh/2 - 4, W: 8, H: 8}, 4, bookmarkColor(t))
 		}
 		c.Text(f, col, r.X+g-1-gutterPadR-w, y+(lh-ui.LineHeight(f))/2, label)
+	}
+	c.PushClip(ui.Rect{X: r.X, Y: r.Y, W: g - 1, H: tr.H})
+	if v.Wrap {
+		for _, row := range rows {
+			if row.first {
+				number(row.line, row.y)
+			}
+		}
+	} else {
+		for n := first; n <= last; n++ {
+			number(n, tr.Y+padTop+float64(n)*lh-d.ScrollY)
+		}
 	}
 	c.PopClip()
 	c.PushClip(tr)
@@ -406,32 +467,34 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	if v.Current != nil {
 		current = v.Current(d)
 	}
-	for n := first; n <= last; n++ {
-		s, ok := d.Line(n)
-		if !ok {
-			continue
-		}
-		y := tr.Y + padTop + float64(n)*lh - d.ScrollY
-		left := tr.X + padLeft - d.ScrollX
-		if w := v.lineWidth(x, s); w > v.maxWidth {
-			v.maxWidth = w
+	for _, row := range rows {
+		n, s, y := row.line, row.s, row.y
+		left := tr.X + padLeft - d.ScrollX - row.start.px
+		xl := func(col int64) float64 { return v.xIn(x, s, row.start, col) }
+		if !v.Wrap {
+			if w := v.lineWidth(x, s); w > v.maxWidth {
+				v.maxWidth = w
+			}
 		}
 		// Marks (Mark All), behind the selection.
 		if len(marks) > 0 {
-			v.paintMarks(x, c, d, n, s, left, y, marks, markColor(t))
+			v.paintMarks(x, c, d, row, left, marks, markColor(t))
 		}
 		// Selection.
-		if v.HasSelection() && !n2less(n, selA.Line) && !n2less(selB.Line, n) {
-			x0, x1 := 0.0, v.lineWidth(x, s)
-			if n == selA.Line {
-				x0 = v.xOf(x, s, selA.Col)
+		if v.HasSelection() && !n2less(n, selA.Line) && !n2less(selB.Line, n) &&
+			!(n == selB.Line && selB.Col < row.start.col) && !(n == selA.Line && (selA.Col > row.end || selA.Col == row.end && !row.last)) {
+			x0, x1 := row.start.px, xl(row.end)
+			if n == selA.Line && selA.Col > row.start.col {
+				x0 = xl(selA.Col)
 			}
-			if n == selB.Line {
-				x1 = v.xOf(x, s, selB.Col)
-			} else {
+			if n == selB.Line && selB.Col <= row.end {
+				x1 = xl(selB.Col)
+			} else if row.last {
 				x1 += sp // the line break
 			}
-			c.FillRect(ui.Rect{X: left + x0, Y: y, W: math.Max(0, x1-x0), H: lh}, t.AccentBg)
+			if x1 > x0 || n != selB.Line {
+				c.FillRect(ui.Rect{X: left + x0, Y: y, W: math.Max(0, x1-x0), H: lh}, t.AccentBg)
+			}
 			// The match Find Next selected: the selection colour with an
 			// accent outline (.nt-editor-marks mark.is-current).
 			if current != nil && selA.Line == selB.Line {
@@ -444,13 +507,13 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 		if colours != nil {
 			spans = colours(n)
 		}
-		if len(spans) > 0 {
-			v.paintColoured(x, c, f, s, spans, pal, left, ty, tr)
+		if len(spans) > 0 || v.Wrap {
+			v.paintColoured(x, c, f, s, spans, pal, left, ty, tr, row.start, row.end)
 		} else if shown, skip := v.visiblePart(x, s, d.ScrollX); shown != "" {
 			c.Text(f, pal.fg, left+skip, ty, shown)
 		}
-		if focused && v.blink && n == d.Caret.Line {
-			cx := left + v.xOf(x, s, d.Caret.Col)
+		if focused && v.blink && n == d.Caret.Line && d.Caret.Col >= row.start.col && (d.Caret.Col < row.end || row.last) {
+			cx := left + xl(d.Caret.Col)
 			c.FillRect(ui.Rect{X: math.Round(cx), Y: y + 1, W: 1, H: lh - 2}, pal.fg)
 		}
 	}
@@ -462,9 +525,9 @@ func n2less(a, b int64) bool { return a < b }
 
 // paintColoured draws s in runs of one colour, tabs expanded, skipping runs
 // outside the text area.
-func (v *View) paintColoured(x *ui.Ctx, c ui.Canvas, f ui.Font, s string, spans []syntax.Span, pal codeColors, left, y float64, tr ui.Rect) {
+func (v *View) paintColoured(x *ui.Ctx, c ui.Canvas, f ui.Font, s string, spans []syntax.Span, pal codeColors, left, y float64, tr ui.Rect, rs rowStart, end int64) {
 	sp := v.runeW(x, ' ')
-	px, col, unit, si := 0.0, 0, 0, 0
+	px, col, unit, si := rs.px, rs.n, int(rs.col), 0
 	var run []rune
 	runX := 0.0
 	var runCol ui.Color
@@ -483,8 +546,8 @@ func (v *View) paintColoured(x *ui.Ctx, c ui.Canvas, f ui.Font, s string, spans 
 		}
 		return pal.fg
 	}
-	for _, r := range s {
-		if left+px > tr.Right() {
+	for _, r := range s[rs.b:] {
+		if left+px > tr.Right() || int64(unit) >= end {
 			break
 		}
 		cl := colourAt(unit)
@@ -547,6 +610,9 @@ func (v *View) visiblePart(x *ui.Ctx, s string, sx float64) (string, float64) {
 func (v *View) vbar(x *ui.Ctx) (track, thumb ui.Rect) {
 	r := v.Bounds
 	track = ui.Rect{X: r.Right() - barW, Y: r.Y, W: barW, H: r.H - v.hbarH(x)}
+	if v.Wrap {
+		return track, v.wrapBar(x, track)
+	}
 	ch := v.contentH()
 	if ch <= track.H {
 		return track, ui.Rect{}
@@ -622,11 +688,14 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		if e.Shift() {
+			if v.Wrap {
+				return true
+			}
 			d.ScrollX -= e.Wheel * wheelPixels
+			v.clampScroll()
 		} else {
-			d.ScrollY -= e.Wheel * wheelPixels
+			v.scrollBy(x, -e.Wheel*wheelPixels)
 		}
-		v.clampScroll()
 		x.Invalidate()
 		return true
 	case ui.MouseDown:
@@ -662,8 +731,7 @@ func (v *View) mouseDown(x *ui.Ctx, e *ui.Event) bool {
 			if e.Pos.Y < thumb.Y {
 				page = -page
 			}
-			d.ScrollY += page
-			v.clampScroll()
+			v.scrollBy(x, page)
 		}
 		x.Capture(v)
 		return true
@@ -707,7 +775,7 @@ func (v *View) mouseDown(x *ui.Ctx, e *ui.Event) bool {
 	default:
 		v.drag = 1
 		v.setCaret(x, p, e.Shift())
-		v.goalX = v.xOf(x, s, p.Col)
+		v.goalX = v.rowX(x, p)
 	}
 	x.Capture(v)
 	return true
@@ -737,7 +805,9 @@ func (v *View) mouseMove(x *ui.Ctx, e *ui.Event) bool {
 	case 4:
 		track, thumb := v.vbar(x)
 		room := track.H - (thumb.H + 4)
-		if room > 0 {
+		if room > 0 && v.Wrap {
+			v.dragWrapBar(x, (e.Pos.Y-v.grab-track.Y)/room)
+		} else if room > 0 {
 			d.ScrollY = (e.Pos.Y - v.grab - track.Y) / room * (v.contentH() - track.H)
 			v.clampScroll()
 		}
@@ -757,11 +827,10 @@ func (v *View) mouseMove(x *ui.Ctx, e *ui.Event) bool {
 		pt := e.Pos
 		// Dragging past the edge scrolls.
 		if pt.Y < t.Y {
-			d.ScrollY -= math.Min(t.Y-pt.Y, 3*v.lineH())
+			v.scrollBy(x, -math.Min(t.Y-pt.Y, 3*v.lineH()))
 		} else if pt.Y > t.Bottom() {
-			d.ScrollY += math.Min(pt.Y-t.Bottom(), 3*v.lineH())
+			v.scrollBy(x, math.Min(pt.Y-t.Bottom(), 3*v.lineH()))
 		}
-		v.clampScroll()
 		p, ok := v.posAt(x, pt)
 		if !ok {
 			return true
@@ -857,8 +926,8 @@ func (v *View) Insert(x *ui.Ctx, text string) {
 	d.Caret, d.Anchor = end, end
 	v.caretOff = v.offsetOr(end)
 	v.anchorOff = v.caretOff
-	if s, ok := d.Line(end.Line); ok {
-		v.goalX = v.xOf(x, s, end.Col)
+	if d.HasLine(end.Line) {
+		v.goalX = v.rowX(x, end)
 	}
 	v.reveal(x)
 	v.changed(x)
@@ -1021,6 +1090,9 @@ func (v *View) moveTo(x *ui.Ctx, e *ui.Event) (Pos, bool) {
 	a, b := v.Selection()
 	rows := int64(math.Max(1, math.Floor(v.textRect(x).H/v.lineH())-1))
 	vertical := func(n int64) Pos {
+		if v.Wrap {
+			return v.stepRows(x, p, n-p.Line)
+		}
 		n = max(0, min(d.Lines()-1, n))
 		t, ok := d.Line(n)
 		if !ok {
@@ -1064,35 +1136,35 @@ func (v *View) moveTo(x *ui.Ctx, e *ui.Event) (Pos, bool) {
 		return Pos{p.Line, nextCol(s, p.Col)}, true
 	case ui.KeyArrowUp:
 		if e.Ctrl() {
-			d.ScrollY -= v.lineH()
-			v.clampScroll()
+			v.scrollBy(x, -v.lineH())
 			return p, false
 		}
-		if p.Line == 0 {
+		if p.Line == 0 && !v.Wrap {
 			return Pos{0, 0}, true
 		}
 		return vertical(p.Line - 1), true
 	case ui.KeyArrowDown:
 		if e.Ctrl() {
-			d.ScrollY += v.lineH()
-			v.clampScroll()
+			v.scrollBy(x, v.lineH())
 			return p, false
 		}
-		if p.Line >= d.Lines()-1 {
+		if p.Line >= d.Lines()-1 && !v.Wrap {
 			return Pos{p.Line, u16len(s)}, true
 		}
 		return vertical(p.Line + 1), true
 	case ui.KeyPageUp:
-		d.ScrollY -= float64(rows) * v.lineH()
-		v.clampScroll()
+		v.scrollBy(x, -float64(rows)*v.lineH())
 		return vertical(p.Line - rows), true
 	case ui.KeyPageDown:
-		d.ScrollY += float64(rows) * v.lineH()
-		v.clampScroll()
+		v.scrollBy(x, float64(rows)*v.lineH())
 		return vertical(p.Line + rows), true
 	case ui.KeyHome:
 		if e.Ctrl() {
 			return Pos{}, true
+		}
+		if v.Wrap {
+			rs, _, _, _ := v.rowOf(x, p.Line, s, p.Col)
+			return Pos{p.Line, rs.col}, true
 		}
 		return Pos{p.Line, 0}, true
 	case ui.KeyEnd:
@@ -1101,11 +1173,20 @@ func (v *View) moveTo(x *ui.Ctx, e *ui.Event) (Pos, bool) {
 			if end.Col < 0 {
 				// Read the last page first; the caret follows when it arrives.
 				d.Ensure(end.Line, rows)
+				if v.Wrap {
+					d.wrapLine, d.wrapPx = end.Line, padTop
+				}
 				d.ScrollY = v.contentH()
 				v.clampScroll()
 				return p, false
 			}
 			return end, true
+		}
+		if v.Wrap {
+			_, rend, i, st := v.rowOf(x, p.Line, s, p.Col)
+			if i+1 < len(st) && rend > st[i].col {
+				return Pos{p.Line, rend - 1}, true
+			}
 		}
 		return Pos{p.Line, u16len(s)}, true
 	}
@@ -1126,9 +1207,7 @@ func (v *View) key(x *ui.Ctx, e *ui.Event) bool {
 			vertical := e.Key == ui.KeyArrowUp || e.Key == ui.KeyArrowDown || e.Key == ui.KeyPageUp || e.Key == ui.KeyPageDown
 			v.setCaret(x, p, e.Shift())
 			if !vertical {
-				if s, ok := d.Line(p.Line); ok {
-					v.goalX = v.xOf(x, s, p.Col)
-				}
+				v.goalX = v.rowX(x, p)
 			}
 		} else {
 			x.Invalidate()
@@ -1270,12 +1349,13 @@ func (v *View) visibleMarks(d *Document, first, last int64) [][2]int64 {
 	return v.Marks(d, from, to+1)
 }
 
-// paintMarks paints the parts of marks on line n.
-func (v *View) paintMarks(x *ui.Ctx, c ui.Canvas, d *Document, n int64, s string, left, y float64, marks [][2]int64, col ui.Color) {
-	start, ok := d.offset(Pos{n, 0})
+// paintMarks paints the parts of marks on a row.
+func (v *View) paintMarks(x *ui.Ctx, c ui.Canvas, d *Document, row vrow, left float64, marks [][2]int64, col ui.Color) {
+	start, ok := d.offset(Pos{row.line, 0})
 	if !ok {
 		return
 	}
+	s := row.s
 	end := start + u16len(s)
 	lh := v.lineH()
 	for _, m := range marks {
@@ -1283,10 +1363,14 @@ func (v *View) paintMarks(x *ui.Ctx, c ui.Canvas, d *Document, n int64, s string
 			continue
 		}
 		a, b := max(m[0], start)-start, min(m[1], end)-start
-		x0, x1 := v.xOf(x, s, a), v.xOf(x, s, b)
-		if m[1] > end {
+		if b < row.start.col || a > row.end || a == row.end && !row.last {
+			continue
+		}
+		a, b = max(a, row.start.col), min(b, row.end)
+		x0, x1 := v.xIn(x, s, row.start, a), v.xIn(x, s, row.start, b)
+		if m[1] > end && row.last {
 			x1 += v.runeW(x, ' ')
 		}
-		c.FillRoundRect(ui.Rect{X: left + x0, Y: y + 1, W: math.Max(2, x1-x0), H: lh - 2}, 2, col)
+		c.FillRoundRect(ui.Rect{X: left + x0, Y: row.y + 1, W: math.Max(2, x1-x0), H: lh - 2}, 2, col)
 	}
 }
