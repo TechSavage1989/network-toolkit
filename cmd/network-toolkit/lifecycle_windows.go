@@ -21,6 +21,15 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 	if appLaunchGate != nil && runBrowserWindow(ctx, url, stop, dataDir, activate, onClosing, onReady) {
 		return
 	}
+	if nativeWindowChosen(title) {
+		if onReady != nil {
+			onReady()
+		}
+		if err := runNativeWindow(ctx, url, sessionToken, stop); err != nil {
+			platform.NotifyFatal("Unable to open Network Toolkit.\n\n" + err.Error())
+		}
+		return
+	}
 	icon := uint16(desktop.IconToolkit)
 	switch title {
 	case appName + " Terminal":

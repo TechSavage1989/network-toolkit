@@ -127,7 +127,8 @@ func (a *application) savedUIScale() float64 {
 }
 
 // windowModeChoice reads NETWORK_TOOLKIT_WINDOW: "browser" opens a browser
-// window even with WebView2 installed, "webview2" never does; anything else
+// window even with WebView2 installed, "webview2" never does, "native" opens
+// the native main window (internal/nativeui, in progress); anything else
 // leaves the choice to what is installed.
 func windowModeChoice() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("NETWORK_TOOLKIT_WINDOW"))) {
@@ -135,6 +136,8 @@ func windowModeChoice() string {
 		return "browser"
 	case "webview2":
 		return "webview2"
+	case "native":
+		return "native"
 	}
 	return ""
 }
