@@ -180,7 +180,15 @@ func toolForSavedTarget(tool, target string) string {
 }
 
 // profileDialog is the Save target / Edit saved target dialog.
-func (e *env) profileDialog(id string) {
+func (e *env) profileDialog(id string) { e.profileDialogFor(id, "", "") }
+
+// saveCurrentTarget is data-action save-current: the dialog prefilled with
+// the tool's current target.
+func (e *env) saveCurrentTarget(tool string) {
+	e.profileDialogFor("", e.currentTarget(tool), tool)
+}
+
+func (e *env) profileDialogFor(id, curTarget, curTool string) {
 	if lastCtx == nil {
 		return
 	}
@@ -198,6 +206,12 @@ func (e *env) profileDialog(id string) {
 		name, target, tool, note = str(found, "name"), str(found, "target"), str(found, "tool"), str(found, "note")
 	} else if _, ok := toolTable[e.shell.Active]; ok {
 		tool = e.shell.Active
+	}
+	if found == nil && curTool != "" {
+		target = curTarget
+		if _, ok := toolTable[curTool]; ok {
+			tool = curTool
+		}
 	}
 	nameF := ui.NewTextField("Core switch, domain controller, branch subnet...", nil)
 	nameF.SetValue(name)
