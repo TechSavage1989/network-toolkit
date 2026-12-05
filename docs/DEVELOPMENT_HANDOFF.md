@@ -1,10 +1,18 @@
-# v1.21.110 Beta 1 - Speed test for the Internet and the local network
+# v1.21.111 Beta 1 - Speed test for the Internet and the local network
 
 Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
 
 Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
 
 Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
+# v1.21.110 Beta 1 - Captured packets appear right after Stop
+
+Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends the trace session that writes our file directly through the event trace API, shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.109 (open PR 239).
+
+Known limits: not yet timed by hand on Windows Server 2016; the hosted check runs on Windows Server 2022. If the session cannot be stopped directly, the slower netsh stop is used as before.
 
 # v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 

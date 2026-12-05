@@ -1,4 +1,4 @@
-## 1.21.110 Beta 1 - Speed test for the Internet and the local network
+## 1.21.111 Beta 1 - Speed test for the Internet and the local network
 
 - Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
 - New **Diagnose → Speed test** (`web/assets/speed-test.js`, `internal/speedtest`, `cmd/network-toolkit/speed_test_tool.go`): download, upload, latency (median of 20), jitter (mean difference of consecutive samples) and latency under load, with live progress, throughput charts, Copy result and a 20-entry session history kept in the engine's memory only.
@@ -6,6 +6,12 @@
 - **LAN**: the app's own protocol between two copies (`NTKSPEED/1`, default port 5299). The server starts only on **Start server**, shows this computer's addresses and a random six digit access code, refuses wrong codes (ten a minute lock the address out for the minute) and caps connections, line length and test length. Pure Go: no iperf or other helper program.
 - Main window only (`/api/speed-test`, never served to detached views); the form is the per-window `speedTest` key and the other computer's access code is never saved; the sidebar activity dot shows a running test or server.
 - Checks: `go test ./internal/speedtest` (LAN over loopback both ways, wrong code, lockout, non-server, cancel; Internet against an httptest stand-in), `TestSpeedTest*` (API guards, LAN run through the API, Stop, activity), `scripts/speed-test.test.cjs`.
+
+## 1.21.110 Beta 1 - Captured packets appear right after Stop
+
+- Owner report on v1.21.108 (Windows Server 2016, 20,410 packets in about 55 s): "it took a long time to load the packets on screen". The engine loads and decodes that many packets in under half a second; the wait was `netsh trace stop`, which post-processes the ETL file before it returns. `packetNetshQuickStop` now lists the trace sessions with `QueryAllTracesW`, stops the one whose log file is our ETL file with `ControlTraceW` (`packetSameFile`: same path or `os.SameFile`), reads and sends the packets, and only then runs `netsh trace stop` while `netsh trace show status` still names our file, so netsh ends its own record of the trace. Otherwise it stops with netsh as before.
+- The capture's note no longer stays at "Stopping Windows network tracing…": it says "Reading the recorded packets.", then "Read N packets from the Windows network trace."
+- Checks: `TestETWLayouts` (EVENT_TRACE_PROPERTIES layout), `TestPacketNetshTraceCapture` (hosted, now two captures in a row: both must stop directly, and the second start proves netsh was left ready).
 
 ## 1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 
