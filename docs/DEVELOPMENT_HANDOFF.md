@@ -4,7 +4,7 @@ The Windows main window now opens the native interface (`internal/nativeui`, doc
 
 Release channel: `beta` (unchanged).
 
-Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs still use the web interface. README screenshots still show the Classic interface.
+Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs open natively, but peer send between them is not native yet (their Send to buttons are hidden). README screenshots still show the Classic interface.
 
 # v1.21.111 Beta 1 - Readable interface on 1280×800 screens
 

@@ -27,6 +27,12 @@ func TestNativeStandaloneEditorWindow(t *testing.T) {
 	startNativeWindow(t, "Network Toolkit Text Editor", "--editor-standalone")
 }
 
+// TestNativeStandaloneTerminal starts the standalone Terminal (`--terminal`)
+// the same way: its window must be the native interface too.
+func TestNativeStandaloneTerminal(t *testing.T) {
+	startNativeWindow(t, "Network Toolkit Terminal", "--terminal")
+}
+
 func startNativeWindow(t *testing.T, want string, args ...string) {
 	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the native main window")

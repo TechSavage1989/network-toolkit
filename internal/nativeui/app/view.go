@@ -64,3 +64,31 @@ func (s *Shell) CanClose() bool {
 	}
 	return true
 }
+
+// NewStandaloneShell builds a standalone app window (the separate Terminal
+// program, `--terminal`): the registered page kind alone, over the main
+// session token, with no sidebar, heading or footer. Shell.Standalone names
+// the app so the page can hide what belongs to other tools.
+func NewStandaloneShell(e *engine.Client, version, kind string) *Shell {
+	s := newShell(e, version)
+	s.standalone = kind
+	s.Active = kind
+	s.heading.Hidden = true
+	s.foot.Hidden = true
+	s.content.Style.Padding = nativeui.Sym(8, 10)
+	s.Children = []nativeui.Widget{s.content}
+	var w nativeui.Widget
+	if p, ok := pages[kind]; ok && p.Build != nil {
+		w = p.Build(s)
+	}
+	if w == nil {
+		w = nativeui.Notice("info", "This app is not in the native interface yet. Choose the Classic interface to use it meanwhile.", nativeui.ToneAccent)
+	}
+	s.built[kind] = w
+	s.slot.Children = []nativeui.Widget{w}
+	return s
+}
+
+// Standalone names the standalone app this Shell shows ("terminal"), or ""
+// in the main window and detached windows.
+func (s *Shell) Standalone() string { return s.standalone }

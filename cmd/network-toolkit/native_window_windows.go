@@ -20,7 +20,7 @@ import (
 // or the standalone Text Editor opens the native interface (no WebView2, no
 // browser); the web interface stays the fallback.
 func nativeWindowChosen(title string) bool {
-	return windowModeChoice() == "native" && (title == appName || title == standaloneEditorTitle)
+	return windowModeChoice() == "native" && (title == appName || title == standaloneEditorTitle || title == appName+" Terminal")
 }
 
 // nativeViewChosen reports that a detached Terminal or Text Editor window
@@ -42,6 +42,14 @@ type nativeWindowSpec struct {
 // this engine over the same routes and token as the page.
 func runNativeWindow(ctx context.Context, url, sessionToken, title string, stop context.CancelFunc) error {
 	loadNativeIcons()
+	if title == appName+" Terminal" {
+		// The standalone Terminal (`--terminal`, Network_Toolkit_Terminal.exe):
+		// the Terminal page alone, over this engine's session token.
+		shell := app.NewStandaloneShell(engine.New(url, sessionToken), model.Version, "terminal")
+		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
+			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400,
+		})
+	}
 	if title == standaloneEditorTitle {
 		// The standalone Text Editor: the editor alone, at the detached
 		// editor window's minimum size.

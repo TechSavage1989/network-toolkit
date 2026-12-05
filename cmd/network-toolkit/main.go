@@ -460,9 +460,9 @@ func main() {
 	// The main window on Windows opens the native interface unless the user
 	// chose the classic one (interfaceMode) or NETWORK_TOOLKIT_WINDOW forces a
 	// mode; it needs neither WebView2 nor a browser (native_window_windows.go).
-	// The standalone Text Editor follows the same choice (the separate Text
-	// Editor program and --editor-standalone).
-	nativeMain := runtime.GOOS == "windows" && !*noBrowser && !*terminalOnly && a.nativeInterfaceChosen()
+	// The standalone Text Editor and the standalone Terminal follow the same
+	// choice (their separate programs, --editor-standalone and --terminal).
+	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosen()
 	if nativeMain {
 		// Detached Terminal and Text Editor windows inherit the choice.
 		_ = os.Setenv("NETWORK_TOOLKIT_WINDOW", "native")
