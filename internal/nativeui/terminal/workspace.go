@@ -91,6 +91,7 @@ type Workspace struct {
 func init() {
 	// The main window's File Transfer page shows a session's files.
 	OpenSFTPTool = app.OpenSFTPSession
+	OpenFTPEntry = app.OpenFTPLibraryEntry
 	app.Register("terminal", app.Page{
 		Title:     "Terminal",
 		FullBleed: true,
