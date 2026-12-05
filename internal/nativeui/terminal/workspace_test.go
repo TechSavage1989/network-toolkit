@@ -117,7 +117,8 @@ func TestPreview(t *testing.T) {
 	nativeuitest.LoadIcons(t)
 	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
 		s := app.NewShell(nil, "0.0.0")
-		s.SetPost(func(fn func()) { fn() })
+		p := &queuedPoster{}
+		s.SetPost(p.post)
 		h := nativeuitest.NewHost()
 		u := ui.NewUI(theme, h, s)
 		u.Resize(ui.Size{W: 1280, H: 800})
