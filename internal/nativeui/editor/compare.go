@@ -674,6 +674,7 @@ func (c *comparison) align(job *cmpJob, rows int64) {
 			c.request(job, CompareRequest{Action: "alignment-row", Side: name, Line: row}, &out, func(err error) { done(out, err) })
 		}
 		a.ready = c.e.invalidate
+		v.Peer = c.view(1 - side)
 		v.setAlign(a)
 	}
 }
@@ -921,7 +922,14 @@ func (c *comparison) syncFrom(side int) {
 	}
 	// Aligned panes have the same rows: the other side takes the same offset.
 	if own, peer := c.view(side), c.view(1-side); own.aligned() && peer.aligned() && own.Doc != nil && peer.Doc != nil {
-		if peer.Doc.ScrollY != own.Doc.ScrollY {
+		if own.Wrap && (peer.Align.top != own.Align.top || peer.Align.px != own.Align.px) {
+			peer.Align.top, peer.Align.px = own.Align.top, own.Align.px
+			l, f := peer.topLine()
+			c.expect[1-side] = float64(l) + f
+			c.e.invalidate()
+			return
+		}
+		if !own.Wrap && peer.Doc.ScrollY != own.Doc.ScrollY {
 			peer.Doc.ScrollY = own.Doc.ScrollY
 			peer.clampScroll()
 			l, f := peer.topLine()

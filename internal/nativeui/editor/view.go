@@ -61,8 +61,10 @@ type View struct {
 	anchorOff   int64
 	// Wrap is word wrap (rows in wrap.go).
 	Wrap bool
-	// Align lays lines out on a comparison's display rows (align.go).
+	// Align lays lines out on a comparison's display rows (align.go);
+	// Peer is the other pane, whose wrapped rows the rows match.
 	Align   *alignment
+	Peer    *View
 	wraps   map[int64]*wrapEntry
 	wrapFor wrapKey
 }
@@ -489,7 +491,7 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	if aligned {
 		// Gap rows: the other side has more lines here.
-		_, gaps := v.alignedRows(x)
+		_, gaps := v.alignedLayout(x)
 		gapCol := t.Muted.WithAlpha(0.17)
 		for _, y := range gaps {
 			c.FillRect(ui.Rect{X: r.X, Y: y, W: g - 1, H: lh}, gapCol)

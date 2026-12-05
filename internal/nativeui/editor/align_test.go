@@ -82,3 +82,63 @@ func TestCompareAlignsTheSidesWithGapRows(t *testing.T) {
 		t.Fatal("still aligned after Compare closed")
 	}
 }
+
+func TestAlignedPanesKeepTheirRowsWithWordWrap(t *testing.T) {
+	e, u, l, _, h := newTestEditor(t, ui.Dark)
+	h.Timers = true
+	var left, right strings.Builder
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&left, "line %d\n", i)
+		switch {
+		case i == 2:
+			// A long line on the right only: it wraps there.
+			fmt.Fprintf(&right, "line %d %s\n", i, strings.Repeat("description uplink ", 4))
+		case i >= 5 && i < 8:
+		default:
+			fmt.Fprintf(&right, "line %d\n", i)
+		}
+	}
+	a := openText(t, e, l, "a.cfg", left.String())
+	b := openText(t, e, l, "b.cfg", right.String())
+	u.Layout()
+	e.openCompare(a, b)
+	c := e.cmp
+	fireUntil(t, l, h, func() bool {
+		return c.job != nil && c.job.status != nil && c.job.status.Done && c.view(0).Align != nil && c.view(0).Align.ok && c.view(1).Align != nil && c.view(1).Align.ok
+	})
+	e.wrap.OnChange(true)
+	u.Layout()
+	lv, rv := c.view(0), c.view(1)
+	if !lv.Wrap || !lv.aligned() {
+		t.Fatal("not wrapped and aligned")
+	}
+	at := func(v *View, line int64) float64 {
+		rows, _ := v.alignedLayout(e.x)
+		for _, r := range rows {
+			if r.line == line && r.first {
+				return r.y - v.Bounds.Y
+			}
+		}
+		for _, r := range rows {
+			t.Logf("row line %d first %v y %v", r.line, r.first, r.y)
+		}
+		t.Fatalf("line %d not in view (top %d px %v bounds %v ok %v)", line, v.Align.top, v.Align.px, v.Bounds, v.Align.ok)
+		return 0
+	}
+	// "line 10" is line 10 on the left and line 7 on the right; above it the
+	// right's long line wrapped and the left has three lines the right lacks.
+	if ly, ry := at(lv, 10), at(rv, 7); ly != ry {
+		t.Fatalf("line 10 at %v on the left, %v on the right", ly, ry)
+	}
+	if lr := lv.unitRows(e.x, 2); lr < 2 || lr != rv.unitRows(e.x, 2) {
+		t.Fatalf("the wrapped row is %d rows on the left, %d on the right", lr, rv.unitRows(e.x, 2))
+	}
+	_, lgaps := lv.alignedLayout(e.x)
+	_, rgaps := rv.alignedLayout(e.x)
+	if len(lgaps) < 2 || len(rgaps) != 3 {
+		t.Fatalf("gap rows: left %d right %d", len(lgaps), len(rgaps))
+	}
+	// Scrolling one side moves the other by the same rows.
+	lv.scrollBy(e.x, 5*lv.lineH())
+	fireUntil(t, l, h, func() bool { c.tick(); return rv.Align.top == lv.Align.top && rv.Align.px == lv.Align.px })
+}

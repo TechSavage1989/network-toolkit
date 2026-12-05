@@ -211,7 +211,7 @@ func (v *View) rows(x *ui.Ctx) []vrow {
 	lh := v.lineH()
 	var out []vrow
 	if v.aligned() {
-		out, _ = v.alignedRows(x)
+		out, _ = v.alignedLayout(x)
 		return out
 	}
 	if !v.Wrap {
@@ -309,6 +309,11 @@ func (v *View) normalizeWrap(x *ui.Ctx) {
 
 // scrollRows scrolls a wrapped view by dy pixels.
 func (v *View) scrollBy(x *ui.Ctx, dy float64) {
+	if v.Wrap && v.aligned() {
+		v.Align.px += dy
+		v.normalizeAligned(x)
+		return
+	}
 	if v.Wrap {
 		v.Doc.wrapPx += dy
 		v.normalizeWrap(x)
@@ -402,6 +407,10 @@ func (v *View) stepRows(x *ui.Ctx, p Pos, k int64) Pos {
 
 // revealWrapped scrolls a wrapped view so the caret's row shows.
 func (v *View) revealWrapped(x *ui.Ctx) {
+	if v.aligned() {
+		v.alignedWrapReveal(x)
+		return
+	}
 	d := v.Doc
 	s, ok := d.Line(d.Caret.Line)
 	if !ok {
@@ -445,6 +454,17 @@ func (v *View) revealWrapped(x *ui.Ctx) {
 // at the top.
 func (v *View) wrapBar(x *ui.Ctx, track ui.Rect) ui.Rect {
 	d := v.Doc
+	if a := v.Align; v.aligned() {
+		seen := math.Max(1, v.textRect(x).H/v.lineH())
+		total := float64(a.rows)
+		if total <= seen && a.top == 0 && a.px <= 0 {
+			return ui.Rect{}
+		}
+		h := math.Max(24, track.H*math.Min(1, seen/total))
+		frac := (float64(a.top) + math.Max(0, a.px-padTop)/v.lineH()) / math.Max(1, total-seen)
+		y := track.Y + (track.H-h)*math.Min(1, frac)
+		return ui.Rect{X: track.X + 2, Y: y + 2, W: barW - 4, H: h - 4}
+	}
 	rows := v.rows(x)
 	if len(rows) == 0 {
 		return ui.Rect{}
@@ -464,6 +484,15 @@ func (v *View) wrapBar(x *ui.Ctx, track ui.Rect) ui.Rect {
 // dragWrapBar moves a wrapped view to the line at fraction f of the bar.
 func (v *View) dragWrapBar(x *ui.Ctx, f float64) {
 	d := v.Doc
+	if a := v.Align; v.aligned() {
+		seen := int64(v.textRect(x).H / v.lineH())
+		a.top, a.px = min(int64(math.Max(0, f)*float64(max(0, a.rows-seen))), max(0, a.rows-1)), padTop
+		if a.top == 0 && f <= 0 {
+			a.px = 0
+		}
+		v.normalizeAligned(x)
+		return
+	}
 	rows := v.rows(x)
 	seen := int64(1)
 	if len(rows) > 0 {
@@ -483,10 +512,18 @@ func (v *View) SetWrap(on bool) {
 	if v.Wrap == on {
 		return
 	}
+	top, frac := v.topLine()
 	v.Wrap = on
 	v.wraps = nil
 	d := v.Doc
 	if d == nil {
+		return
+	}
+	if v.aligned() {
+		if on {
+			d.ScrollX = 0
+		}
+		v.goLine(top, frac)
 		return
 	}
 	lh := v.lineH()
