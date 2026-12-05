@@ -24,6 +24,7 @@ type fakeBackend struct {
 	jobs    map[string]*fakeJob
 	nextJob int
 	history map[string][]string
+	maps    int
 }
 
 // fakeJob is a finished background search.
@@ -144,6 +145,15 @@ func (f *fakeBackend) Buffer(ctx context.Context, uid string, req Request, out a
 		d.path = path
 		d.imp.Format = format
 		return roundTrip(map[string]any{"metadata": s.MarkSaved(), "path": path}, out)
+	case "map":
+		f.mu.Lock()
+		f.maps++
+		f.mu.Unlock()
+		v, err := b.MapSamples(req.Limit, int(req.Size), req.Kind == "offsets", req.From, req.To)
+		if err != nil {
+			return err
+		}
+		return roundTrip(v, out)
 	case "find", "find-matches", "find-start", "replace-text":
 		return f.find(ctx, d, req, out)
 	}
