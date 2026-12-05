@@ -356,7 +356,7 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	if b.Chevron {
 		Icon(c, "arrowdown", Rect{px + 5, r.Y + (r.H-14)/2, 14, 14}, fg)
 	}
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		focusRing(c, x, r, rad)
 	}
 }
@@ -432,7 +432,7 @@ func (b *IconButton) Paint(x *Ctx, c Canvas) {
 	}
 	is := math.Min(18, r.W-14)
 	Icon(c, b.Icon, Rect{r.X + (r.W-is)/2, r.Y + (r.H-is)/2, is, is}, fg)
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		focusRing(c, x, r, 7)
 	}
 }
@@ -506,7 +506,7 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		}
 		TextCentered(c, f, col, box.Right()+gap, cb.Bounds, cb.Text)
 	}
-	if x.Focused(cb) {
+	if x.FocusVisible(cb) {
 		focusRing(c, x, box, 3)
 	}
 }

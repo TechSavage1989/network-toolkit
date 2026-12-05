@@ -276,7 +276,22 @@ func (c *canvas) font(f nativeui.Font) *gdiFont {
 	if weight == 0 {
 		weight = nativeui.WeightNormal
 	}
-	h := call(pCreateFontW, uintptr(int32(-math.Round(f.Size*c.scale))), 0, 0, 0, uintptr(weight), italic, 0, 0,
+	width := int32(0)
+	if st := f.WidthScale(); st != 1 && c.dc != 0 {
+		// CreateFontW's nWidth is the average character width: the normal
+		// font's, scaled.
+		plain := f
+		plain.Stretch = 0
+		base := c.font(plain)
+		if base.h != 0 {
+			old := call(pSelectObject, c.dc, base.h)
+			var tm textMetric
+			call(pGetTextMetricsW, c.dc, ptr(&tm))
+			call(pSelectObject, c.dc, old)
+			width = int32(math.Max(1, math.Round(float64(tm.AveCharWidth)*st)))
+		}
+	}
+	h := call(pCreateFontW, uintptr(int32(-math.Round(f.Size*c.scale))), uintptr(width), 0, 0, uintptr(weight), italic, 0, 0,
 		1 /* DEFAULT_CHARSET */, 0, 0, clearTypeQuality, 0, uintptr(unsafe.Pointer(u16(f.Family))))
 	g := &gdiFont{h: h}
 	dc := c.dc

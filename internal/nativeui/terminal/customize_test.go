@@ -14,7 +14,9 @@ func testWorkspace(t *testing.T) (*Workspace, *ui.UI) {
 	t.Helper()
 	nativeuitest.LoadIcons(t)
 	s := app.NewShell(nil, "0.0.0")
-	s.SetPost(func(fn func()) { fn() })
+	p := &queuedPoster{}
+	s.SetPost(p.post)
+	t.Cleanup(p.drain)
 	u := ui.NewUI(ui.Dark, nativeuitest.NewHost(), s)
 	u.Resize(ui.Size{W: 1280, H: 800})
 	s.Show("terminal")

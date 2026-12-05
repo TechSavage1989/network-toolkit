@@ -210,6 +210,7 @@ type sidebar struct {
 	scroll    *ui.Scroll
 	content   *ui.Box
 	searchBox *ui.Box
+	normal    []ui.Widget
 	confirm   *check
 	sig       string
 }
@@ -278,7 +279,8 @@ func newSidebar(w *Workspace) *sidebar {
 	head := &ui.Box{Node: ui.Node{Children: []ui.Widget{s.heading}}, Style: ui.Style{Padding: ui.Sym(8, 10)}}
 	searchBox := &ui.Box{Node: ui.Node{Children: []ui.Widget{s.search}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Left: 10, Right: 10, Bottom: 8}}}
 	s.searchBox = searchBox
-	s.content = &ui.Box{Node: ui.Node{Children: []ui.Widget{head, searchBox, s.section, s.scroll, foot}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	s.normal = []ui.Widget{head, searchBox, s.section, s.scroll, foot}
+	s.content = &ui.Box{Node: ui.Node{Children: s.normal, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	s.Children = []ui.Widget{s.rail, s.content}
 	return s
 }
@@ -316,6 +318,17 @@ func (s *sidebar) sync() {
 	s.w.divider.Hidden = collapsed
 	titles := map[string]string{"saved": "Saved", "recent": "Recent", "macros": "Macros"}
 	s.heading.Text = titles[s.tab]
+	if m := s.w.mac; s.tab == "macros" && m != nil && m.panel != nil {
+		s.content.Children = []ui.Widget{s.normal[0], m.panel}
+		if !collapsed {
+			if !m.loaded {
+				m.refresh(true)
+			}
+			m.render()
+		}
+	} else {
+		s.content.Children = s.normal
+	}
 	var items []profile
 	switch s.tab {
 	case "saved":
@@ -352,9 +365,6 @@ func (s *sidebar) sync() {
 		}
 		l := hint(msg)
 		rows = append(rows, &ui.Box{Node: ui.Node{Children: []ui.Widget{l}}, Style: ui.Style{Padding: ui.Sym(10, 6)}})
-	}
-	if s.tab == "macros" {
-		rows = append(rows, &ui.Box{Node: ui.Node{Children: []ui.Widget{hint("Macros are being rebuilt for the native window.")}}, Style: ui.Style{Padding: ui.Sym(10, 6)}})
 	}
 	s.rows.Children = rows
 }
