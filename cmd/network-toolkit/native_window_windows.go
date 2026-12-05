@@ -9,6 +9,7 @@ import (
 	"networktoolkit/internal/model"
 	"networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
+	"networktoolkit/internal/nativeui/appstate"
 	"networktoolkit/internal/nativeui/engine"
 	"networktoolkit/internal/nativeui/win32"
 )
@@ -20,46 +21,133 @@ func nativeWindowChosen(title string) bool {
 	return windowModeChoice() == "native" && title == appName
 }
 
+// nativeViewChosen reports that a detached Terminal or Text Editor window
+// opens natively (the owner engine runs the native interface, and its child
+// inherits NETWORK_TOOLKIT_WINDOW).
+func nativeViewChosen() bool { return windowModeChoice() == "native" }
+
+type nativeWindowSpec struct {
+	title         string
+	icon          int
+	width, height float64
+	minW, minH    float64
+	// activate raises the window when the owner engine says so (detached
+	// windows; watchWindowActivation feeds it).
+	activate <-chan struct{}
+}
+
 // runNativeWindow runs the native main window until it closes. It talks to
 // this engine over the same routes and token as the page.
 func runNativeWindow(ctx context.Context, url, sessionToken string, stop context.CancelFunc) error {
+	loadNativeIcons()
+	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
+	return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
+		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600,
+	})
+}
+
+// runNativeView runs a detached window (kind app.ViewTerminal or
+// app.ViewEditor) against the owner engine at ownerHost with the view token:
+// the owner allows that token only the view's own routes.
+func runNativeView(ctx context.Context, kind, ownerHost, viewID, viewToken, title string, activate <-chan struct{}, stop context.CancelFunc) error {
+	loadNativeIcons()
+	url := "http://" + ownerHost
+	shell := app.NewViewShell(engine.New(url, viewToken), model.Version, app.ViewInfo{Kind: kind, ID: viewID, Title: title})
+	icon := desktop.IconTerminal
+	if kind == app.ViewEditor {
+		icon = desktop.IconEditor
+	}
+	return runNativeShell(ctx, url, viewToken, stop, shell, nativeWindowSpec{
+		title: title, icon: icon, width: 1024, height: 700, minW: 640, minH: 400, activate: activate,
+	})
+}
+
+func loadNativeIcons() {
 	if index, err := web.ReadFile("web/index.html"); err == nil {
 		_ = nativeui.LoadIcons(index)
 	}
 	win32.EnableDPIAwareness()
-	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
-	dark := true
+}
+
+func runNativeShell(ctx context.Context, url, token string, stop context.CancelFunc, shell *app.Shell, spec nativeWindowSpec) error {
 	var window *win32.Window
-	shell.OnTheme = func() {
-		dark = !dark
-		name := "light"
-		if dark {
-			name = "dark"
+	var state *appstate.Store
+	// The saved theme and accent (shared with the other apps of the data
+	// folder) apply at start and whenever they change; the sidebar's theme
+	// button saves the other theme.
+	applyTheme := func() {
+		if window == nil || state == nil {
+			return
 		}
-		window.UI.SetTheme(nativeui.ThemeNamed(name))
-		window.SetDark(dark)
+		t := appstate.Theme(state)
+		window.UI.SetTheme(t)
+		window.SetDark(t.Name != "light")
 	}
+	shell.OnTheme = func() {
+		if state == nil {
+			return
+		}
+		next := "light"
+		if appstate.ThemeName(state) == "light" {
+			next = "dark"
+		}
+		_ = state.Set("theme", next)
+		applyTheme()
+	}
+	// forced skips BeforeClose: the owner ended the view, the app is
+	// stopping, or a page already asked (Shell.ForceClose).
+	forced := false
 	shell.OnQuit = func() {
 		if window != nil {
 			window.Close()
 		}
 	}
+	shell.ForceClose = func() {
+		forced = true
+		if window != nil {
+			window.Close()
+		}
+	}
 	return win32.Run(win32.Options{
-		Title: appName, Width: 1280, Height: 800, MinWidth: 960, MinHeight: 600,
-		Dark: dark, IconResource: desktop.IconToolkit,
-		OnClose: func() bool { stop(); return true },
+		Title: spec.title, Width: spec.width, Height: spec.height, MinWidth: spec.minW, MinHeight: spec.minH,
+		Dark: true, IconResource: spec.icon,
+		OnClose: func() bool {
+			if !forced && ctx.Err() == nil && !shell.CanClose() {
+				return false
+			}
+			stop()
+			return true
+		},
 		Ready: func(w *win32.Window) {
 			window = w
 			shell.SetPost(w.Post)
 			w.UI.Shortcut = shell.Shortcut
+			state = appstate.Of(shell.Engine, shell.Post).State
+			state.Subscribe("theme", applyTheme)
+			state.Subscribe("accentColor", applyTheme)
+			if state.Loaded() {
+				applyTheme()
+			}
 			shell.SetExplorerDrag(func() (string, error) {
-				outcome, err := desktop.RunExplorerDrag(ctx, w.HWND(), url, sessionToken, w.ReleasePointer)
+				outcome, err := desktop.RunExplorerDrag(ctx, w.HWND(), url, token, w.ReleasePointer)
 				if outcome != "" {
 					w.EndPointer()
 				}
 				return outcome, err
 			})
-			go func() { <-ctx.Done(); w.Post(w.Close) }()
+			if spec.activate != nil {
+				go func() {
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case <-spec.activate:
+							w.Post(w.Raise)
+						}
+					}
+				}()
+			}
+			go func() { <-ctx.Done(); w.Post(func() { forced = true; w.Close() }) }()
 		},
 	}, nativeui.ThemeNamed("dark"), shell)
 }

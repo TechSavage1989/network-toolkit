@@ -19,7 +19,9 @@ type Select struct {
 	Small   bool
 	// Compact is the Text Editor options row's select: 26 px high, 6 px
 	// radius, 11 px text at 6 px and a 12 px arrow (set FixedW for the width).
-	Compact  bool
+	Compact bool
+	// Mono shows the chosen value in the monospace font (the subnet prefix).
+	Mono     bool
 	OnChange func(string)
 }
 
@@ -40,6 +42,9 @@ func (s *Select) text() string {
 }
 
 func (s *Select) font(x *Ctx) Font {
+	if s.Mono {
+		return x.Theme.MonoFont(onSize(s.Small || s.Compact), WeightNormal)
+	}
 	if s.Small || s.Compact {
 		return x.Theme.SansFont(11, WeightNormal)
 	}
@@ -298,4 +303,11 @@ func (t *Tabs) selectIdx(i int) {
 	if t.OnSelect != nil {
 		t.OnSelect(t.Active)
 	}
+}
+
+func onSize(small bool) float64 {
+	if small {
+		return 11
+	}
+	return 13
 }
