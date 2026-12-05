@@ -601,6 +601,8 @@ type kvGrid struct {
 	vals  []*ui.Label
 	rects []ui.Rect
 	hover int
+	// SpanLast lets an odd last item take the whole row (grid-column:1/-1).
+	SpanLast bool
 }
 
 var (
@@ -647,10 +649,18 @@ func (g *kvGrid) cellH(x *ui.Ctx, i int, cw float64) float64 {
 	return 10 + 15 + 3 + h + 10
 }
 
+func (g *kvGrid) spans(i int) bool {
+	return g.SpanLast && i == len(g.items)-1 && i%2 == 0
+}
+
 func (g *kvGrid) rowsH(x *ui.Ctx, w float64) []float64 {
 	cw := g.colW(w)
 	var out []float64
 	for i := 0; i < len(g.items); i += 2 {
+		if g.spans(i) {
+			out = append(out, g.cellH(x, i, 2*cw+1))
+			continue
+		}
 		h := g.cellH(x, i, cw)
 		if i+1 < len(g.items) {
 			h = math.Max(h, g.cellH(x, i+1, cw))
@@ -684,8 +694,12 @@ func (g *kvGrid) Layout(x *ui.Ctx, r ui.Rect) {
 				break
 			}
 			cx := r.X + 1 + float64(k)*(cw+1)
-			g.rects = append(g.rects, ui.Rect{X: cx, Y: y, W: cw, H: rh})
-			g.vals[i].Layout(x, ui.Rect{X: cx + 12, Y: y + 10 + 15 + 3, W: g.valW(i, cw), H: rh - 38})
+			w := cw
+			if g.spans(i) {
+				w = 2*cw + 1
+			}
+			g.rects = append(g.rects, ui.Rect{X: cx, Y: y, W: w, H: rh})
+			g.vals[i].Layout(x, ui.Rect{X: cx + 12, Y: y + 10 + 15 + 3, W: g.valW(i, w), H: rh - 38})
 		}
 		y += rh + 1
 	}
@@ -709,7 +723,11 @@ func (g *kvGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	cw := g.colW(b.W)
 	rows := (len(g.items) + 1) / 2
 	if len(g.rects) > 0 {
-		c.FillRect(ui.Rect{X: b.X + 1 + cw, Y: b.Y + 1, W: 1, H: b.H - 2}, t.Line)
+		h := b.H - 2
+		if n := len(g.rects); g.spans(n - 1) {
+			h = g.rects[n-1].Y - b.Y - 1
+		}
+		c.FillRect(ui.Rect{X: b.X + 1 + cw, Y: b.Y + 1, W: 1, H: h}, t.Line)
 	}
 	kf := t.SansFont(10, ui.WeightNormal)
 	for i, r := range g.rects {

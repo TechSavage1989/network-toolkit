@@ -115,8 +115,10 @@ type Grid struct {
 	// Responsive changes Cols and Gap by the content width (media queries;
 	// see viewport).
 	Responsive func(g *Grid, contentW float64)
-	cols       []float64
-	rows       []float64
+	// Start keeps each item at its own height (align-items:start).
+	Start bool
+	cols  []float64
+	rows  []float64
 }
 
 func (g *Grid) rowGap() float64 {
@@ -236,7 +238,11 @@ func (g *Grid) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		px := r.X
 		for j := 0; j < len(cols) && i+j < len(kids); j++ {
-			kids[i+j].Layout(x, ui.Rect{X: px, Y: y, W: cols[j], H: rowH})
+			h := rowH
+			if g.Start {
+				h = ui.MeasureOf(x, kids[i+j], ui.Size{W: cols[j], H: math.Inf(1)}).H
+			}
+			kids[i+j].Layout(x, ui.Rect{X: px, Y: y, W: cols[j], H: h})
 			px += cols[j] + g.Gap
 		}
 		y += rowH + g.rowGap()
