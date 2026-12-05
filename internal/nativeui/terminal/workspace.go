@@ -389,6 +389,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		raw, _ := json.Marshal(info)
 		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}}
 		s.view = NewView(w.look(), w.termOptions())
+		s.view.SetColoring(w.coloring(info.Type, s.view.Look()))
 		s.input = NewInput(w.shell.Engine, w.shell.Post, info.ID)
 		s.input.OnChange = func() { w.sync() }
 		id := info.ID
@@ -766,6 +767,7 @@ func (w *Workspace) restyle() {
 	for _, s := range w.sessions {
 		s.view.SetLook(l)
 		s.view.Emu.SetOptions(w.termOptions())
+		s.view.SetColoring(w.coloring(s.info.Type, l))
 	}
 }
 
@@ -1007,7 +1009,25 @@ func (w *Workspace) look() Look {
 		if json.Unmarshal(raw["boldBright"], &v) == nil && raw["boldBright"] != nil {
 			l.BoldBright = v
 		}
-		if json.Unmarshal(raw["scheme"], &s) == nil && s != "" && s != "app" {
+		if json.Unmarshal(raw["scheme"], &s) == nil && s == "custom" {
+			var custom map[string]string
+			_ = json.Unmarshal(raw["colors"], &custom)
+			set := func(dst *string, key string, alpha bool) {
+				v := custom[key]
+				if len(v) == 7 || alpha && len(v) == 9 {
+					if _, err := ui.ParseHex(v); err == nil && strings.HasPrefix(v, "#") {
+						*dst = strings.ToLower(v)
+					}
+				}
+			}
+			set(&l.Palette.Background, "background", false)
+			set(&l.Palette.Foreground, "foreground", false)
+			set(&l.Palette.Cursor, "cursor", false)
+			set(&l.Palette.Selection, "selectionBackground", true)
+			for i, n := range slotNames {
+				set(&l.Palette.ANSI[i], n, false)
+			}
+		} else if json.Unmarshal(raw["scheme"], &s) == nil && s != "" && s != "app" {
 			for _, p := range Presets {
 				if p.Key == s {
 					l.Palette = p.Colors

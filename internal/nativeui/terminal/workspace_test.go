@@ -134,7 +134,7 @@ func TestPreview(t *testing.T) {
 			{ID: "a", Type: "ssh", Label: "switch-core", Host: "192.0.2.5", Port: 22, State: "connected"},
 			{ID: "b", Type: "ssh", Label: "switch-2", Host: "192.0.2.6", Port: 22, State: "connected"},
 			{ID: "c", Type: "serial", Label: "Console COM3", SerialPort: "COM3", State: "connected"},
-		}, Events: []Event{{SessionID: "a", Type: "output", Data: []byte("\x1b[1;32mswitch-core#\x1b[0m show version\r\nCisco IOS Software, Version 17.9.4\r\nuptime is 12 weeks, 3 days\r\n\x1b[1;32mswitch-core#\x1b[0m ")}}})
+		}, Events: []Event{{SessionID: "a", Type: "output", Data: []byte(previewOutput)}}})
 		u.Layout()
 		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-sessions-"+theme.Name)
 		w.toggleSettings()
@@ -152,3 +152,20 @@ func TestPreview(t *testing.T) {
 		}
 	}
 }
+
+const previewOutput = "switch-core# show ip interface brief\r\n" +
+	"Interface              IP-Address      OK? Method Status                Protocol\r\n" +
+	"GigabitEthernet1/0/1   192.0.2.1       YES manual up                    up\r\n" +
+	"GigabitEthernet1/0/2   unassigned      YES unset  administratively down down\r\n" +
+	"Vlan10                 192.0.2.65      YES manual up                    up\r\n" +
+	"switch-core# show running-config interface Gi1/0/1\r\n" +
+	"interface GigabitEthernet1/0/1\r\n" +
+	" description Uplink to core-2\r\n" +
+	" switchport mode trunk\r\n" +
+	" switchport trunk allowed vlan 10,20,30\r\n" +
+	" spanning-tree portfast\r\n" +
+	"!\r\n" +
+	"%LINK-3-UPDOWN: Interface GigabitEthernet1/0/2, changed state to down\r\n" +
+	"4 packets transmitted, 4 received, 0% packet loss, time 3004ms\r\n" +
+	"MAC 00:1a:2b:3c:4d:5e learned on Gi1/0/3, see https://example.com/docs\r\n" +
+	"\x1b[1;32mswitch-core#\x1b[0m "

@@ -13,6 +13,7 @@ import (
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/term"
+	"networktoolkit/internal/nativeui/terminal/highlight"
 )
 
 // Look is what the console looks like (terminal-appearance.js normalize()
@@ -121,6 +122,12 @@ type View struct {
 	OnZoom func(step int)
 	// Bell flashes the view (bell setting "visual").
 	flashUntil time.Time
+
+	// Coloring is the output highlighting (SetColoring).
+	Coloring    Coloring
+	coloringKey string
+	markCache   map[string][]rowMark
+	hitCache    map[string][]highlight.Hit
 }
 
 type selection struct {
@@ -138,6 +145,7 @@ func NewView(look Look, opts term.Options) *View {
 	v.Grow = 1
 	v.Shrink = true
 	v.SetLook(look)
+	v.SetColoring(Coloring{})
 	v.Emu.Reply = func(b []byte) {
 		if v.OnInput != nil && v.InputEnabled {
 			v.OnInput(string(b), "reply")
@@ -399,6 +407,27 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 				c.FillRect(ui.Rect{X: v.inner.X + float64(from)*v.cellW, Y: top, W: float64(to-from) * v.cellW, H: v.cellH}, v.col.sel)
 			}
 		}
+		// Highlights: a colour for neutral cells and underlines.
+		marks := v.marks(abs)
+		var over []ui.Color
+		if len(marks) > 0 {
+			over = make([]ui.Color, len(l.Cells))
+			for _, m := range marks {
+				col, ok := v.Coloring.Colors[m.kind]
+				if !m.colorable || !ok || m.kind == "syn-underline" {
+					continue
+				}
+				for i := m.x; i < m.x+m.w && i < len(over); i++ {
+					over[i] = col
+				}
+			}
+		}
+		overAt := func(i int) ui.Color {
+			if over == nil || i >= len(over) {
+				return ui.Color{}
+			}
+			return over[i]
+		}
 		// Text in runs of the same look; wide characters on their own so
 		// font fallback never moves the grid.
 		textY := top + (v.cellH-ui.LineHeight(v.font))/2
@@ -413,12 +442,19 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 				i++
 				continue
 			}
+			if o := overAt(i); o.A != 0 {
+				fg = o
+				if cell.Attr.Flags&term.AttrDim != 0 {
+					_, bg, _ := v.cellColors(cell.Attr)
+					fg = fg.WithAlpha(0.5).Over(bg)
+				}
+			}
 			f := fontFor(cell.Attr)
 			var b strings.Builder
 			j := i
 			for j < len(l.Cells) && j < cols {
 				cj := l.Cells[j]
-				if cj.Attr != cell.Attr || cj.Width != 1 || cj.Ch == 0 || cj.Ch > 0x2500 && cj.Ch < 0x2600 && j > i {
+				if cj.Attr != cell.Attr || overAt(j) != overAt(i) || cj.Width != 1 || cj.Ch == 0 || cj.Ch > 0x2500 && cj.Ch < 0x2600 && j > i {
 					break
 				}
 				if cj.Ch > 0x2500 && cj.Ch < 0x2600 {
@@ -457,6 +493,15 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 				}
 			}
 			i = j
+		}
+		for _, m := range marks {
+			style, width, ok := v.underline(m.kind)
+			col, has := v.Coloring.Colors[m.kind]
+			if !ok || !has {
+				continue
+			}
+			x0 := v.inner.X + float64(m.x)*v.cellW
+			paintUnderline(c, x0, x0+float64(m.w)*v.cellW, top+v.cellH, style, width, col)
 		}
 		// Cursor.
 		if abs == cursorAbs && v.Emu.CursorVisible && v.InputEnabled {
