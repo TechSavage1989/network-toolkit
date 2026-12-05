@@ -115,6 +115,7 @@ type application struct {
 	storage                      *appStorageManager
 	localTools                   *localToolsManager
 	publicIP                     *publicIPManager
+	speedTests                   *speedTestManager
 	credentials                  *credentialVault
 	credentialChanges            sync.Mutex
 	promptVaultSecret            func(context.Context, desktop.VaultSecretRequest) (desktop.VaultSecretResponse, error)
@@ -541,6 +542,9 @@ func main() {
 		if a.transfers != nil {
 			a.transfers.Close()
 		}
+		if a.speedTests != nil {
+			a.speedTests.close()
+		}
 		if serverShutdownDone != nil {
 			<-serverShutdownDone
 		}
@@ -630,6 +634,7 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 	a.packetCaptures = newPacketCaptureManager(ctx)
 	a.transfers = newTransferHostManager(ctx, filepath.Dir(dataPath))
 	a.publicIP = newPublicIPManager(ctx)
+	a.speedTests = newSpeedTestManager(ctx)
 	a.shared = newSharedData(sharedRoot, dataPath)
 	vault, vaultErr := newCredentialVaultForSettings(a.sharedSettingsPath())
 	a.credentials = vault
@@ -861,6 +866,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handlePacketCapture(w, r)
 	case r.URL.Path == "/api/public-ip" || strings.HasPrefix(r.URL.Path, "/api/public-ip/"):
 		a.handlePublicIP(w, r)
+	case r.URL.Path == "/api/speed-test" || strings.HasPrefix(r.URL.Path, "/api/speed-test/"):
+		a.handleSpeedTest(w, r)
 	case r.URL.Path == "/api/transfer/local":
 		a.handleTransferLocal(w, r)
 	case r.URL.Path == "/api/transfer/local-files":

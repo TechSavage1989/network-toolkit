@@ -6,7 +6,7 @@ const doc=root.document;if(!doc)return;
 const toolGroups={overview:'Home',profiles:'Home',reports:'Home',
  quick:'Diagnose',ping:'Diagnose',trace:'Diagnose',dns:'Diagnose',smtp:'Diagnose',
  tcp:'Diagnose',http:'Diagnose',tls:'Diagnose',identify:'Diagnose',discover:'Diagnose',
- monitor:'Diagnose',capture:'Diagnose',terminal:'Connect',wol:'Connect',
+ monitor:'Diagnose',capture:'Diagnose',speedtest:'Diagnose',terminal:'Connect',wol:'Connect',
  sftp:'Transfer',ftp:'Transfer',tftp:'Transfer',
  local:'Configure',hosts:'Configure',subnet:'Configure',editor:'Configure'};
 const navGroup=id=>['quick','ping','trace','dns','tcp','monitor','identify'].includes(id)?'target':['http','tls'].includes(id)?'web':['sftp','ftp','tftp'].includes(id)?'transfer':id==='hosts'?'local':id;

@@ -72,9 +72,9 @@ func TestCompareShowsTheEnginesDifferences(t *testing.T) {
 	if !strings.HasPrefix(c.summary.Text, "Difference 2 of ") {
 		t.Fatalf("summary %q", c.summary.Text)
 	}
-	if top, _ := c.view(1).topLine(); top != 21 {
-		t.Fatalf("right pane at %d", top)
-	}
+	// The right pane reads its page from the engine after the selection
+	// moves, so its top line arrives a moment later under load.
+	l.pump(t, func() bool { top, _ := c.view(1).topLine(); return top == 21 })
 	// A scroll of the left pane takes the right one along.
 	u.Layout()
 	nativeuitest.SVG(u, ui.Size{W: 1042, H: 719})
