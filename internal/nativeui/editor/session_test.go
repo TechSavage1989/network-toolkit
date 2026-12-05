@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"networktoolkit/internal/editorbuffer"
 	ui "networktoolkit/internal/nativeui"
@@ -155,6 +156,8 @@ func keepThree(t *testing.T) (*memSession, string, string) {
 	e.New()
 	l.pump(t, func() bool { return e.active != nil && !e.active.Loading })
 	typeText(u, "draft text")
+	draft := e.active
+	l.pump(t, func() bool { return !draft.Busy() && draft.Dirty() })
 	openAndWait(t, e, l, clean)
 	d := openAndWait(t, e, l, edited)
 	e.view.focus(e.x)
@@ -228,9 +231,20 @@ func TestSessionOpenedFileIsActive(t *testing.T) {
 	sessionReady(t, l, s)
 	// Kept tabs finish reopening in the background (a slow machine still
 	// had one on its way when the session reported ready).
-	l.pump(t, func() bool { return len(e.docs) == 4 })
+	deadline := time.Now().Add(10 * time.Second)
+	for len(e.docs) != 4 && time.Now().Before(deadline) {
+		select {
+		case fn := <-l.ch:
+			fn()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	if len(e.docs) != 4 || e.docs[3] != d || e.active != d {
-		t.Fatalf("active %v, %d tabs", e.active == d, len(e.docs))
+		names := []string{}
+		for _, x := range e.docs {
+			names = append(names, x.Path)
+		}
+		t.Fatalf("active %v, %d tabs %v, message %q", e.active == d, len(e.docs), names, e.message.Text)
 	}
 }
 
