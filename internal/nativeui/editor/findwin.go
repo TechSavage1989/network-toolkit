@@ -655,4 +655,3 @@ func (l *legendRow) Paint(x *ui.Ctx, c ui.Canvas) {
 }
 
 func (l *legendRow) Event(*ui.Ctx, *ui.Event) bool { return false }
-
