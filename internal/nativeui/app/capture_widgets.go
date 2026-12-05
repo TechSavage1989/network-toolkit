@@ -76,7 +76,7 @@ func (h *disclosureHead) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.FillPath([][]ui.Point{{{X: tx + 1, Y: cy - s}, {X: tx + 1 + s*1.4, Y: cy}, {X: tx + 1, Y: cy + s}}}, col)
 	}
 	c.Text(f, col, tx+14, r.Y+pad.Top+(ui.LineHeight(f)-c.MeasureText(f, "Ag").H)/2, ui.TextFits(c, f, h.d.Summary, r.W-pad.Left-pad.Right-14))
-	if x.Focused(h) {
+	if x.FocusVisible(h) {
 		c.StrokeRoundRect(r.Inset(ui.Uniform(1)), 4, 2, t.Accent)
 	}
 }
@@ -221,7 +221,7 @@ func cardButton(children []ui.Widget, onClick func(), accent func(x *ui.Ctx) ui.
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
 		if b.flat {
 			st := ui.Style{Padding: ui.Sym(8, 7), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
-			if x.Hovered(b) || x.Focused(b) {
+			if x.Hovered(b) || x.FocusVisible(b) {
 				st.Background, st.Border, st.BorderSides = x.Theme.AccentBg, x.Theme.Accent, nil
 			}
 			return st
@@ -230,7 +230,7 @@ func cardButton(children []ui.Widget, onClick func(), accent func(x *ui.Ctx) ui.
 		if b.active != nil && b.active() {
 			st.Background = x.Theme.AccentBg
 		}
-		if x.Hovered(b) || x.Focused(b) || b.active != nil && b.active() {
+		if x.Hovered(b) || x.FocusVisible(b) || b.active != nil && b.active() {
 			st.Border = x.Theme.Accent
 		}
 		return st
@@ -246,7 +246,7 @@ func (b *cardBox) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.FillRoundRect(r.Inset(ui.Uniform(1)), 5, b.accent(x))
 		c.PopClip()
 	}
-	if x.Hovered(b) || x.Focused(b) {
+	if x.Hovered(b) || x.FocusVisible(b) {
 		c.StrokeRoundRect(r.Inset(ui.Uniform(1)), 5, 1, x.Theme.Accent)
 	}
 }

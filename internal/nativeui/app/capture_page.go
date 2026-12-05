@@ -589,7 +589,7 @@ func (l *linkText) Paint(x *ui.Ctx, c ui.Canvas) {
 	y := l.Bounds.Y + (l.Bounds.H-m.H)/2
 	c.Text(f, x.Theme.Accent, l.Bounds.X, y, l.Text)
 	c.FillRect(ui.Rect{X: l.Bounds.X, Y: y + m.H - 2, W: m.W, H: 1}, x.Theme.Accent)
-	if x.Focused(l) {
+	if x.FocusVisible(l) {
 		c.StrokeRoundRect(l.Bounds.Inset(ui.Insets{Top: -2, Right: -2, Bottom: -2, Left: -2}), 3, 2, x.Theme.Accent)
 	}
 }
@@ -669,7 +669,7 @@ func (t *captureTabs) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		f := t.font(x, active)
 		ui.TextCentered(c, f, fg, r.X+9, r, it.Text)
-		if active && x.Focused(t) {
+		if active && x.FocusVisible(t) {
 			c.StrokeRoundRect(ui.Rect{X: r.X - 3, Y: r.Y - 3, W: r.W + 6, H: r.H + 6}, 9, 2, th.Accent)
 		}
 	}

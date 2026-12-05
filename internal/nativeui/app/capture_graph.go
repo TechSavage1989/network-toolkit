@@ -545,7 +545,7 @@ func (c *trafficChart) Paint(x *ui.Ctx, cv ui.Canvas) {
 		t := clockOnly(*end)
 		cv.Text(f, th.Muted, pl.Right()-cv.MeasureText(f, t).W, pl.Bottom()+3, t)
 	}
-	if x.Focused(c) {
+	if x.FocusVisible(c) {
 		cv.StrokeRoundRect(c.Bounds, 3, 2, th.Accent)
 	}
 }
@@ -639,7 +639,7 @@ func (d *graphDivider) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 10,
 func (d *graphDivider) Layout(_ *ui.Ctx, r ui.Rect)      { d.Bounds = r }
 func (d *graphDivider) Paint(x *ui.Ctx, c ui.Canvas) {
 	col := x.Theme.Line
-	if d.drag || x.Hovered(d) || x.Focused(d) {
+	if d.drag || x.Hovered(d) || x.FocusVisible(d) {
 		col = x.Theme.Accent
 	}
 	c.FillRect(ui.Rect{X: d.Bounds.X, Y: d.Bounds.Y + 2.5, W: d.Bounds.W, H: 1}, col)
@@ -776,7 +776,7 @@ func (n *graphNavigator) Paint(x *ui.Ctx, c ui.Canvas) {
 	box := ui.Rect{X: n.xOf(a), Y: tr.Y, W: math.Max(4, n.xOf(b)-n.xOf(a)), H: tr.H}
 	c.FillRect(box, th.Accent.WithAlpha(40))
 	c.StrokeRoundRect(box, 2, 1.5, th.Accent)
-	if x.Focused(n) {
+	if x.FocusVisible(n) {
 		c.StrokeRoundRect(n.Bounds, 3, 2, th.Accent)
 	}
 }

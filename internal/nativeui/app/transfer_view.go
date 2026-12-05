@@ -204,7 +204,7 @@ func (b *railButton) Paint(x *ui.Ctx, c ui.Canvas) {
 	f := th.SansFont(9, ui.WeightMedium)
 	w := c.MeasureText(f, b.text).W
 	c.Text(f, col, r.X+(r.W-w)/2, r.Y+30, b.text)
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		c.StrokeRoundRect(r.Inset(ui.Uniform(1)), 6, 2, th.Accent)
 	}
 }
