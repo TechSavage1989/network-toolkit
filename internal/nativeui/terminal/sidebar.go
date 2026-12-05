@@ -3,6 +3,7 @@ package terminal
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"math/rand"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 // every member the page saved, so a native save never drops one.
 type profile struct {
 	ID, Name, Folder string
+	Explicit         bool
 	LastUsed         float64
 	Config           Config
 	raw              map[string]json.RawMessage
@@ -54,6 +56,7 @@ func (w *Workspace) list(key string) []profile {
 		_ = json.Unmarshal(r["id"], &p.ID)
 		_ = json.Unmarshal(r["name"], &p.Name)
 		_ = json.Unmarshal(r["folder"], &p.Folder)
+		_ = json.Unmarshal(r["nameExplicit"], &p.Explicit)
 		_ = json.Unmarshal(r["lastUsed"], &p.LastUsed)
 		b, _ := json.Marshal(r)
 		p.Config = SafeConfig(b)
@@ -213,12 +216,17 @@ type sidebar struct {
 	normal    []ui.Widget
 	confirm   *check
 	sig       string
+	// folder is the saved tab's folder filter ("", "unfiled", "folder:<name>").
+	folder    string
+	folderSel *ui.Select
+	folderBox *ui.Box
+	drag      *savedDrag
 }
 
 func newSidebar(w *Workspace) *sidebar {
 	s := &sidebar{w: w, railBtn: map[string]*railTab{}}
 	s.Axis, s.Align = ui.AxisRow, ui.AlignStretch
-	s.FixedW = float64(clamp(w.store().Int("terminalSidebarWidth", 300), 220, 640))
+	s.FixedW = float64(safeSidebarWidth(w.store().Int("terminalSidebarWidth", 300)))
 	s.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
 	}
@@ -277,7 +285,11 @@ func newSidebar(w *Workspace) *sidebar {
 		return ui.Style{Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Uniform(10)}
 	}
 	head := &ui.Box{Node: ui.Node{Children: []ui.Widget{s.heading}}, Style: ui.Style{Padding: ui.Sym(8, 10)}}
-	searchBox := &ui.Box{Node: ui.Node{Children: []ui.Widget{s.search}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Left: 10, Right: 10, Bottom: 8}}}
+	s.folderSel = ui.NewSelect([]ui.Option{{Value: "", Text: "All folders"}}, "", func(v string) { s.folder = v; s.changed() })
+	s.folderSel.Small, s.folderSel.Label = true, "Saved session folder"
+	s.folderSel.FixedH = 32
+	s.folderBox = &ui.Box{Node: ui.Node{Children: []ui.Widget{s.folderSel}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Top: 9}}}
+	searchBox := &ui.Box{Node: ui.Node{Children: []ui.Widget{s.search, s.folderBox}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Left: 10, Right: 10, Bottom: 8}}}
 	s.searchBox = searchBox
 	s.normal = []ui.Widget{head, searchBox, s.section, s.scroll, foot}
 	s.content = &ui.Box{Node: ui.Node{Children: s.normal, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
@@ -333,9 +345,8 @@ func (s *sidebar) sync() {
 	if collapsed {
 		s.FixedW = 45
 	} else {
-		s.FixedW = float64(clamp(s.w.store().Int("terminalSidebarWidth", 300), 220, 640))
+		s.FixedW = float64(s.w.divider.width())
 	}
-	s.w.divider.Hidden = collapsed
 	titles := map[string]string{"saved": "Saved", "recent": "Recent", "macros": "Macros", "files": "SFTP"}
 	s.heading.Text = titles[s.tab]
 	if m := s.w.mac; s.tab == "macros" && m != nil && m.panel != nil {
@@ -357,23 +368,24 @@ func (s *sidebar) sync() {
 	var items []profile
 	switch s.tab {
 	case "saved":
-		items = s.w.profiles()
+		items = s.w.savedOrder()
 	case "recent":
 		items = s.w.recent()
 	}
 	q := strings.ToLower(strings.TrimSpace(s.search.Value))
-	sig := s.tab + "|" + q + "|" + string(s.w.store().Raw("terminalProfiles")) + string(s.w.store().Raw("terminalRecent"))
+	sig := s.tab + "|" + q + "|" + s.folder + "|" + string(s.w.store().Raw("terminalProfiles")) + string(s.w.store().Raw("terminalRecent")) + string(s.w.store().Raw("ftpProfiles"))
 	if sig == s.sig {
 		return
 	}
 	s.sig = sig
+	s.syncFolderFilter()
 	s.searchBox.Hidden = s.tab == "macros" || s.tab == "files"
 	s.section.Hidden = s.tab == "macros" || s.tab == "files"
 	var rows []ui.Widget
 	count := 0
 	for _, p := range items {
 		hay := strings.ToLower(strings.Join([]string{p.Name, p.Folder, p.Config.Type, p.Config.Host, strconv.Itoa(p.Config.Port), p.Config.Username, p.Config.SerialPort}, " "))
-		if q != "" && !strings.Contains(hay, q) {
+		if q != "" && !strings.Contains(hay, q) || s.tab == "saved" && !sessionInFolder(p, s.folder) {
 			continue
 		}
 		count++
@@ -385,7 +397,7 @@ func (s *sidebar) sync() {
 		if s.tab == "recent" {
 			msg = "Connections you open appear here."
 		}
-		if q != "" {
+		if q != "" || s.tab == "saved" && s.folder != "" {
 			msg = "No matching connections."
 		}
 		l := hint(msg)
@@ -481,6 +493,7 @@ type libRow struct {
 	kind  string
 	p     profile
 	delR  ui.Rect
+	foldR ui.Rect
 	lastC time.Time
 }
 
@@ -490,7 +503,11 @@ func (r *libRow) Measure(*ui.Ctx, ui.Size) ui.Size {
 }
 func (r *libRow) Layout(_ *ui.Ctx, b ui.Rect) {
 	r.Bounds = b
-	r.delR = ui.Rect{X: b.Right() - 30, Y: b.Y + (b.H-26)/2, W: 26, H: 26}
+	r.delR = ui.Rect{X: b.Right() - 30, Y: b.Y + (b.H-30)/2, W: 26, H: 30}
+	r.foldR = ui.Rect{}
+	if r.kind == "saved" {
+		r.foldR = ui.Rect{X: r.delR.X - 26, Y: r.delR.Y, W: 26, H: 30}
+	}
 }
 func (r *libRow) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
@@ -508,7 +525,11 @@ func (r *libRow) Paint(x *ui.Ctx, c ui.Canvas) {
 	badge := ProtocolLabel(r.p.Config.Type)
 	bf := t.SansFont(9, ui.WeightSemibold)
 	bw := c.MeasureText(bf, badge).W + 10
-	avail := r.delR.X - 6 - bw - 6 - tx
+	edge := r.delR.X
+	if r.kind == "saved" {
+		edge = r.foldR.X
+	}
+	avail := edge - 6 - bw - 6 - tx
 	nf := t.SansFont(11, ui.WeightSemibold)
 	sf := t.SansFont(10, ui.WeightNormal)
 	sub := describe(r.p.Config)
@@ -523,7 +544,15 @@ func (r *libRow) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.Text(sf, t.Muted, tx, y, ui.TextFits(c, sf, l, avail))
 		y += ui.LineHeight(sf)
 	}
-	paintBadge(x, c, r.delR.X-6-bw, b.Y+b.H/2, badge)
+	paintBadge(x, c, edge-6-bw, b.Y+b.H/2, badge)
+	if r.kind == "saved" {
+		col := t.Muted
+		if r.foldR.Contains(x.Pointer()) && hover {
+			c.FillRoundRect(r.foldR, 6, t.AccentBg)
+			col = t.Accent
+		}
+		ui.Icon(c, "folder", ui.Rect{X: r.foldR.X + 6, Y: r.foldR.Y + 8, W: 14, H: 14}, col)
+	}
 	if hover {
 		col := t.Muted
 		if r.delR.Contains(x.Pointer()) {
@@ -533,6 +562,18 @@ func (r *libRow) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		ui.Icon(c, "close", ui.Rect{X: r.delR.X + 5, Y: r.delR.Y + 5, W: 16, H: 16}, col)
 	}
+	if d := r.s.drag; d != nil && d.moved {
+		if d.row == r {
+			c.FillRoundRect(b, 6, t.Panel.WithAlpha(0.45))
+		}
+		if d.target == r {
+			y := b.Y
+			if d.after {
+				y = b.Bottom() - 3
+			}
+			c.FillRect(ui.Rect{X: b.X, Y: y, W: b.W, H: 3}, t.Accent)
+		}
+	}
 	if x.FocusVisible(r) {
 		ring(c, x, b)
 	}
@@ -541,29 +582,62 @@ func (r *libRow) Paint(x *ui.Ctx, c ui.Canvas) {
 func (r *libRow) Event(x *ui.Ctx, e *ui.Event) bool {
 	switch e.Kind {
 	case ui.MouseMove:
+		if d := r.s.drag; d != nil && d.row == r {
+			if !d.moved && math.Hypot(e.Pos.X-d.start.X, e.Pos.Y-d.start.Y) < 6 {
+				return true
+			}
+			d.moved = true
+			d.target, d.after = r.s.dropAt(e.Pos)
+		}
 		x.Invalidate()
 	case ui.MouseDown:
 		if e.Button == ui.ButtonRight {
 			r.menu(x, ui.Rect{X: e.Pos.X, Y: e.Pos.Y})
 			return true
 		}
+		if e.Button == ui.ButtonLeft && r.kind == "saved" && !e.Ctrl() && !e.Alt() && !e.Shift() && !r.delR.Contains(e.Pos) && !r.foldR.Contains(e.Pos) {
+			r.s.drag = &savedDrag{row: r, start: e.Pos}
+		}
 		return e.Button == ui.ButtonLeft
 	case ui.MouseUp:
 		if e.Button != ui.ButtonLeft {
 			return true
 		}
+		if d := r.s.drag; d != nil {
+			r.s.drag = nil
+			if d.moved {
+				if d.target != nil && r.s.w.moveSaved(r.p.ID, d.target.p.ID, d.after) {
+					r.s.changed()
+				}
+				x.Invalidate()
+				return true
+			}
+		}
 		if r.delR.Contains(e.Pos) {
 			r.remove(x)
 			return true
 		}
+		if r.kind == "saved" && r.foldR.Contains(e.Pos) {
+			r.folderDialog()
+			return true
+		}
 		if e.Clicks >= 2 {
-			r.openIt()
+			r.open(false)
 		}
 		return true
 	case ui.KeyDown:
+		if d := r.s.drag; d != nil && d.moved && e.Key == ui.KeyEscape {
+			r.s.drag = nil
+			x.Invalidate()
+			return true
+		}
+		if r.kind == "saved" && e.Alt() && e.Shift() && !e.Ctrl() && (e.Key == ui.KeyArrowUp || e.Key == ui.KeyArrowDown) {
+			r.moveFocused(x, e.Key == ui.KeyArrowUp)
+			return true
+		}
 		switch e.Key {
 		case ui.KeyEnter:
-			r.openIt()
+			r.open(false)
 			return true
 		case ui.KeyDelete:
 			r.remove(x)
@@ -598,16 +672,7 @@ func (r *libRow) openIt() {
 }
 
 func (r *libRow) menu(x *ui.Ctx, at ui.Rect) {
-	items := []ui.MenuItem{{Text: "Open", Icon: "play", Action: r.openIt}}
-	if r.kind == "recent" {
-		items = append(items, ui.MenuItem{Text: "Save to Saved", Icon: "save", Action: func() {
-			_ = r.s.w.saveProfile("", r.p.Name, "", r.p.Config)
-			r.s.sig = ""
-			r.s.sync()
-		}})
-	}
-	items = append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: "Remove", Icon: "trash", Action: func() { r.remove(x) }})
-	ui.OpenMenu(x, at, items, 180)
+	ui.OpenMenu(x, at, r.menuItems(x), 210)
 }
 
 func (r *libRow) remove(x *ui.Ctx) {

@@ -16,13 +16,15 @@ type connectForm struct {
 	d         *ui.Dialog
 	draft     Config
 	profileID string
-	body      *ui.Box
-	fields    *ui.Box
-	errLbl    *ui.Label
-	connect   *ui.Button
-	busy      bool
-	name      *ui.TextField
-	folder    *ui.TextField
+	// direct: Saved or Recent connects without showing the form.
+	direct  bool
+	body    *ui.Box
+	fields  *ui.Box
+	errLbl  *ui.Label
+	connect *ui.Button
+	busy    bool
+	name    *ui.TextField
+	folder  *ui.TextField
 	// Secrets live only in these fields and the connect request.
 	password, passphrase *ui.TextField
 	privateKey           *ui.TextField
@@ -298,6 +300,16 @@ func (f *connectForm) secrets() Secrets {
 	return s
 }
 
+// fail shows why the connection did not start: in the form, or as a
+// message when Saved or Recent connected without showing it.
+func (f *connectForm) fail(msg string) {
+	f.errLbl.Text = msg
+	if f.direct {
+		f.w.toast(msg)
+		f.clearSecrets()
+	}
+}
+
 // submit is connectTerminal.
 func (f *connectForm) submit() {
 	w := f.w
@@ -306,7 +318,7 @@ func (f *connectForm) submit() {
 	}
 	c := f.draft.Normalize()
 	if err := c.Validate(w.localShell()); err != nil {
-		f.errLbl.Text = err.Error()
+		f.fail(err.Error())
 		return
 	}
 	sec := f.secrets()
@@ -317,7 +329,7 @@ func (f *connectForm) submit() {
 	if (c.Type == "ssh" || c.Type == "telnet") && c.CredentialID != "" {
 		use, err := w.creds().Prepare(c.CredentialID, credTarget(c))
 		if err != nil {
-			f.errLbl.Text = err.Error()
+			f.fail(err.Error())
 			return
 		}
 		c.Username, c.AuthMethod = use.Username, use.AuthMethod
@@ -326,7 +338,7 @@ func (f *connectForm) submit() {
 		}
 	}
 	if c.Type == "ssh" && c.CredentialID == "" && c.AuthMethod == "key" && strings.TrimSpace(sec.PrivateKey) == "" {
-		f.errLbl.Text = "Paste a private key or choose its file."
+		f.fail("Paste a private key or choose its file.")
 		return
 	}
 	req := c.Payload(sec)
@@ -352,7 +364,7 @@ func (f *connectForm) submit() {
 		f.busy = false
 		f.connect.Disabled = false
 		if err != nil {
-			f.errLbl.Text = err.Error()
+			f.fail(err.Error())
 			return
 		}
 		f.clearSecrets()
@@ -360,6 +372,7 @@ func (f *connectForm) submit() {
 		s := w.upsert(info)
 		if s != nil {
 			s.cfg = c
+			openedSerial(s, c)
 			if f.profileID != "" {
 				s.startup = 1
 				w.notifyStartup(s)
