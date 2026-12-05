@@ -209,6 +209,14 @@ type Button struct {
 	OnClick  func()
 	// Height overrides min-height (the target bar's 40 px buttons).
 	Height float64
+	// Compact is the Text Editor toolbar's button (editorToolButton): 28 px
+	// high with 4 px 8 px padding, a 16 px icon, 11 px text and a 6 px
+	// radius; IconOnly makes it 34 px wide.
+	Compact bool
+	// Chevron adds the 14 px down arrow after the text (More ▾).
+	Chevron bool
+	// MutedText draws an idle ghost button's text muted (the editor's More).
+	MutedText bool
 }
 
 // NewButton makes a default button.
@@ -219,13 +227,16 @@ func NewButton(text, icon string, kind ButtonKind, onClick func()) *Button {
 }
 
 func (b *Button) font(x *Ctx) Font {
-	if b.Small {
+	if b.Small || b.Compact {
 		return x.Theme.SansFont(11, WeightSemibold)
 	}
 	return x.Theme.SansFont(12, WeightSemibold)
 }
 
 func (b *Button) metrics() (padV, padH, minH, gap, icon float64) {
+	if b.Compact {
+		return 4, 8, 28, 6, 16
+	}
 	if b.Small {
 		return 5, 9, 29, 7, 15
 	}
@@ -248,7 +259,16 @@ func (b *Button) Measure(x *Ctx, _ Size) Size {
 		}
 		w += x.Measure(b.font(x), b.Text).W
 	}
+	if b.Chevron {
+		w += 5 + 14
+	}
 	h := math.Max(minH, LineHeight(b.font(x))+2*padV+2)
+	if b.Compact {
+		h = minH
+		if b.IconOnly {
+			w = 34
+		}
+	}
 	if b.IconOnly {
 		w = math.Max(w, h)
 	}
@@ -271,6 +291,9 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 		return
 	case BtnGhost:
 		bg = Transparent
+		if b.MutedText {
+			fg = t.Muted
+		}
 	case BtnDanger:
 		fg = t.Bad
 	}
@@ -289,8 +312,12 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), fg.WithAlpha(0.45)
 	}
 	r := b.Bounds
-	c.FillRoundRect(r, 7, bg)
-	c.StrokeRoundRect(r, 7, 1, border)
+	rad := 7.0
+	if b.Compact {
+		rad = 6
+	}
+	c.FillRoundRect(r, rad, bg)
+	c.StrokeRoundRect(r, rad, 1, border)
 	_, _, _, gap, icon := b.metrics()
 	f := b.font(x)
 	content := 0.0
@@ -305,6 +332,9 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 		}
 		content += tw
 	}
+	if b.Chevron {
+		content += 5 + 14
+	}
 	px := r.X + math.Max(1, (r.W-content)/2)
 	if b.Icon != "" {
 		Icon(c, b.Icon, Rect{px, r.Y + (r.H-icon)/2, icon, icon}, fg)
@@ -312,10 +342,17 @@ func (b *Button) Paint(x *Ctx, c Canvas) {
 	}
 	if tw > 0 {
 		avail := r.Right() - px - 1
+		if b.Chevron {
+			avail -= 5 + 14
+		}
 		TextCentered(c, f, fg, px, r, TextFits(c, f, b.Text, avail))
+		px += math.Min(tw, avail)
+	}
+	if b.Chevron {
+		Icon(c, "arrowdown", Rect{px + 5, r.Y + (r.H-14)/2, 14, 14}, fg)
 	}
 	if x.Focused(b) {
-		focusRing(c, x, r, 7)
+		focusRing(c, x, r, rad)
 	}
 }
 
@@ -404,6 +441,12 @@ type Checkbox struct {
 	Text     string
 	Checked  bool
 	OnChange func(bool)
+	// Compact is a 14 px box with a 5 px gap and a 10 px muted label in a
+	// 26 px row (the Text Editor's options row).
+	Compact bool
+	// FontSize overrides the label size; with Compact the label then uses
+	// the text colour (the Find window's 12 px options).
+	FontSize float64
 }
 
 // NewCheckbox makes a checkbox.
@@ -413,17 +456,34 @@ func NewCheckbox(text string, checked bool, onChange func(bool)) *Checkbox {
 	return cb
 }
 
-func (cb *Checkbox) Measure(x *Ctx, _ Size) Size {
-	w := 16.0
-	if cb.Text != "" {
-		w += 9 + x.Measure(x.Theme.SansFont(12, WeightMedium), cb.Text).W
+// look is the box side, the gap, the label font and colour and the row height.
+func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float64) {
+	if cb.Compact {
+		if cb.FontSize > 0 {
+			return 14, 5, x.Theme.SansFont(cb.FontSize, WeightNormal), x.Theme.Text, math.Max(20, cb.FontSize*1.6)
+		}
+		return 14, 5, x.Theme.SansFont(10, WeightNormal), x.Theme.Muted, 26
 	}
-	return Size{w, 20}
+	size := 12.0
+	if cb.FontSize > 0 {
+		size = cb.FontSize
+	}
+	return 16, 9, x.Theme.SansFont(size, WeightMedium), x.Theme.Text, 20
+}
+
+func (cb *Checkbox) Measure(x *Ctx, _ Size) Size {
+	side, gap, f, _, h := cb.look(x)
+	w := side
+	if cb.Text != "" {
+		w += gap + x.Measure(f, cb.Text).W
+	}
+	return Size{math.Ceil(w), h}
 }
 func (cb *Checkbox) Layout(_ *Ctx, r Rect) { cb.Bounds = r }
 func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
-	box := Rect{cb.Bounds.X, cb.Bounds.Y + (cb.Bounds.H-16)/2, 16, 16}
+	side, gap, f, col, _ := cb.look(x)
+	box := Rect{cb.Bounds.X, cb.Bounds.Y + (cb.Bounds.H-side)/2, side, side}
 	if cb.Checked {
 		c.FillRoundRect(box, 3, t.Accent)
 		Icon(c, "check", box.Inset(Uniform(1)), t.PrimaryText)
@@ -436,8 +496,10 @@ func (cb *Checkbox) Paint(x *Ctx, c Canvas) {
 		c.StrokeRoundRect(box, 3, 1, border)
 	}
 	if cb.Text != "" {
-		f := x.Theme.SansFont(12, WeightMedium)
-		TextCentered(c, f, t.Text, box.Right()+9, cb.Bounds, cb.Text)
+		if cb.Disabled {
+			col = col.WithAlpha(0.45)
+		}
+		TextCentered(c, f, col, box.Right()+gap, cb.Bounds, cb.Text)
 	}
 	if x.Focused(cb) {
 		focusRing(c, x, box, 3)

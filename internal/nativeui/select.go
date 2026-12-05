@@ -11,9 +11,12 @@ type Option struct {
 // Select is a closed <select> that opens the app-coloured list (.ntk-picker).
 type Select struct {
 	Node
-	Options  []Option
-	Value    string
-	Small    bool
+	Options []Option
+	Value   string
+	Small   bool
+	// Compact is the Text Editor options row's select: 26 px high, 6 px
+	// radius, 11 px text at 6 px and a 12 px arrow (set FixedW for the width).
+	Compact  bool
 	OnChange func(string)
 }
 
@@ -34,7 +37,7 @@ func (s *Select) text() string {
 }
 
 func (s *Select) font(x *Ctx) Font {
-	if s.Small {
+	if s.Small || s.Compact {
 		return x.Theme.SansFont(11, WeightNormal)
 	}
 	return x.Theme.SansFont(13, WeightNormal)
@@ -49,6 +52,9 @@ func (s *Select) Measure(x *Ctx, avail Size) Size {
 	if s.Small {
 		h = 30
 	}
+	if s.Compact {
+		return Size{math.Ceil(w) + 6 + 20, 26}
+	}
 	return Size{math.Ceil(w) + 22 + 28, h}
 }
 
@@ -58,6 +64,10 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	t := x.Theme
 	r := s.Bounds
 	border := t.Border
+	if s.Compact {
+		s.paintCompact(x, c)
+		return
+	}
 	if x.Focused(s) {
 		border = t.Accent
 		c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
@@ -71,6 +81,24 @@ func (s *Select) Paint(x *Ctx, c Canvas) {
 	}
 	TextCentered(c, f, col, r.X+11, r, TextFits(c, f, s.text(), r.W-11-28))
 	Icon(c, "arrowdown", Rect{r.Right() - 24, r.Y + (r.H-14)/2, 14, 14}, t.Muted)
+}
+
+func (s *Select) paintCompact(x *Ctx, c Canvas) {
+	t := x.Theme
+	r := s.Bounds
+	border := t.Border
+	if x.Focused(s) {
+		border = t.Accent
+	}
+	c.FillRoundRect(r, 6, t.Input)
+	c.StrokeRoundRect(r, 6, 1, border)
+	f := s.font(x)
+	col := t.Text
+	if s.Disabled {
+		col = col.WithAlpha(0.45)
+	}
+	TextCentered(c, f, col, r.X+6, r, TextFits(c, f, s.text(), r.W-6-20))
+	Icon(c, "arrowdown", Rect{r.Right() - 18, r.Y + (r.H-12)/2, 12, 12}, col)
 }
 
 func (s *Select) open(x *Ctx) {
