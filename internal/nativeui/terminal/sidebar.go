@@ -335,8 +335,13 @@ func (s *sidebar) sync() {
 	collapsed := s.w.store().Bool("terminalSidebarCollapsed", false)
 	// SFTP is offered only for a connected SSH terminal; without one the
 	// sidebar shows Saved (activeTab).
-	files := s.w.files != nil && s.w.files.available()
+	files := s.w.files != nil && s.w.files.available() && !s.w.single()
 	s.railBtn["files"].Hidden = !files
+	// A one-session window keeps only Macros (DETACHED_TERMINAL).
+	s.railBtn["saved"].Hidden, s.railBtn["recent"].Hidden = s.w.single(), s.w.single()
+	if s.w.single() {
+		s.tab = "macros"
+	}
 	if s.tab == "files" && !files {
 		s.tab = "saved"
 		_ = s.w.store().Set("terminalSidebarTab", "saved")

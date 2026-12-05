@@ -100,8 +100,10 @@ type Batch struct {
 type Feed struct {
 	engine *engine.Client
 	post   func(func())
-	after  uint64
 	stop   context.CancelFunc
+	// gen counts starts (window thread): a batch read by an earlier loop
+	// is dropped, so output is never applied twice after a rewind.
+	gen int
 	// OnBatch runs on the window thread.
 	OnBatch func(b *Batch)
 	// OnError runs on the window thread with "" when the feed recovers.
@@ -111,29 +113,40 @@ type Feed struct {
 // NewFeed makes a feed; Start begins polling.
 func NewFeed(e *engine.Client, post func(func())) *Feed { return &Feed{engine: e, post: post} }
 
-// Start polls until Stop.
-func (f *Feed) Start() {
+// Start polls from the beginning until Stop.
+func (f *Feed) Start() { f.StartAt(0) }
+
+// StartAt polls the events after seq until Stop.
+func (f *Feed) StartAt(after uint64) {
 	if f.stop != nil || f.engine == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	f.stop = cancel
-	go f.loop(ctx)
+	f.gen++
+	go f.loop(ctx, f.gen, after)
 }
 
-// Stop ends polling.
+// Stop ends polling; batches already read are dropped.
 func (f *Feed) Stop() {
 	if f.stop != nil {
 		f.stop()
 		f.stop = nil
+		f.gen++
 	}
 }
 
-func (f *Feed) loop(ctx context.Context) {
+// Restart polls again from the events after seq (rewindTerminalFeed).
+func (f *Feed) Restart(after uint64) {
+	f.Stop()
+	f.StartAt(after)
+}
+
+func (f *Feed) loop(ctx context.Context, gen int, after uint64) {
 	failed := false
 	for ctx.Err() == nil {
 		var b Batch
-		rc, err := f.engine.Stream(ctx, "GET", "/api/terminals/events?after="+strconv.FormatUint(f.after, 10)+"&wait=15000", nil)
+		rc, err := f.engine.Stream(ctx, "GET", "/api/terminals/events?after="+strconv.FormatUint(after, 10)+"&wait=15000", nil)
 		if err == nil {
 			err = json.NewDecoder(rc).Decode(&b)
 			rc.Close()
@@ -145,7 +158,7 @@ func (f *Feed) loop(ctx context.Context) {
 			failed = true
 			msg := "Terminal output connection interrupted: " + err.Error() + " Reconnecting..."
 			f.post(func() {
-				if f.OnError != nil {
+				if f.gen == gen && f.OnError != nil {
 					f.OnError(msg)
 				}
 			})
@@ -157,12 +170,15 @@ func (f *Feed) loop(ctx context.Context) {
 			continue
 		}
 		if b.Next > 0 {
-			f.after = b.Next
+			after = b.Next
 		}
 		recovered := failed
 		failed = false
 		batch := b
 		f.post(func() {
+			if f.gen != gen {
+				return
+			}
 			if recovered && f.OnError != nil {
 				f.OnError("")
 			}
@@ -172,9 +188,6 @@ func (f *Feed) loop(ctx context.Context) {
 		})
 	}
 }
-
-// After is the sequence the feed has read up to (for detach snapshots).
-func (f *Feed) After() uint64 { return f.after }
 
 // Input queues bytes for one session and sends them in order in chunks of
 // 16 KiB, as enqueueTerminalInput/drainTerminalInput do: at most 1 MiB is

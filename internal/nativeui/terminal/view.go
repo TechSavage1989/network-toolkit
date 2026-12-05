@@ -6,6 +6,7 @@
 package terminal
 
 import (
+	"encoding/json"
 	"math"
 	"strings"
 	"time"
@@ -1184,4 +1185,23 @@ func (v *View) Flash(x *ui.Ctx) {
 	if x.Host != nil {
 		x.Host.After(260*time.Millisecond, x.Invalidate)
 	}
+}
+
+// viewportY is xterm's buffer.active.viewportY: the top line of the view,
+// counted from the first retained line.
+func (v *View) viewportY() int { return max(0, v.top-v.Emu.Trimmed()) }
+
+// Restore replaces the screen with a snapshot (term.Emulator.Restore) and
+// shows line viewportY at the top; a view at the bottom keeps following.
+// The next Layout fits the restored screen to this window.
+func (v *View) Restore(data string, state json.RawMessage, viewportY int) error {
+	if err := v.Emu.Restore(data, state); err != nil {
+		return err
+	}
+	v.sel.active = false
+	v.cols, v.rows = 0, 0
+	v.top = v.Emu.Trimmed() + max(0, viewportY)
+	v.follow = v.top >= v.bottomTop()
+	v.clampTop()
+	return nil
 }

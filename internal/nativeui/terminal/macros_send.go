@@ -16,8 +16,11 @@ import (
 // /send) and a console's own (#terminalPasteForm, one destination, paced
 // through /paste or raw into the console).
 type composerReview struct {
-	m        *macroUI
-	direct   bool // a console's own paste review
+	m      *macroUI
+	direct bool // a console's own paste review
+	// foreign marks text that is not the user's own paste (Send to
+	// terminal): it never gets the extra Enter (pasteText).
+	foreign  bool
 	execute  bool
 	original string
 	targets  []macros.Target
@@ -683,14 +686,16 @@ func (m *macroUI) openRecovery() {
 // ---- a console's own paste review (terminal-interaction.js openReview) ----
 
 // reviewPaste opens the paste review for one console.
-func (w *Workspace) reviewPaste(s *session, text string) {
+func (w *Workspace) reviewPaste(s *session, text string) { w.reviewPasteFrom(s, text, true) }
+
+func (w *Workspace) reviewPasteFrom(s *session, text string, own bool) {
 	if w.x == nil || w.mac == nil {
 		return
 	}
 	m := w.mac
 	name, _ := tabLabels(s.info)
 	target := macros.Target{ID: s.info.ID, Generation: w.targetGen(s.info.ID), Label: name, Type: s.info.Type, Host: s.info.Host}
-	p := &composerReview{m: m, direct: true, targets: []macros.Target{target}, options: w.pagerOptions()}
+	p := &composerReview{m: m, direct: true, foreign: !own, targets: []macros.Target{target}, options: w.pagerOptions()}
 	dest := ui.HBox(8, iconWidget("terminal", 17, ui.ToneText), ui.Text("Destination: ", 13, ui.WeightNormal, ui.ToneText), ui.Text(name, 13, ui.WeightBold, ui.ToneText))
 	dest.Gap = 0
 	body := p.build(dest)
@@ -720,7 +725,7 @@ func (p *composerReview) sendDirect(text string) {
 	}
 	if p.modeSel.Value != "paced" {
 		p.d.Close()
-		w.sendPaste(s, strings.ReplaceAll(text, "\n", "\r"), true)
+		w.sendPaste(s, strings.ReplaceAll(text, "\n", "\r"), !p.foreign)
 		if w.x != nil {
 			w.x.Focus(s.view)
 		}

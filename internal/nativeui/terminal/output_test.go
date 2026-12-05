@@ -123,7 +123,8 @@ func sent(s *session) []string {
 }
 
 func feed(w *Workspace, text string) {
-	w.apply(&Batch{Events: []Event{{SessionID: "one", Type: "output", Data: []byte(text)}}})
+	seq := w.dv.feedAfter + 1
+	w.apply(&Batch{Next: seq, Events: []Event{{Seq: seq, SessionID: "one", Type: "output", Data: []byte(text)}}})
 }
 
 func TestAutoPagerAnswersOncePerPrompt(t *testing.T) {
