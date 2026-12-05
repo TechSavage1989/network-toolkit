@@ -54,6 +54,10 @@ type Page struct {
 	Footer bool
 	// Padding overrides the content padding (nil: 26/38/30/38, or 8/10 when FullBleed).
 	Padding *nativeui.Insets
+	// OwnHeading pages draw their own heading row (the diagnostic pages'
+	// test tabs, the Terminal's command bar) and put Shell.NavSlot first in
+	// it, so a narrow window's navigation button is not a row of its own.
+	OwnHeading bool
 	// Leave runs when another page replaces this one (Wi-Fi clears a
 	// revealed key there).
 	Leave func(s *Shell)
@@ -76,20 +80,6 @@ func SetNavMember(page, navID string) { navMembers[page] = navID }
 func SetNavOpen(navID string, fn func() string) { navOpen[navID] = fn }
 
 // active is the entry of the shown page or of a page grouped under it.
-func (b *navButton) active() bool {
-	return b.shell.Active == b.item.ID || navMembers[b.shell.Active] == b.item.ID
-}
-
-func (b *navButton) open() {
-	id := b.item.ID
-	if fn := navOpen[id]; fn != nil {
-		if p := fn(); p != "" {
-			id = p
-		}
-	}
-	b.shell.Show(id)
-}
-
 // Register adds a page. Each thread registers its own pages from an init
 // function in its own file, so threads never edit the same table.
 func Register(id string, p Page) { pages[id] = p }
@@ -135,6 +125,14 @@ type Shell struct {
 	explorerDrag ExplorerDragHost
 	// view is set in a detached window (NewViewShell).
 	view *ViewInfo
+	// page is the shown page's registration.
+	page Page
+	// version and footSlot are parts of the footer (.app-version and
+	// #appNavigationFooterSlot).
+	version  *nativeui.Label
+	footSlot *nativeui.Box
+	footWrap *nativeui.Box
+	sidebarState
 	// BeforeClose run when the user closes the window; any false keeps it
 	// open (the Text Editor asks about unsaved documents first).
 	BeforeClose []func() bool
@@ -184,8 +182,11 @@ func Go[T any](s *Shell, work func() (T, error), done func(T, error)) {
 // NewShell builds the main window for an engine.
 func NewShell(e *engine.Client, version string) *Shell {
 	s := newShell(e, version)
-	s.Children = []nativeui.Widget{s.sidebar(), s.content}
+	s.buildSidebar()
+	s.Children = []nativeui.Widget{s.side, s.content, s.divider}
+	s.heading.navSlot = s.navSlot
 	s.Show("overview")
+	s.connectState()
 	return s
 }
 
@@ -199,84 +200,42 @@ func newShell(e *engine.Client, version string) *Shell {
 	s.title = &nativeui.Label{Size: 25, Weight: nativeui.WeightBold, Tone: nativeui.ToneText, LineHeight: 1.25}
 	s.desc = &nativeui.Label{Size: 12, Tone: nativeui.ToneMuted, Wrap: true}
 	s.titles = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.eyebrow, s.title, s.desc}}, Axis: nativeui.AxisColumn, Gap: 4}
+	// The titles are kept for SetHeading's callers but not shown: the app
+	// chrome has no page title (app-chrome.css).
+	s.titles.Hidden = true
 	s.heading = &headingRow{titles: s.titles, bottom: headingBottom}
 	s.actions = map[string]nativeui.Widget{}
 	s.slot = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
 	s.slot.Grow = 1
 	s.status = nativeui.Text("No diagnostic has run.", 10, nativeui.WeightNormal, nativeui.ToneFaint)
+	s.version = nativeui.Text("Network Toolkit "+version+" · Local network diagnostics", 10, nativeui.WeightNormal, nativeui.ToneFaint)
+	s.footSlot = &nativeui.Box{Axis: nativeui.AxisRow, Gap: 6, Align: nativeui.AlignCenter}
+	s.footSlot.Hidden = true
 	s.foot = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{
-		nativeui.Text("Network Toolkit "+version+" · Local network diagnostics", 10, nativeui.WeightNormal, nativeui.ToneFaint),
-		nativeui.Spacer(), s.status,
+		s.footSlot, s.version, nativeui.Spacer(), s.status,
 	}}, Axis: nativeui.AxisRow, Gap: 12, Align: nativeui.AlignCenter}
+	// .app-foot: 10 px, a line above, 6 px above and below it (4 px with the
+	// narrow window's navigation button in it).
 	s.foot.StyleFn = func(x *nativeui.Ctx) nativeui.Style {
-		return nativeui.Style{Padding: nativeui.Insets{Top: 14}, Border: x.Theme.Line, BorderW: 1, BorderSides: nativeui.Sides(true, false, false, false)}
+		pad := 6.0
+		if !s.footSlot.Hidden {
+			pad = 4
+		}
+		return nativeui.Style{Padding: nativeui.Insets{Top: pad}, Border: x.Theme.Line, BorderW: 1, BorderSides: nativeui.Sides(true, false, false, false)}
+	}
+	s.footWrap = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.foot}}, Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
+	s.footWrap.StyleFn = func(*nativeui.Ctx) nativeui.Style {
+		pad := 6.0
+		if !s.footSlot.Hidden {
+			pad = 4
+		}
+		return nativeui.Style{Padding: nativeui.Insets{Top: pad}}
 	}
 	// #appUpdateNotice: an app-wide notice above every page (SetNotice).
 	s.notice = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
 	s.notice.Hidden = true
-	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.notice, s.heading, s.slot, s.foot}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}}}
+	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.notice, s.heading, s.slot, s.footWrap}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Sym(8, 10)}}
 	return s
-}
-
-func (s *Shell) sidebar() nativeui.Widget {
-	mark := &nativeui.Fixed{Node: nativeui.Node{FixedW: 36, FixedH: 36}, PaintFn: func(x *nativeui.Ctx, c nativeui.Canvas, r nativeui.Rect) {
-		c.FillRoundRect(r, 10, nativeui.Hex("#4c8cef"))
-		nativeui.Icon(c, "network", nativeui.Rect{X: r.X + 6, Y: r.Y + 6, W: 24, H: 24}, nativeui.Hex("#fff"))
-	}}
-	brandText := nativeui.VBox(1,
-		&nativeui.Label{Text: "Network Toolkit", Size: 16, Weight: nativeui.WeightHeavy, Tone: nativeui.ToneText, Spacing: -0.45},
-		&nativeui.Label{Text: "Diagnostics workbench", Size: 10, Tone: nativeui.ToneFaint, Upper: true, Spacing: 1.2},
-	)
-	brand := &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{mark, brandText}}, Axis: nativeui.AxisRow, Gap: 11, Align: nativeui.AlignCenter, Style: nativeui.Style{Padding: nativeui.Insets{Top: 22, Right: 19, Bottom: 19, Left: 19}}}
-	s.nav = &nativeui.Box{Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Right: 10, Bottom: 14, Left: 10}}}
-	for _, g := range Navigation {
-		label := &nativeui.Label{Text: g.Label, Size: 9, Weight: nativeui.WeightBold, Tone: nativeui.ToneFaint, Upper: true, Spacing: 1.3}
-		s.nav.Children = append(s.nav.Children, &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{label}}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 18, Right: 11, Bottom: 7, Left: 11}}})
-		for _, it := range g.Items {
-			b := &navButton{item: it, shell: s}
-			b.Focusable, b.Cursor, b.Label = true, nativeui.CursorHand, it.Name
-			s.navBtns[it.ID] = b
-			s.nav.Children = append(s.nav.Children, b)
-		}
-	}
-	scroll := nativeui.NewScroll(s.nav)
-	engineLabel := nativeui.HBox(7,
-		&nativeui.Fixed{Node: nativeui.Node{FixedW: 6, FixedH: 6}, PaintFn: func(x *nativeui.Ctx, c nativeui.Canvas, r nativeui.Rect) {
-			c.FillRoundRect(r, 3, x.Theme.Good)
-		}},
-		nativeui.Text("Connected to app", 11, nativeui.WeightNormal, nativeui.ToneText),
-	)
-	call := func(fn *func()) func() {
-		return func() {
-			if *fn != nil {
-				(*fn)()
-			}
-		}
-	}
-	// .app-utility-actions: Search, theme, App settings and help.
-	search := nativeui.NewButton("Search", "", nativeui.BtnGhost, call(&s.OnSearch))
-	search.Small = true
-	search.Tooltip = "Search tools and commands (Ctrl+Shift+P)"
-	theme := nativeui.NewIconButton("moon", "Switch color theme", call(&s.OnTheme))
-	settings := nativeui.NewIconButton("settings", "App settings", call(&s.OnSettings))
-	help := nativeui.NewIconButton("", "Keyboard shortcuts and help (F1)", call(&s.OnHelp))
-	help.Glyph = "?"
-	for _, b := range []*nativeui.IconButton{theme, settings, help} {
-		b.Size = 28
-	}
-	foot := &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{
-		engineLabel,
-		nativeui.Text("Desktop edition · v"+s.Version, 10, nativeui.WeightNormal, nativeui.ToneFaint),
-		marginTop(nativeui.HBox(6, search, theme, settings, help), 6),
-	}}, Axis: nativeui.AxisColumn, Gap: 4}
-	foot.StyleFn = func(x *nativeui.Ctx) nativeui.Style {
-		return nativeui.Style{Padding: nativeui.Sym(14, 18), Border: x.Theme.Border, BorderW: 1, BorderSides: nativeui.Sides(true, false, false, false)}
-	}
-	side := &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{brand, scroll, foot}, FixedW: 218}, Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
-	side.StyleFn = func(x *nativeui.Ctx) nativeui.Style {
-		return nativeui.Style{Background: x.Theme.Side, Border: x.Theme.Border, BorderW: 1, BorderSides: nativeui.Sides(false, true, false, false)}
-	}
-	return side
 }
 
 // Show switches to page id. Unknown or unbuilt pages show a placeholder so
@@ -291,22 +250,12 @@ func (s *Shell) Show(id string) {
 		p = Page{Title: titleOf(id), Description: "This page is being rebuilt for the native window."}
 	}
 	s.SetHeading(p.Eyebrow, p.Title, p.Description)
-	s.title.Size, s.desc.Size, s.heading.bottom = 25, 12, headingBottom
-	if p.Diagnostic {
-		s.eyebrow.Hidden = true
-		s.title.Size, s.desc.Size, s.heading.bottom = 21, 11, 12
-	}
-	s.heading.Hidden = p.FullBleed
-	if p.FullBleed {
-		// The Terminal and Text Editor workspaces use content padding 8px 10px.
-		s.content.Style.Padding = nativeui.Sym(8, 10)
-	} else {
-		s.content.Style.Padding = nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}
-	}
+	s.page = p
+	// Every page has the workspaces' 8/10 padding in the app chrome.
+	s.content.Style.Padding = nativeui.Sym(8, 10)
 	if p.Padding != nil {
 		s.content.Style.Padding = *p.Padding
 	}
-	s.foot.Hidden = p.FullBleed && !p.Footer
 	w, done := s.built[id]
 	if !done {
 		if p.Build != nil {
@@ -322,6 +271,10 @@ func (s *Shell) Show(id string) {
 	}
 	s.slot.Children = []nativeui.Widget{w}
 	s.heading.actions = s.actions[id]
+	if s.drawer {
+		s.drawer = false
+	}
+	s.placeChrome()
 }
 
 // SetHeading changes the shown page's eyebrow, title and description (File
@@ -366,128 +319,70 @@ func titleOf(id string) string {
 	return id
 }
 
-// navButton is .nav-item.
-type navButton struct {
-	nativeui.Node
-	item  NavItem
-	shell *Shell
-}
-
-func (b *navButton) Measure(*nativeui.Ctx, nativeui.Size) nativeui.Size {
-	return nativeui.Size{W: 198, H: 36 + 4} // padding 8 + line 20 + 8, margin 2 above and below
-}
-func (b *navButton) Layout(_ *nativeui.Ctx, r nativeui.Rect) { b.Bounds = r }
-
-func (b *navButton) Paint(x *nativeui.Ctx, c nativeui.Canvas) {
-	t := x.Theme
-	r := nativeui.Rect{X: b.Bounds.X, Y: b.Bounds.Y + 2, W: b.Bounds.W, H: b.Bounds.H - 4}
-	active := b.active()
-	col, weight := t.Muted, nativeui.WeightNormal
-	switch {
-	case active:
-		c.FillRoundRect(r, 7, t.AccentBg)
-		col, weight = t.Accent, nativeui.WeightBold
-	case x.Hovered(b):
-		c.FillRoundRect(r, 7, t.Hover)
-		col = t.Text
-	}
-	nativeui.Icon(c, b.item.Icon, nativeui.Rect{X: r.X + 11, Y: r.Y + (r.H-17)/2, W: 17, H: 17}, col)
-	f := t.SansFont(12, weight)
-	nativeui.TextCentered(c, f, col, r.X+11+17+10, r, nativeui.TextFits(c, f, b.item.Name, r.W-49))
-	if x.Focused(b) {
-		c.StrokeRoundRect(nativeui.Rect{X: r.X - 3, Y: r.Y - 3, W: r.W + 6, H: r.H + 6}, 10, 2, t.Accent)
-	}
-}
-
-func (b *navButton) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
-	switch e.Kind {
-	case nativeui.MouseMove, nativeui.MouseDown:
-		return true
-	case nativeui.MouseUp:
-		if e.Button == nativeui.ButtonLeft && b.Bounds.Contains(e.Pos) {
-			b.open()
-		}
-		return true
-	case nativeui.KeyDown:
-		if e.Key == nativeui.KeyEnter || e.Key == nativeui.KeySpace {
-			b.open()
-			return true
-		}
-	}
-	return false
-}
-
-// headingRow is .page-heading: titles on the left, actions on the right
-// (flex-start, space-between, gap 16, margin-bottom 20). When both do not
-// fit, the actions wrap under the titles.
+// headingRow is .page-heading in the app chrome (app-chrome.css): no
+// title (the navigation names the tool); the page's actions start at the
+// left with a 6 px gap and 5 px below, after the narrow window's navigation
+// slot (#appNavigationSlot: Show navigation and Search).
 type headingRow struct {
 	nativeui.Node
 	titles  *nativeui.Box
+	navSlot nativeui.Widget
 	actions nativeui.Widget
-	stacked bool
 	bottom  float64
 }
 
-const headingGap, headingBottom, headingTitleMin = 16, 20, 280
+const headingGap, headingBottom = 6, 5
 
-func (h *headingRow) kids() {
-	h.Children = []nativeui.Widget{h.titles}
-	if h.actions != nil {
-		h.Children = append(h.Children, h.actions)
+func (h *headingRow) kids() []nativeui.Widget {
+	var k []nativeui.Widget
+	if h.navSlot != nil && nativeui.Visible(h.navSlot) {
+		k = append(k, h.navSlot)
 	}
+	if h.actions != nil {
+		k = append(k, h.actions)
+	}
+	h.Children = k
+	return k
 }
+
+// empty reports a heading with nothing to show (hidden, as
+// .page-heading:has(#pageActions:empty) is in a wide window).
+func (h *headingRow) empty() bool { return len(h.kids()) == 0 }
 
 func (h *headingRow) Measure(x *nativeui.Ctx, avail nativeui.Size) nativeui.Size {
-	s := h.measure(x, avail)
-	if math.IsInf(s.W, 0) {
-		// A row measures its children without a width: report the natural
-		// width, or the shell's flex row computes NaN sizes.
-		s.W = nativeui.MeasureOf(x, h.titles, avail).W
-		if h.actions != nil {
-			s.W += headingGap + nativeui.MeasureOf(x, h.actions, avail).W
+	k := h.kids()
+	w, ht := 0.0, 0.0
+	for i, c := range k {
+		m := nativeui.MeasureOf(x, c, nativeui.Size{W: math.Max(0, avail.W-w), H: math.Inf(1)})
+		if i > 0 {
+			w += headingGap
 		}
+		w += m.W
+		ht = math.Max(ht, m.H)
 	}
-	return s
-}
-
-func (h *headingRow) measure(x *nativeui.Ctx, avail nativeui.Size) nativeui.Size {
-	h.kids()
-	free := nativeui.Size{W: avail.W, H: math.Inf(1)}
-	if h.actions == nil {
-		t := nativeui.MeasureOf(x, h.titles, free)
-		return nativeui.Size{W: avail.W, H: t.H + h.bottom}
+	if math.IsInf(avail.W, 0) || avail.W <= 0 {
+		return nativeui.Size{W: w, H: ht + h.bottom}
 	}
-	a := nativeui.MeasureOf(x, h.actions, free)
-	if avail.W-a.W-headingGap >= headingTitleMin {
-		t := nativeui.MeasureOf(x, h.titles, nativeui.Size{W: avail.W - a.W - headingGap, H: math.Inf(1)})
-		return nativeui.Size{W: avail.W, H: math.Max(t.H, a.H) + h.bottom}
-	}
-	t := nativeui.MeasureOf(x, h.titles, free)
-	return nativeui.Size{W: avail.W, H: t.H + headingGap + a.H + h.bottom}
+	return nativeui.Size{W: avail.W, H: ht + h.bottom}
 }
 
 func (h *headingRow) Layout(x *nativeui.Ctx, r nativeui.Rect) {
 	h.Bounds = r
-	h.kids()
-	free := nativeui.Size{W: r.W, H: math.Inf(1)}
-	if h.actions == nil {
-		t := nativeui.MeasureOf(x, h.titles, free)
-		h.titles.Layout(x, nativeui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.H})
-		return
+	k := h.kids()
+	xpos := r.X
+	ht := r.H - h.bottom
+	for i, c := range k {
+		if i > 0 {
+			xpos += headingGap
+		}
+		m := nativeui.MeasureOf(x, c, nativeui.Size{W: math.Max(0, r.Right()-xpos), H: math.Inf(1)})
+		w := math.Min(m.W, math.Max(0, r.Right()-xpos))
+		if c.Base().Grow > 0 {
+			w = math.Max(0, r.Right()-xpos)
+		}
+		c.Layout(x, nativeui.Rect{X: xpos, Y: r.Y + (ht-m.H)/2, W: w, H: m.H})
+		xpos += w
 	}
-	a := nativeui.MeasureOf(x, h.actions, free)
-	a.W = math.Min(a.W, r.W)
-	h.stacked = r.W-a.W-headingGap < headingTitleMin
-	if !h.stacked {
-		tw := r.W - a.W - headingGap
-		t := nativeui.MeasureOf(x, h.titles, nativeui.Size{W: tw, H: math.Inf(1)})
-		h.titles.Layout(x, nativeui.Rect{X: r.X, Y: r.Y, W: tw, H: t.H})
-		h.actions.Layout(x, nativeui.Rect{X: r.Right() - a.W, Y: r.Y, W: a.W, H: a.H})
-		return
-	}
-	t := nativeui.MeasureOf(x, h.titles, free)
-	h.titles.Layout(x, nativeui.Rect{X: r.X, Y: r.Y, W: r.W, H: t.H})
-	h.actions.Layout(x, nativeui.Rect{X: r.X, Y: r.Y + t.H + headingGap, W: a.W, H: a.H})
 }
 
 func (h *headingRow) Paint(x *nativeui.Ctx, c nativeui.Canvas)  { nativeui.PaintChildren(x, c, &h.Node) }
@@ -502,6 +397,10 @@ func marginTop(w nativeui.Widget, px float64) nativeui.Widget {
 func (s *Shell) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 	if e.Kind == nativeui.KeyDown {
 		switch {
+		case e.Key == nativeui.KeyEscape && s.drawer:
+			s.drawer = false
+			s.placeChrome()
+			return true
 		case e.Key == nativeui.KeyF1 && s.OnHelp != nil:
 			s.OnHelp()
 			return true
