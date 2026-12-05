@@ -86,6 +86,8 @@ func Register(id string, p Page) { pages[id] = p }
 
 // Shell is the main window's interface.
 type Shell struct {
+	// standalone names a standalone app window (NewStandaloneShell).
+	standalone string
 	nativeui.Box
 	Engine  *engine.Client
 	Version string

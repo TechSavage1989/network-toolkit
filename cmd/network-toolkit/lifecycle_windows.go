@@ -26,7 +26,7 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		if onReady != nil {
 			onReady()
 		}
-		err := runNativeWindow(ctx, url, sessionToken, stop)
+		err := runNativeWindow(ctx, url, sessionToken, stop, title)
 		if err == nil || ctx.Err() != nil {
 			return
 		}

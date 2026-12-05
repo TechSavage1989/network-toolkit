@@ -112,10 +112,14 @@ func (w *Workspace) tabMenu(x *ui.Ctx, id string, at ui.Rect) {
 }
 
 func (w *Workspace) welcomeKey() string {
+	k := "remote"
 	if w.localShell() {
-		return "local"
+		k = "local"
 	}
-	return "remote"
+	if w.windowAvailable() {
+		k += "+window"
+	}
+	return k
 }
 
 // welcomeCard is terminalWelcomeHTML.
@@ -156,9 +160,11 @@ func (w *Workspace) welcomeCard(pane int, compact bool) *ui.Box {
 		b.Label = "Start " + tp[1] + " connection in pane " + strconv.Itoa(pane+1)
 		btns = append(btns, b)
 	}
-	sep := &welcomeBtn{btn: newBtn("Separate terminal window", "terminal", kindGhost, nil)}
+	sep := &welcomeBtn{btn: newBtn("Separate terminal window", "terminal", kindGhost, func() { w.openSeparate(nil) })}
 	sep.IconSize = 18
-	sep.Disabled = true
+	sep.Disabled = !w.windowAvailable()
+	// The standalone Terminal and linked windows have no separate window.
+	sep.Hidden = w.shell.Standalone() != "" || w.detached()
 	sep.Tooltip = "Open an empty terminal in its own window"
 	if compact {
 		iconBox.Hidden = true

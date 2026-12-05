@@ -100,6 +100,10 @@ type Workspace struct {
 	cons        consoleBar
 	serialUI    serialBar
 	dv          detachState
+	// pendingOpen runs at the first layout (a connection form asked for
+	// before the page was shown); windowBusy is terminalWindowLaunchBusy.
+	pendingOpen func()
+	windowBusy  bool
 }
 
 func init() {
@@ -116,6 +120,13 @@ func init() {
 
 // NewWorkspace builds the Terminal page and starts its event feed.
 func NewWorkspace(s *app.Shell) *Workspace {
+	if s.Standalone() == "terminal" {
+		// The standalone Terminal shows nothing from other tools
+		// (standalone-apps.js): no File Transfer page, FTP rows or Text
+		// Editor in this process.
+		OpenSFTPTool, OpenFTPEntry, EditRemoteFile, PreferEditorConnection = nil, nil, nil, nil
+		SendToEditor, EditorDocuments = nil, nil
+	}
 	w := &Workspace{shell: s, sessions: map[string]*session{}, actionBtns: map[string]*btn{}, paneMax: -1, connectPane: -1}
 	w.app = appstate.Of(s.Engine, s.Post)
 	workspaces[s] = w
@@ -158,6 +169,10 @@ func NewWorkspace(s *app.Shell) *Workspace {
 
 func (w *Workspace) Layout(x *ui.Ctx, r ui.Rect) {
 	w.x = x
+	if fn := w.pendingOpen; fn != nil {
+		w.pendingOpen = nil
+		defer fn()
+	}
 	w.Bounds = r
 	if !w.divider.collapsed() {
 		w.sidebar.FixedW = float64(w.divider.width())

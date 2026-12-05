@@ -20,7 +20,7 @@ import (
 // opens the native interface (no WebView2, no browser). Opt-in until every
 // page is rebuilt; the web interface stays the default and the fallback.
 func nativeWindowChosen(title string) bool {
-	return windowModeChoice() == "native" && title == appName
+	return windowModeChoice() == "native" && (title == appName || title == appName+" Terminal")
 }
 
 // nativeViewChosen reports that a detached Terminal or Text Editor window
@@ -40,8 +40,16 @@ type nativeWindowSpec struct {
 
 // runNativeWindow runs the native main window until it closes. It talks to
 // this engine over the same routes and token as the page.
-func runNativeWindow(ctx context.Context, url, sessionToken string, stop context.CancelFunc) error {
+func runNativeWindow(ctx context.Context, url, sessionToken string, stop context.CancelFunc, title string) error {
 	loadNativeIcons()
+	if title == appName+" Terminal" {
+		// The standalone Terminal (`--terminal`, Network_Toolkit_Terminal.exe):
+		// the Terminal page alone, over this engine's session token.
+		shell := app.NewStandaloneShell(engine.New(url, sessionToken), model.Version, "terminal")
+		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
+			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400,
+		})
+	}
 	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
 	return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
 		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600,

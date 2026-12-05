@@ -251,7 +251,21 @@ func newSidebar(w *Workspace) *sidebar {
 		w.placeSidebar()
 	})
 	swap.Side, swap.Glyph = 27, 14
-	s.rail = &ui.Box{Node: ui.Node{Children: []ui.Widget{tabs, ui.Spacer(), swap}}, Axis: ui.AxisColumn, Align: ui.AlignCenter}
+	railKids := []ui.Widget{tabs, ui.Spacer()}
+	if w.shell.Standalone() == "terminal" {
+		// The standalone Terminal keeps the theme at the bottom of the rail
+		// (terminalAppToolsHTML), not in the toolbar.
+		theme := newIbtn("moon", "Switch color theme", func() {
+			if w.shell.OnTheme != nil {
+				w.shell.OnTheme()
+			}
+		})
+		theme.Side, theme.Glyph = 27, 14
+		railKids = append(railKids, theme, ui.VBox(0))
+		railKids[len(railKids)-1].(*ui.Box).FixedH = 4
+	}
+	railKids = append(railKids, swap)
+	s.rail = &ui.Box{Node: ui.Node{Children: railKids}, Axis: ui.AxisColumn, Align: ui.AlignCenter}
 	s.rail.FixedW = 43
 	s.rail.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Panel2, Padding: ui.Insets{Top: 4, Bottom: 6}}
