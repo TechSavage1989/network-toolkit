@@ -1,3 +1,11 @@
+# v1.21.110 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+
+Owner report on v1.21.109: TOBDC1 still refused the installer's signature (0x800B0109). Its time stamp chains to Microsoft Root Certificate Authority 2010, which 1.21.109 did not consider. The installer the program carries is now recognised by its exact bytes and started without the computer's certificate check; other installer files keep the check, now over the signer and time stamp chains with pinned Microsoft roots.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on TOBDC1. Microsoft's installer then downloads the runtime itself and could still be refused on a server missing these roots; Setup run as administrator or the offline standalone installer is then the way.
+
 # v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 
 Owner report on v1.21.108: on Windows Server, Open in its own window failed with signature code 0x800B0109 (untrusted root). The server lacks Microsoft Root Certificate Authority 2011 because it cannot reach Windows Update's root list. The app now accepts Microsoft's installer when Windows verified the signature and the whole chain and the only problem is that root, and the root is one of Microsoft's own pinned in the program. Nothing is installed into the certificate store.
