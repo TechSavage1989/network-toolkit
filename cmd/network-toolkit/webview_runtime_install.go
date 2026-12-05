@@ -146,10 +146,12 @@ const webViewUntrustedRoot uint32 = 0x800B0109
 // webViewMicrosoftRoots are the SHA-256 digests of Microsoft's code signing
 // roots (the whole certificate): Microsoft Root Certificate Authority 2011,
 // which signs "Microsoft Code Signing PCA 2024" and so the WebView2
-// installers, and Microsoft Identity Verification Root Certificate Authority
+// installers, Microsoft Root Certificate Authority 2010, which signs
+// "Microsoft Time-Stamp PCA 2010" and so their time stamps, and Microsoft Identity Verification Root Certificate Authority
 // 2020. Copies are in testdata/webview-roots for TestWebViewPinnedRoots.
 var webViewMicrosoftRoots = [][32]byte{
 	{0x84, 0x7D, 0xF6, 0xA7, 0x84, 0x97, 0x94, 0x3F, 0x27, 0xFC, 0x72, 0xEB, 0x93, 0xF9, 0xA6, 0x37, 0x32, 0x0A, 0x02, 0xB5, 0x61, 0xD0, 0xA9, 0x1B, 0x09, 0xE8, 0x7A, 0x78, 0x07, 0xED, 0x7C, 0x61},
+	{0xDF, 0x54, 0x5B, 0xF9, 0x19, 0xA2, 0x43, 0x9C, 0x36, 0x98, 0x3B, 0x54, 0xCD, 0xFC, 0x90, 0x3D, 0xFA, 0x4F, 0x37, 0xD3, 0x99, 0x6D, 0x8D, 0x84, 0xB4, 0xC3, 0x1E, 0xEC, 0x6F, 0x3C, 0x16, 0x3E},
 	{0x53, 0x67, 0xF2, 0x0C, 0x7A, 0xDE, 0x0E, 0x2B, 0xCA, 0x79, 0x09, 0x15, 0x05, 0x6D, 0x08, 0x6B, 0x72, 0x0C, 0x33, 0xC1, 0xFA, 0x2A, 0x26, 0x61, 0xAC, 0xF7, 0x87, 0xE3, 0x29, 0x2E, 0x12, 0x70},
 }
 
@@ -161,6 +163,41 @@ func webViewPinnedRoot(der []byte) bool {
 		}
 	}
 	return false
+}
+
+// webViewChainAcceptable: a chain Windows trusts, or one whose only problem
+// is an untrusted root that is pinned in webViewMicrosoftRoots.
+func webViewChainAcceptable(status uint32, root []byte) bool {
+	const ignored = 0x00000040 | 0x01000000 // revocation unknown, offline revocation
+	if status&^ignored == 0 {
+		return true
+	}
+	return webViewOnlyUntrustedRoot(status) && webViewPinnedRoot(root)
+}
+
+// webViewIsCarried reports whether the file holds exactly the installer
+// this program carries. Those bytes are covered by this program's own
+// signature and were checked for Microsoft's signature when the release was
+// built, so they need no second check by this computer, whose certificate
+// list may be out of date (owner report on v1.21.109). The digest is read
+// from the held handle that is then used to start the installer.
+func webViewIsCarried(file io.ReadSeeker) (bool, error) {
+	embedded := webViewEmbedded()
+	if len(embedded) == 0 {
+		return false, nil
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	digest := sha256.New()
+	if _, err := io.Copy(digest, io.LimitReader(file, webViewDownloadLimit+1)); err != nil {
+		return false, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	want := sha256.Sum256(embedded)
+	return string(digest.Sum(nil)) == string(want[:]), nil
 }
 
 // webViewOnlyUntrustedRoot accepts a chain whose only error is the untrusted

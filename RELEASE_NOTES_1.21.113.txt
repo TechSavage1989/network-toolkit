@@ -1,0 +1,12 @@
+Network Toolkit 1.21.113
+
+## What's New
+
+- On Windows Server, Open in its own window now installs Microsoft's component even when the server's certificate list is out of date. Before, it stopped with "Windows did not accept the signature" (code 0x800B0109).
+
+## Additional Details
+
+- Network Toolkit carries Microsoft's small WebView2 installer inside its own signed program, and the release checked Microsoft's signature on it. Network Toolkit now recognises that exact file and starts it without asking the server's certificate list, which on servers that cannot reach Windows Update lacks Microsoft's current roots.
+- An installer file you place next to the program or in Downloads is still checked by Windows, now also accepting Microsoft's own roots for its time stamp. If it is refused, the message names which part Windows did not accept.
+- If Microsoft's installer still cannot get the runtime on such a server, install Network Toolkit with its Setup, or copy Microsoft's MicrosoftEdgeWebView2RuntimeInstallerX64.exe (Evergreen Standalone Installer, x64) next to Network_Toolkit.exe or into Downloads.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
