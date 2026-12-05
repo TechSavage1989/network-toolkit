@@ -167,3 +167,6 @@ func normalizeNewlines(s string) string {
 
 // utf16Units encodes s (for tests and slicing by units).
 func utf16Units(s string) []uint16 { return utf16.Encode([]rune(s)) }
+
+// utf16Decode turns UTF-16 units back into characters.
+func utf16Decode(u []uint16) []rune { return utf16.Decode(u) }

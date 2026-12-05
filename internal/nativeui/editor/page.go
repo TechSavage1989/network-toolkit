@@ -48,6 +48,10 @@ type Editor struct {
 	askOnClose  bool
 	paletteName string
 
+	// find is the Find window, its Search results panel, marks and bookmarks.
+	find *finder
+	main *ui.Box
+
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
 	pickSave func(suggest string) (string, error)
@@ -59,12 +63,7 @@ var errCancelled = errors.New("cancelled")
 // New makes the editor over a backend; post runs a function on the window thread.
 func NewEditor(b Backend, post func(func())) *Editor {
 	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", pickOpen: openFileDialog, pickSave: saveFileDialog}
-	e.Axis = ui.AxisColumn
-	e.Align = ui.AlignStretch
 	e.Grow = 1
-	e.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8}
-	}
 	e.Label = "Network Toolkit text editor"
 	e.buildToolbar()
 	e.buildOptions()
@@ -73,6 +72,10 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.view.Message = e.setMessage
 	e.view.Changed = e.refresh
 	e.view.ContextMenu = e.openContextMenu
+	e.find = newFinder(e)
+	e.view.Marks = e.find.marksIn
+	e.view.Current = e.find.current
+	e.view.Bookmarked = e.find.bookmarked
 	e.empty = e.emptyState()
 	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
@@ -80,11 +83,16 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.message.Shrink = true
 	e.position = ui.Text("", 10, ui.WeightNormal, ui.ToneMuted)
 	e.size = ui.Text("", 10, ui.WeightNormal, ui.ToneMuted)
-	status := &ui.Box{Node: ui.Node{Children: []ui.Widget{e.message, e.position, e.size}}, Axis: ui.AxisRow, Gap: 12, Align: ui.AlignCenter}
+	status := &ui.Box{Node: ui.Node{Children: []ui.Widget{e.message, e.find.results.toggle, e.position, e.size}}, Axis: ui.AxisRow, Gap: 12, Align: ui.AlignCenter}
 	status.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(6, 12), Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}
-	e.Children = []ui.Widget{e.toolbar, e.options, e.body, status}
+	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.body, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.main.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8}
+	}
+	// The Find window floats over the editor: a child painted last.
+	e.Children = []ui.Widget{e.main, e.find.win}
 	e.refresh()
 	return e
 }
@@ -110,8 +118,8 @@ func (e *Editor) buildToolbar() {
 		rule(),
 		b("undo", "undo", "Undo", "Undo", "Undo (Ctrl+Z)", func() { e.history(false) }),
 		b("redo", "redo", "Redo", "Redo", "Redo (Ctrl+Y)", func() { e.history(true) }),
-		b("find", "search", "Find", "Find", "Open the Find window on Find (Ctrl+F)", e.notYet("The Find window")),
-		b("replace", "replace", "Replace", "Replace", "Open the Find window on Replace (Ctrl+H)", e.notYet("The Find window")),
+		b("find", "search", "Find", "Find", "Open the Find window on Find (Ctrl+F)", func() { e.find.toggle("find") }),
+		b("replace", "replace", "Replace", "Replace", "Open the Find window on Replace (Ctrl+H)", func() { e.find.toggle("replace") }),
 		b("goto", "goto", "Go to line", "Go to line", "Go to line (Ctrl+G)", e.GoToLine),
 		b("sendTerminal", "sendTerminal", "Send to terminal", "Send to terminal", "Send to terminal: the selection or the whole document (Ctrl+Shift+Enter)", e.notYet("Send to terminal")),
 		b("tools", "tools", "Text tools", "Tools", "Text tools: lines, encode and decode, format", e.notYet("Text tools")),
@@ -192,10 +200,24 @@ func (e *Editor) emptyState() *ui.Box {
 	return box
 }
 
-// Layout keeps the context for work that finishes later.
+// Layout keeps the context for work that finishes later, lays out the
+// editor and places the Find window over it.
 func (e *Editor) Layout(x *ui.Ctx, r ui.Rect) {
 	e.x = x
-	e.Box.Layout(x, r)
+	e.Bounds = r
+	e.main.Layout(x, r)
+	if !e.find.win.Hidden {
+		e.find.win.Layout(x, e.find.place(x, r))
+	}
+}
+
+func (e *Editor) Measure(x *ui.Ctx, avail ui.Size) ui.Size { return e.main.Measure(x, avail) }
+
+// focusIn gives a control the keyboard.
+func (e *Editor) focusIn(w ui.Widget) {
+	if e.x != nil {
+		e.x.Focus(w)
+	}
 }
 
 func (e *Editor) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -251,7 +273,14 @@ func (e *Editor) refresh() {
 			e.encoding.Options = append(e.encoding.Options, ui.Option{Value: d.Format.Encoding, Text: d.Format.Encoding})
 		}
 		e.bom.Checked = d.Format.BOM
-		e.position.Text = fmt.Sprintf("Ln %s, Col %s%s", group(d.Caret.Line+1), group(d.Caret.Col+1), e.selectedNote())
+		// The page reports the start of the selection for a document it holds
+		// (the text area's selectionStart) and the caret for a larger,
+		// disk-backed one (the disk view's cursor).
+		at := d.Caret
+		if d.Units() <= 512*1024 && d.Lines() <= 4000 && d.Anchor.Less(at) {
+			at = d.Anchor
+		}
+		e.position.Text = fmt.Sprintf("Ln %s, Col %s%s", group(at.Line+1), group(at.Col+1), e.selectedNote())
 		size := group(d.Units()) + " chars, " + group(d.Lines()) + " lines"
 		if d.Dirty() {
 			size += " · Unsaved"
@@ -265,6 +294,7 @@ func (e *Editor) refresh() {
 	} else {
 		e.position.Text, e.size.Text = "", ""
 	}
+	e.find.selectionChanged()
 	e.invalidate()
 }
 
@@ -351,6 +381,9 @@ func (e *Editor) add(d *Document) {
 // New opens an empty document (the page's newDocument).
 func (e *Editor) New() {
 	d := newDocument(e.backend, e.post, e.refresh)
+	d.onEdit = func(line, removed, inserted, from, to, length int64) {
+		e.find.edited(d, line, removed, inserted, from, to, length)
+	}
 	d.ID = "untitled:" + d.UID
 	d.Kind, d.Path, d.Untitled, d.Source = "localDraft", "Untitled.txt", true, "Untitled"
 	e.add(d)
@@ -387,6 +420,9 @@ func (e *Editor) OpenPath(path string) {
 		}
 	}
 	d := newDocument(e.backend, e.post, e.refresh)
+	d.onEdit = func(line, removed, inserted, from, to, length int64) {
+		e.find.edited(d, line, removed, inserted, from, to, length)
+	}
 	d.ID = "local:" + path
 	d.Path, d.Kind, d.Source = path, "local", "Local computer"
 	e.add(d)
@@ -416,6 +452,7 @@ func (e *Editor) drop(d *Document) {
 		}
 		e.docs = append(e.docs[:i], e.docs[i+1:]...)
 		d.Close()
+		e.find.closed(d)
 		if e.active == d {
 			e.active = nil
 			if len(e.docs) > 0 {
@@ -610,6 +647,9 @@ func (e *Editor) goLine(d *Document, n int64) {
 // Event takes the editor's shortcuts from any control inside it.
 func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 	e.x = x
+	if ev.Kind == ui.KeyDown && e.find.key(x, ev) {
+		return true
+	}
 	if ev.Kind != ui.KeyDown || !ev.Ctrl() || ev.Alt() {
 		return false
 	}
@@ -751,4 +791,45 @@ func (e *Editor) openMore() {
 // resetLayout puts the editor's panels back to their default sizes and places.
 func (e *Editor) resetLayout() {
 	e.relayout()
+}
+
+// selectOffsets selects [from, to) of d (line: the line of from, -1 when
+// unknown) once the page holding it is read, shows it, and runs done.
+func (e *Editor) selectOffsets(d *Document, from, to, line int64, done func()) {
+	place := func() bool {
+		a, ok1 := d.posAt(from)
+		b, ok2 := d.posAt(to)
+		if !ok1 || !ok2 {
+			return false
+		}
+		d.Anchor, d.Caret = a, b
+		if e.active == d && e.x != nil {
+			e.view.anchorOff, e.view.caretOff = from, to
+			e.view.revealRange(e.x, a, b)
+		}
+		e.refresh()
+		if done != nil {
+			done()
+		}
+		return true
+	}
+	if place() {
+		return
+	}
+	if line < 0 {
+		line = d.Caret.Line
+	}
+	d.Ensure(line, 1)
+	tries := 0
+	var wait func()
+	wait = func() {
+		tries++
+		if place() || tries > 400 {
+			return
+		}
+		if e.x != nil && e.x.Host != nil {
+			e.x.Host.After(15e6, wait)
+		}
+	}
+	wait()
 }
