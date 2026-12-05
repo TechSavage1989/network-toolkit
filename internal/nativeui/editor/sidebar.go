@@ -3,6 +3,7 @@ package editor
 import (
 	"encoding/json"
 	"math"
+	"networktoolkit/internal/nativeui/app"
 
 	ui "networktoolkit/internal/nativeui"
 )
@@ -42,6 +43,11 @@ type edSidebar struct {
 	panels  map[string]ui.Widget
 	docs    *docList
 	resize  *edResize
+	// files is the window's view of the file clients (nil until the page
+	// is built in a shell); localTab and remoteTab are the location tabs.
+	files               *app.EditorFiles
+	localTab, remoteTab *ui.Button
+	listed              bool
 }
 
 func newSidebar(e *Editor) *edSidebar {
@@ -151,6 +157,7 @@ func (s *edSidebar) sync() {
 	if panel == "documents" && !s.prefs.Collapsed {
 		s.docs.render()
 	}
+	s.syncFiles()
 }
 
 // readFiles applies editorFilesPreferences with the page's defaults.

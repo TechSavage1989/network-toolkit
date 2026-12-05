@@ -36,7 +36,14 @@ type Document struct {
 	Kind    string // binding: "local", "localDraft" or "terminal"
 	// SessionID and Revision are a terminal binding's session.
 	SessionID string
-	Revision  uint64
+	// ConnectionID is an SFTP connection of the File Transfer client (kind
+	// "sshConnection").
+	ConnectionID string
+	// remote gives an FTP document's connection settings, asked afresh
+	// (off the UI thread) for open, save and reload; it fails once the
+	// browser's connection changed.
+	remote   func() (map[string]any, error)
+	Revision uint64
 	// afterSave runs after each save (the SFTP sidebar lists its folder again).
 	afterSave func()
 	Untitled  bool
@@ -182,7 +189,15 @@ func (d *Document) identity() Identity {
 	if enc == "" {
 		enc = "UTF-8"
 	}
-	return Identity{ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source, Binding: Binding{Kind: d.Kind, SessionID: d.SessionID, Revision: d.Revision}, Encoding: enc, EOL: eol, SavedEOL: eol, SavedEnc: enc, BOM: d.Format.BOM, Untitled: d.Untitled, Undo: []string{}, Redo: []string{}}
+	return Identity{ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source, Binding: Binding{Kind: d.Kind, SessionID: d.SessionID, Revision: d.Revision, ConnectionID: d.ConnectionID}, Encoding: enc, EOL: eol, SavedEOL: eol, SavedEnc: enc, BOM: d.Format.BOM, Untitled: d.Untitled, Undo: []string{}, Redo: []string{}}
+}
+
+// remoteDetails is the FTP connection of the document, nil for any other.
+func (d *Document) remoteDetails() (map[string]any, error) {
+	if d.remote == nil {
+		return nil, nil
+	}
+	return d.remote()
 }
 
 // open asks the engine for the buffer, waits until it has read the file and
@@ -190,7 +205,11 @@ func (d *Document) identity() Identity {
 func (d *Document) open(mode string, done func(error)) {
 	d.Loading = true
 	d.enqueue(func(ctx context.Context) func() {
-		lease, err := d.backend.Open(ctx, d.identity(), mode)
+		remote, err := d.remoteDetails()
+		var lease uint64
+		if err == nil {
+			lease, err = d.backend.Open(ctx, d.identity(), mode, remote)
+		}
 		var st Status
 		if err == nil {
 			for {
@@ -503,7 +522,10 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 	d.enqueue(func(ctx context.Context) func() {
 		var r SaveResult
 		f := format
-		err := d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "save", Revision: d.rev, Path: path, Format: &f, Overwrite: overwrite}, &r)
+		remote, err := d.remoteDetails()
+		if err == nil {
+			err = d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "save", Revision: d.rev, Path: path, Format: &f, Overwrite: overwrite, Remote: remote}, &r)
+		}
 		if err == nil {
 			d.rev = r.Metadata.Revision
 		}
@@ -515,9 +537,13 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 					d.Path = r.Path
 				}
 				d.Format = format
-				d.Kind = "local"
+				if path != "" || d.Untitled {
+					// Save As writes a local file: the tab is that file now.
+					d.Kind, d.SessionID, d.ConnectionID, d.remote = "local", "", "", nil
+					d.Source = "Local computer"
+					d.afterSave = nil
+				}
 				d.Untitled = false
-				d.Source = "Local computer"
 			}
 			done(err)
 		}
@@ -529,7 +555,10 @@ func (d *Document) Reload(done func(error)) {
 	d.seq++
 	d.enqueue(func(ctx context.Context) func() {
 		var st Status
-		err := d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "reload", Revision: d.rev}, &st)
+		remote, err := d.remoteDetails()
+		if err == nil {
+			err = d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "reload", Revision: d.rev, Remote: remote}, &st)
+		}
 		if err == nil {
 			err = d.backend.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "status"}, &st)
 			d.rev = st.Metadata.Revision

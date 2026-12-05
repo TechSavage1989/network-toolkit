@@ -14,6 +14,7 @@ func init() {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
+			e.attachFiles(s)
 			return pageWithReset(e, func() {
 				e.resetLayout()
 				s.Toast("Layout restored for Text Editor.", "success")

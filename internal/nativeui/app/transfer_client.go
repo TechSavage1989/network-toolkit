@@ -158,6 +158,8 @@ type rbSession struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	Username string `json:"username"`
+	// Revision is the session's ownership revision (revisionFor).
+	Revision uint64 `json:"revision"`
 }
 
 type rbCredential struct {

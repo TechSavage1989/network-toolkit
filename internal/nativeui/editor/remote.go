@@ -14,6 +14,7 @@ var editors = map[*app.Shell]*Editor{}
 func init() {
 	terminal.EditRemoteFile = editRemoteFile
 	terminal.PreferEditorConnection = preferEditorConnection
+	app.OpenInEditor = openFileRef
 }
 
 // editorOf shows the Text Editor page of sh and returns its editor.
@@ -44,16 +45,66 @@ func preferEditorConnection(sh *app.Shell, sessionID, path string) {
 		return
 	}
 	e.preferred = &preferredSource{source: "terminal:" + sessionID, path: path}
-	e.sidebar.open("files")
+	if e.sidebar.files != nil {
+		e.sidebar.files.PreferSource("terminal:" + sessionID)
+	}
 }
 
 // preferredSource is the connection the Files panel should show next.
 type preferredSource struct{ source, path string }
 
 func (e *Editor) openRemote(f terminal.RemoteFile) {
-	id := "terminal:" + f.SessionID + ":" + f.Path
+	e.openBound(boundFile{
+		id: "terminal:" + f.SessionID + ":" + f.Path, path: f.Path, source: "SSH terminal",
+		kind: "terminal", sessionID: f.SessionID, revision: f.Revision,
+		create: f.Create, afterSave: f.AfterSave,
+	})
+}
+
+// openFileRef is OpenInEditor: a file of the Files panel or of the File
+// Transfer page (edit() of remote-browser.js). A local file is an ordinary
+// local document; a remote one is bound to the browser's connection.
+func openFileRef(sh *app.Shell, ref app.EditorFileRef) error {
+	e := editorOf(sh)
+	if e == nil {
+		return errors.New("The Text Editor is not available.")
+	}
+	if ref.Side == "local" && !ref.Create {
+		e.OpenPath(ref.Path)
+		return nil
+	}
+	b := boundFile{id: ref.ID, path: ref.Path, source: ref.Source, create: ref.Create, afterSave: ref.Reload}
+	binding := ref.Binding()
+	b.kind, _ = binding["kind"].(string)
+	b.connectionID, _ = binding["connectionId"].(string)
+	b.sessionID, _ = binding["sessionId"].(string)
+	if b.kind == "" {
+		return errors.New("Connect before opening a remote file.")
+	}
+	if b.kind == "terminal" {
+		b.revision = ref.Revision
+	}
+	if b.kind == "ftp" {
+		b.remote = ref.RemoteDetails
+	}
+	e.openBound(b)
+	return nil
+}
+
+// boundFile is a file to open with its engine binding.
+type boundFile struct {
+	id, path, source        string
+	kind                    string
+	sessionID, connectionID string
+	revision                uint64
+	create                  bool
+	afterSave               func()
+	remote                  func() (map[string]any, error)
+}
+
+func (e *Editor) openBound(f boundFile) {
 	for _, d := range e.docs {
-		if d.ID == id {
+		if d.ID == f.id {
 			e.activate(d)
 			return
 		}
@@ -66,13 +117,13 @@ func (e *Editor) openRemote(f terminal.RemoteFile) {
 	d.onEdit = func(line, removed, inserted, from, to, length int64) {
 		e.find.edited(d, line, removed, inserted, from, to, length)
 	}
-	d.ID, d.Path, d.Kind, d.Source = id, f.Path, "terminal", "SSH terminal"
-	d.SessionID = f.SessionID
-	d.Revision = f.Revision
-	d.afterSave = f.AfterSave
+	d.ID, d.Path, d.Kind, d.Source = f.id, f.path, f.kind, f.source
+	d.SessionID, d.ConnectionID, d.Revision = f.sessionID, f.connectionID, f.revision
+	d.remote = f.remote
+	d.afterSave = f.afterSave
 	e.add(d)
 	mode := ""
-	if f.Create {
+	if f.create {
 		// A new file exists once it is saved.
 		mode = "draft"
 		d.Format = Format{Encoding: "UTF-8", EOL: "LF"}

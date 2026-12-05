@@ -29,9 +29,12 @@ type EditorFileRef struct {
 	// ConnectionID is an SFTP connection of the browser; SessionID a
 	// Terminal session the browser borrows (binding kind "terminal").
 	ConnectionID, SessionID string
-	Host                    string
-	Port                    int
-	Username                string
+	// Revision is the borrowed session's ownership revision (revisionFor),
+	// part of a terminal binding.
+	Revision uint64
+	Host     string
+	Port     int
+	Username string
 
 	client   *rbClient
 	identity string
@@ -39,7 +42,7 @@ type EditorFileRef struct {
 
 // Binding is the engine binding of a disk-backed document: {kind:"local"},
 // {kind:"ftp"}, {kind:"sshConnection", connectionId} or {kind:"terminal",
-// sessionId} (the editor adds the session's revision).
+// sessionId, revision}.
 func (r EditorFileRef) Binding() map[string]any {
 	switch {
 	case r.Side == "local":
@@ -49,7 +52,7 @@ func (r EditorFileRef) Binding() map[string]any {
 	case r.ConnectionID != "":
 		return map[string]any{"kind": "sshConnection", "connectionId": r.ConnectionID}
 	case r.SessionID != "":
-		return map[string]any{"kind": "terminal", "sessionId": r.SessionID}
+		return map[string]any{"kind": "terminal", "sessionId": r.SessionID, "revision": r.Revision}
 	}
 	return nil
 }
@@ -77,6 +80,19 @@ func (r EditorFileRef) Call(action string, extra map[string]any, out any) error 
 		return err
 	}
 	return r.client.remoteCall(action, extra, out)
+}
+
+// RemoteDetails is the FTP connection settings an FTP document sends with
+// open, save and reload (diskRemote of remote-browser.js: requestPayload
+// of a stat of the file, after Check), off the UI thread.
+func (r EditorFileRef) RemoteDetails() (map[string]any, error) {
+	if r.Side == "local" || r.Protocol != "ftp" || r.client == nil {
+		return nil, nil
+	}
+	if err := r.Check(); err != nil {
+		return nil, err
+	}
+	return r.client.payload("stat", map[string]any{"path": r.Path})
 }
 
 // Reload refreshes the folder that holds the file (afterSave).
@@ -116,7 +132,13 @@ func (c *rbClient) fileRef(side, path string, create bool) EditorFileRef {
 		}
 	}
 	id := c.identity()
-	return EditorFileRef{Side: side, Protocol: c.k, Path: path, Name: name, Create: create,
+	var revision uint64
+	for _, s := range c.sessions {
+		if s.ID == c.sessionID {
+			revision = s.Revision
+		}
+	}
+	return EditorFileRef{Revision: revision, Side: side, Protocol: c.k, Path: path, Name: name, Create: create,
 		ID: c.k + ":" + side + ":" + id + ":" + path, Source: source,
 		ConnectionID: c.connID, SessionID: c.sessionID,
 		Host: c.cfg.Host, Port: c.cfg.Port, Username: c.cfg.Username,
@@ -289,6 +311,17 @@ func (f *EditorFiles) RefreshSources() {
 		f.syncSources(err)
 		f.relayout()
 	})
+}
+
+// PreferSource is preferConnection of the page: the Connections panel's
+// list selects source ("terminal:<id>" or "client:<protocol>") once it is
+// listed, without using it.
+func (f *EditorFiles) PreferSource(source string) {
+	if f.sources == nil {
+		return
+	}
+	f.sources.Value = source
+	f.RefreshSources()
 }
 
 func (c *rbClient) endpointText() string {

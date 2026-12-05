@@ -75,6 +75,8 @@ type Editor struct {
 	tools toolsState
 	// preferred is the connection the Terminal asked the Files panel to show.
 	preferred *preferredSource
+	// insertBar is the pick-a-position bar of Send to Text Editor.
+	insertBar ui.Widget
 	main      *ui.Box
 
 	// dialogs abstract the native file pickers (tests replace them).

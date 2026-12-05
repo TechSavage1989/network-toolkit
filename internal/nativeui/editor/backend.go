@@ -61,6 +61,9 @@ type Binding struct {
 	// "terminal"): the engine reads and writes the file through it.
 	SessionID string `json:"sessionId,omitempty"`
 	Revision  uint64 `json:"revision,omitempty"`
+	// ConnectionID names the File Transfer page's SFTP connection (kind
+	// "sshConnection").
+	ConnectionID string `json:"connectionId,omitempty"`
 }
 
 // Identity is the editorDocumentSnapshot of a document being opened: a disk
@@ -119,6 +122,9 @@ type Request struct {
 	Replace   string       `json:"replacement,omitempty"`
 	Separator string       `json:"separator,omitempty"`
 	Marks     []MarkSearch `json:"marks,omitempty"`
+	// Remote is an FTP document's connection settings (requestPayload of
+	// the browser), sent afresh with save and reload.
+	Remote map[string]any `json:"remote,omitempty"`
 }
 
 // Search is editorbuffer.Search: what the Find window looks for.
@@ -206,7 +212,7 @@ type SaveResult struct {
 type Backend interface {
 	// Open asks the engine to open a disk buffer for id (mode "" reads
 	// id.Path, "draft" starts an empty document) and returns its lease.
-	Open(ctx context.Context, id Identity, mode string) (uint64, error)
+	Open(ctx context.Context, id Identity, mode string, remote map[string]any) (uint64, error)
 	// Buffer sends one action to the document's buffer route.
 	Buffer(ctx context.Context, uid string, req Request, out any) error
 	// Release gives the document back (closing its buffer).
@@ -222,13 +228,16 @@ type Backend interface {
 // EngineBackend is the Backend over the engine's HTTP routes.
 type EngineBackend struct{ Client *engine.Client }
 
-func (b EngineBackend) Open(ctx context.Context, id Identity, mode string) (uint64, error) {
+func (b EngineBackend) Open(ctx context.Context, id Identity, mode string, remote map[string]any) (uint64, error) {
 	var out struct {
 		Lease uint64 `json:"lease"`
 	}
 	body := map[string]any{"document": id}
 	if mode != "" {
 		body["mode"] = mode
+	}
+	if remote != nil {
+		body["remote"] = remote
 	}
 	if err := b.Client.Post(ctx, "/api/editor-views/buffers/open", body, &out); err != nil {
 		return 0, err
