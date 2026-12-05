@@ -12,8 +12,12 @@ func TestQuickSearchesMatchThePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(b)
+	// A Windows checkout may end lines with CRLF.
+	s := strings.ReplaceAll(string(b), "\r\n", "\n")
 	i, j := strings.Index(s, "// QUICK-BEGIN\n"), strings.Index(s, "// QUICK-END")
+	if i < 0 || j < i {
+		t.Fatal("QUICK-BEGIN/QUICK-END markers not found in editor-find.js")
+	}
 	var page, ours []any
 	if err := json.Unmarshal([]byte(s[i+len("// QUICK-BEGIN\n"):j]), &page); err != nil {
 		t.Fatal(err)
