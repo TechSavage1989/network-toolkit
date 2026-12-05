@@ -160,6 +160,10 @@ type diagPage struct {
 	compact, collapsed bool
 	view               string // compact: "configuration" or "results"
 	password           string // never saved (smtp)
+
+	// onRefresh replaces refresh for a page that borrows only the results
+	// panel (Local network's snapshot tools).
+	onRefresh func()
 }
 
 // diagPanelViews is toolPanelViews: the compact panel shown per tool.
@@ -373,6 +377,10 @@ func (p *diagPage) job() *appstate.Job {
 
 // refresh is updateRunButtons + updateToolCommandSummary + the summary.
 func (p *diagPage) refresh() {
+	if p.onRefresh != nil {
+		p.onRefresh()
+		return
+	}
 	active := p.runningJob()
 	target := strings.TrimSpace(p.e.currentTarget(p.tool))
 	srcErr := p.e.sourceValidation(p.tool, false)

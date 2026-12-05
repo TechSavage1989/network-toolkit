@@ -54,6 +54,9 @@ type Page struct {
 	Footer bool
 	// Padding overrides the content padding (nil: 26/38/30/38, or 8/10 when FullBleed).
 	Padding *nativeui.Insets
+	// Leave runs when another page replaces this one (Wi-Fi clears a
+	// revealed key there).
+	Leave func(s *Shell)
 }
 
 var pages = map[string]Page{}
@@ -236,6 +239,9 @@ func (s *Shell) sidebar() nativeui.Widget {
 // Show switches to page id. Unknown or unbuilt pages show a placeholder so
 // the shell is usable while the pages are written.
 func (s *Shell) Show(id string) {
+	if prev, ok := pages[s.Active]; ok && s.Active != id && prev.Leave != nil {
+		prev.Leave(s)
+	}
 	s.Active = id
 	p, ok := pages[id]
 	if !ok {

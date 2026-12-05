@@ -251,7 +251,7 @@ func (g *Grid) Event(*ui.Ctx, *ui.Event) bool { return false }
 // statusTone is statusClass() of index.html.
 func statusTone(s string) string {
 	switch strings.ToLower(s) {
-	case "completed", "open", "success", "passed", "reachable", "valid", "ok", "responded":
+	case "completed", "open", "success", "passed", "reachable", "valid", "ok", "responded", "good":
 		return "good"
 	case "failed", "error", "closed", "invalid", "unreachable":
 		return "bad"
