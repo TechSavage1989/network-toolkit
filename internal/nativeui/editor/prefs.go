@@ -2,6 +2,7 @@ package editor
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -69,6 +70,8 @@ func (e *Editor) readPreferences() {
 		Find          *json.RawMessage `json:"findTransparency"`
 		Colors        map[string]any   `json:"colors"`
 		SidebarPanels json.RawMessage  `json:"sidebarPanels"`
+		DocumentMap   *bool            `json:"documentMap"`
+		MapWidth      *float64         `json:"documentMapWidth"`
 	}
 	raw, _ := json.Marshal(m)
 	_ = json.Unmarshal(raw, &b)
@@ -92,6 +95,12 @@ func (e *Editor) readPreferences() {
 	}
 	e.askOnClose = b.AskSave == nil || *b.AskSave
 	e.sidebar.readShown(b.SidebarPanels)
+	e.mapOn = b.DocumentMap != nil && *b.DocumentMap
+	e.mapWidth = 0
+	if b.MapWidth != nil && *b.MapWidth == math.Trunc(*b.MapWidth) && *b.MapWidth >= 64 && *b.MapWidth <= mapWidthMax {
+		e.mapWidth = *b.MapWidth
+	}
+	e.placeWorkspace()
 	e.customColors = map[string]string{}
 	for k, v := range b.Colors {
 		if s, ok := v.(string); ok && goodColor.MatchString(s) {
@@ -157,6 +166,40 @@ func (e *Editor) keepPreferences() {
 	put("toolbarLabels", labels)
 	put("askSaveBeforeClose", e.askOnClose)
 	put("colors", e.customColors)
+	put("documentMap", e.mapOn)
+	if e.mapWidth > 0 {
+		put("documentMapWidth", int(e.mapWidth))
+	} else {
+		delete(m, "documentMapWidth")
+	}
+	put("sidebarPanels", map[string]bool{"documents": e.sidebar.shown["documents"], "connections": e.sidebar.shown["connections"], "files": e.sidebar.shown["files"]})
 	put("findTransparency", findTransparency{Enabled: e.find.trans.enabled, Mode: e.find.trans.mode, Level: int(e.find.trans.level)})
 	_ = e.prefs.Set(prefKey, m)
+}
+
+// setDocumentMap is More → View → Document map.
+func (e *Editor) setDocumentMap(on bool) {
+	e.mapOn = on
+	e.placeWorkspace()
+	e.relayout()
+	e.keepPreferences()
+	if on {
+		e.setMessage("Document map shown at the right edge.", false)
+	} else {
+		e.setMessage("Document map hidden.", false)
+	}
+}
+
+// setSidebarPanel is More → View → Document list, Connections or Files:
+// ticking a box opens its panel.
+func (e *Editor) setSidebarPanel(name string, on bool) {
+	s := e.sidebar
+	s.shown[name] = on
+	if on {
+		s.prefs.Panel, s.prefs.Collapsed = name, false
+		s.remember()
+	}
+	s.sync()
+	e.relayout()
+	e.keepPreferences()
 }

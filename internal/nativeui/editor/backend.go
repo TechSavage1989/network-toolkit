@@ -95,6 +95,8 @@ type Request struct {
 	Path      string  `json:"path,omitempty"`
 	Overwrite bool    `json:"overwrite,omitempty"`
 	Format    *Format `json:"format,omitempty"`
+	// Size is the columns of a Document Map sample (action map).
+	Size int64 `json:"size,omitempty"`
 
 	// The Find window (editor_find.go): its search, the searched range, the
 	// position Find Next starts at, wrap-around, the kind of a background

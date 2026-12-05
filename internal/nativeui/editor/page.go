@@ -40,6 +40,7 @@ type Editor struct {
 	empty    *ui.Box
 	body     *ui.Box // the document area: tabs, the text or the empty state
 	sidebar  *edSidebar
+	docMap   *docMap
 	work     *ui.Box // .nt-editor-workspace: the sidebar, the document area and the map
 	message  *ui.Label
 	position *ui.Label
@@ -53,7 +54,9 @@ type Editor struct {
 	prefs        PrefStore
 	customColors map[string]string
 	syntaxWin    syntaxWindow
-	reading      bool // applying editorPreferences: nothing is written back
+	reading      bool    // applying editorPreferences: nothing is written back
+	mapOn        bool    // editorPreferences.documentMap
+	mapWidth     float64 // editorPreferences.documentMapWidth (0: the default)
 
 	// find is the Find window, its Search results panel, marks and bookmarks.
 	find *finder
@@ -89,6 +92,7 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.empty = e.emptyState()
 	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.sidebar = newSidebar(e)
+	e.docMap = newDocMap(e)
 	e.work = &ui.Box{Node: ui.Node{Grow: 1, Shrink: true}, Axis: ui.AxisRow, Align: ui.AlignStretch}
 	e.placeWorkspace()
 	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
@@ -112,10 +116,11 @@ func NewEditor(b Backend, post func(func())) *Editor {
 
 // placeWorkspace orders the workspace for the sidebar's dock.
 func (e *Editor) placeWorkspace() {
+	e.docMap.Hidden, e.docMap.resize.Hidden = !e.mapOn, !e.mapOn
 	if e.sidebar.prefs.Dock == "right" {
-		e.work.Children = []ui.Widget{e.body, e.sidebar}
+		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap, e.sidebar}
 	} else {
-		e.work.Children = []ui.Widget{e.sidebar, e.body}
+		e.work.Children = []ui.Widget{e.sidebar, e.body, e.docMap.resize, e.docMap}
 	}
 }
 
@@ -818,6 +823,11 @@ func (e *Editor) openMore() {
 	}
 	b := e.buttons["more"]
 	items := []ui.MenuItem{
+		{Text: "Document map", Checked: e.mapOn, Action: func() { e.setDocumentMap(!e.mapOn) }},
+		{Text: "Document list", Checked: e.sidebar.shown["documents"], Action: func() { e.setSidebarPanel("documents", !e.sidebar.shown["documents"]) }},
+		{Text: "Connections", Checked: e.sidebar.shown["connections"], Action: func() { e.setSidebarPanel("connections", !e.sidebar.shown["connections"]) }},
+		{Text: "Files", Checked: e.sidebar.shown["files"], Action: func() { e.setSidebarPanel("files", !e.sidebar.shown["files"]) }},
+		{Divider: true},
 		{Text: "Toolbar buttons: icons", Checked: !e.labels, Action: func() { e.setLabels(false) }},
 		{Text: "Toolbar buttons: text", Checked: e.labels, Action: func() { e.setLabels(true) }},
 		{Divider: true},
