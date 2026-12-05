@@ -333,7 +333,7 @@ func TestWebViewRuntimeNativeWindowInstallFailureLeavesNothingStarted(t *testing
 // (leaf and "Microsoft Code Signing PCA 2024", taken from the signed
 // installer) is issued under the pinned 2011 root.
 func TestWebViewPinnedRoots(t *testing.T) {
-	for _, name := range []string{"microsoft-root-2011.cer", "microsoft-identity-verification-root-2020.cer"} {
+	for _, name := range []string{"microsoft-root-2010.cer", "microsoft-root-2011.cer", "microsoft-identity-verification-root-2020.cer"} {
 		der, err := os.ReadFile(filepath.Join("testdata", "webview-roots", name))
 		if err != nil {
 			t.Fatal(err)
@@ -401,5 +401,103 @@ func TestWebViewOnlyUntrustedRoot(t *testing.T) {
 		if got := webViewOnlyUntrustedRoot(status); got != want {
 			t.Fatalf("status 0x%X: got %v want %v", status, got, want)
 		}
+	}
+}
+
+// The time stamp on Microsoft's installer chains to Microsoft Root
+// Certificate Authority 2010 (owner report on v1.21.109: the untrusted root
+// was not only the signer's).
+func TestWebViewTimeStampChainEndsAtAPinnedRoot(t *testing.T) {
+	der, err := os.ReadFile(filepath.Join("testdata", "webview-roots", "microsoft-root-2010.cer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := os.ReadFile(filepath.Join("testdata", "webview-roots", "timestamp-chain.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var certs []*x509.Certificate
+	for rest := chain; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certs = append(certs, c)
+	}
+	if len(certs) != 2 || certs[0].CheckSignatureFrom(certs[1]) != nil || certs[1].CheckSignatureFrom(root) != nil {
+		t.Fatal("the time stamp chain does not lead to the pinned 2010 root")
+	}
+}
+
+func TestWebViewChainAcceptable(t *testing.T) {
+	pinned, _ := os.ReadFile(filepath.Join("testdata", "webview-roots", "microsoft-root-2010.cer"))
+	other := []byte("not a Microsoft root")
+	cases := []struct {
+		status uint32
+		root   []byte
+		want   bool
+	}{
+		{0, other, true},
+		{0x40, other, true},
+		{0x20, pinned, true},
+		{0x20 | 0x01000000, pinned, true},
+		{0x20, other, false},
+		{0x20 | 0x08, pinned, false},
+		{0x01, pinned, false},
+		{0x10000, pinned, false},
+	}
+	for _, c := range cases {
+		if got := webViewChainAcceptable(c.status, c.root); got != c.want {
+			t.Fatalf("status 0x%X pinned=%v: got %v", c.status, webViewPinnedRoot(c.root), got)
+		}
+	}
+}
+
+// The installer this program carries is recognised by its exact bytes,
+// read from the held file, which is left at its start for the run.
+func TestWebViewIsCarried(t *testing.T) {
+	old := webViewEmbedded
+	defer func() { webViewEmbedded = old }()
+	carried := append([]byte("MZ"), bytes.Repeat([]byte{7}, 4096)...)
+	write := func(data []byte) *os.File {
+		path := filepath.Join(t.TempDir(), webViewBootstrapperName)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f
+	}
+	webViewEmbedded = func() []byte { return nil }
+	if ok, err := webViewIsCarried(write(carried)); ok || err != nil {
+		t.Fatalf("without a carried installer: %v %v", ok, err)
+	}
+	webViewEmbedded = func() []byte { return carried }
+	f := write(carried)
+	if ok, err := webViewIsCarried(f); !ok || err != nil {
+		t.Fatalf("same bytes: %v %v", ok, err)
+	}
+	if pos, _ := f.Seek(0, io.SeekCurrent); pos != 0 {
+		t.Fatalf("left at %d", pos)
+	}
+	changed := append([]byte{}, carried...)
+	changed[100] ^= 1
+	if ok, _ := webViewIsCarried(write(changed)); ok {
+		t.Fatal("changed bytes were taken for the carried installer")
+	}
+	if ok, _ := webViewIsCarried(write(append(append([]byte{}, carried...), 0))); ok {
+		t.Fatal("a longer file was taken for the carried installer")
 	}
 }
