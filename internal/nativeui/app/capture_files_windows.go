@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -100,7 +101,16 @@ func fileDialog(s *Shell, save bool, title, suggested string, filters []fileFilt
 		} else {
 			d.Flags |= ofnFileMustExist
 		}
+		// GetOpenFileName moves the working directory to the chosen folder
+		// whatever OFN_NOCHANGEDIR says; the engine shares this process, so
+		// put it back.
+		wd, wdErr := os.Getwd()
 		ok, _, _ := proc.Call(uintptr(unsafe.Pointer(&d)))
+		if wdErr == nil {
+			if cur, err := os.Getwd(); err != nil || cur != wd {
+				_ = os.Chdir(wd)
+			}
+		}
 		runtime.KeepAlive(filter)
 		runtime.KeepAlive(buffer)
 		path := ""
