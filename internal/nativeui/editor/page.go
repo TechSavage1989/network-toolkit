@@ -83,6 +83,9 @@ type Editor struct {
 	// accessRows and accessBar: detached windows asking for SFTP access.
 	accessRows []explorerRequest
 	accessBar  ui.Widget
+	// savedRows and savedBar: detached windows asking for a saved connection.
+	savedRows []savedRequest
+	savedBar  ui.Widget
 	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
 	dragAPI *tabDragAPI
 	// away is the tab being dragged away from its strip (tabmove.go).

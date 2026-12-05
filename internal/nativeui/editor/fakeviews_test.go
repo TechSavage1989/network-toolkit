@@ -22,6 +22,7 @@ type fakeViews struct {
 	views     int
 	released  map[string]bool
 	explorer  map[string]*explorerRequest
+	saved     []savedRequest
 }
 
 type viewsBackend struct {
@@ -77,9 +78,24 @@ func (b viewsBackend) Views(_ context.Context, method, path string, body, out an
 		}
 		r.Pending, r.Allowed = false, req.Allow
 		return reply(map[string]any{})
+	case method == "POST" && path == "/saved-connections/review":
+		var req struct {
+			ViewID, RequestID string
+			Connect           bool
+		}
+		raw, _ := json.Marshal(body)
+		_ = json.Unmarshal(raw, &req)
+		for i, r := range v.saved {
+			if b.caller == "" && r.ViewID == req.ViewID && r.RequestID == req.RequestID {
+				v.saved = append(v.saved[:i], v.saved[i+1:]...)
+				return reply(map[string]any{"ok": true, "profile": r.Profile, "connect": req.Connect})
+			}
+		}
+		return errors.New("The request expired, was cancelled, or its explorer approval changed.")
 	case method == "GET" && path == "/current":
 		st := viewsState{Available: true, Self: b.caller, Owned: map[string]uint64{}}
 		if b.caller == "" {
+			st.SavedConnectionRequests = append(st.SavedConnectionRequests, v.saved...)
 			for _, r := range v.explorer {
 				if r.Pending || r.Allowed {
 					st.ExplorerRequests = append(st.ExplorerRequests, *r)

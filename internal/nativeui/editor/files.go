@@ -16,6 +16,7 @@ func (e *Editor) attachFiles(sh *app.Shell, detached bool) {
 	s := e.sidebar
 	ef := app.NewEditorFiles(sh, "ssh", s.prefs.Side)
 	s.files = ef
+	ef.Detached = detached
 	ef.OnConnections = func() { s.show("connections") }
 	ef.OnFiles = func(string) {
 		s.prefs.Side = "remote"

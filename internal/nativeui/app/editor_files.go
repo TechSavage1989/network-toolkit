@@ -209,6 +209,10 @@ type EditorFiles struct {
 	OnConnections func()
 	// OnFiles shows the Files panel on the remote side after Use.
 	OnFiles func(protocol string)
+	// Detached is set in a detached editor window: saved SSH connections
+	// are requested from the main window (editor_saved.go).
+	Detached bool
+	saved    savedState
 }
 
 // editorFilesBox is a panel whose content follows the protocol; laying it
@@ -298,16 +302,34 @@ func (f *EditorFiles) RefreshSources() {
 		return
 	}
 	c := f.page.client("ssh")
-	Go(f.s, func() ([]rbSession, error) {
+	type found struct {
+		sessions []rbSession
+		saved    []SavedProfile
+		pending  string
+		savedErr error
+	}
+	Go(f.s, func() (found, error) {
 		var v struct {
 			Sessions []rbSession `json:"sessions"`
 		}
 		ctx, cancel := c.ctx()
 		defer cancel()
-		err := f.s.Engine.Get(ctx, "/api/remote-browser", &v)
-		return v.Sessions, err
-	}, func(list []rbSession, err error) {
-		f.terminal = list
+		var out found
+		var err error
+		if !f.Detached {
+			err = f.s.Engine.Get(ctx, "/api/remote-browser", &v)
+			out.sessions = v.Sessions
+		}
+		out.saved, out.pending, out.savedErr = f.listSaved(ctx)
+		return out, err
+	}, func(r found, err error) {
+		f.terminal = r.sessions
+		f.saved.profiles, f.saved.err = r.saved, ""
+		if r.savedErr != nil {
+			f.saved.err = "Saved connections could not be listed: " + r.savedErr.Error()
+		} else if f.Detached {
+			f.saved.pending = r.pending
+		}
 		f.syncSources(err)
 		f.relayout()
 	})
@@ -426,19 +448,21 @@ func (f *EditorFiles) render() {
 		f.sources = ui.NewSelect(nil, "", func(string) { f.syncUse() })
 		f.sources.Label = "Connected SSH, SFTP, FTP or FTPS session"
 		f.useB = small("Use", ui.BtnPrimary, func() { f.useSource() })
+		f.saved.connectB = small("Connect", ui.BtnPrimary, func() { f.connectSaved() })
+		f.saved.connectB.Hidden = true
 		f.hint = para("", 11, ui.ToneMuted)
 	}
 	refresh := ui.NewButton("", "refresh", ui.BtnGhost, func() { f.RefreshSources() })
 	refresh.Small = true
 	refresh.Label, refresh.Tooltip = "Refresh connections", "Refresh active connections"
 	f.sources.Grow = 1
-	row := ui.HBox(6, f.sources, f.useB, refresh)
+	row := ui.HBox(6, f.sources, f.useB, f.saved.connectB, refresh)
 	row.Align = ui.AlignCenter
 	head := ui.HBox(8, v.status, ui.Spacer(), v.endpoint)
 	head.Align = ui.AlignCenter
 	session := ui.HBox(6, v.sessBtns["disconnect"], v.sessBtns["reconnect"], v.sessBtns["refreshSession"])
 	session.Wrap = true
-	body := ui.VBox(10, row, f.hint, head, session, v.connBox)
+	body := ui.VBox(10, row, f.hint, f.savedBanner(), head, session, v.connBox)
 	body.Align = ui.AlignStretch
 	body.Style.Padding = ui.Insets{Right: 4}
 	scroll := ui.NewScroll(body)
@@ -524,17 +548,33 @@ func (f *EditorFiles) syncSources(err error) {
 	for _, o := range opts {
 		found = found || o.Value == want
 	}
-	f.sources.Options = append([]ui.Option{{Value: "", Text: "Select an active connection"}}, opts...)
+	connected := len(opts)
+	saved := f.savedOptions()
+	for _, o := range saved {
+		found = found || o.Value == want
+	}
+	first := "Select an active connection"
+	if len(saved) > 0 {
+		first = "Select an active or saved connection"
+	}
+	f.sources.Options = append(append([]ui.Option{{Value: "", Text: first}}, opts...), saved...)
 	if !found {
 		f.sources.Value = ""
 	}
-	switch {
-	case err != nil:
-		f.hint.Text = "SSH sessions could not be listed: " + err.Error()
-	case len(opts) == 0:
-		f.hint.Text = "No active remote sessions. Fill in the connection below, then choose Connect / Browse."
+	var problems []string
+	if err != nil {
+		problems = append(problems, "SSH sessions could not be listed: "+err.Error())
+	}
+	if f.saved.err != "" {
+		problems = append(problems, f.saved.err)
+	}
+	switch hint := f.savedHint(connected); {
+	case len(problems) > 0:
+		f.hint.Text = strings.Join(problems, " ")
+	case hint != "":
+		f.hint.Text = hint
 	default:
-		f.hint.Text = "Uses the selected authenticated connection. Saving checks for external file changes."
+		f.hint.Text = "No active remote sessions. Fill in the connection below, then choose Connect / Browse."
 	}
 	f.syncUse()
 }
@@ -542,6 +582,7 @@ func (f *EditorFiles) syncSources(err error) {
 func (f *EditorFiles) syncUse() {
 	if f.useB != nil {
 		f.useB.Disabled = f.sources.Value == ""
+		f.syncSaved()
 	}
 }
 

@@ -75,6 +75,9 @@ type viewsState struct {
 	Instance  string            `json:"ownerInstanceId"`
 	// ExplorerRequests: detached windows asking for SFTP access (main window).
 	ExplorerRequests []explorerRequest `json:"explorerRequests"`
+	// SavedConnectionRequests: detached windows asking for a saved SSH
+	// connection (main window).
+	SavedConnectionRequests []savedRequest `json:"savedConnectionRequests"`
 }
 
 // snapshot is the document's handle for a move.
@@ -334,6 +337,7 @@ func (w *windowSync) poll() {
 		defer w.e.syncWindowButtons()
 		if w.self == "" {
 			w.e.syncExplorerRequests(st.ExplorerRequests)
+			w.e.syncSavedRequests(st.SavedConnectionRequests)
 		}
 		for _, t := range st.Outgoing {
 			w.outgoing1(t)
