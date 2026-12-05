@@ -42,6 +42,8 @@ type View struct {
 	Syntax func(x *ui.Ctx, d *Document, first, last int64) func(n int64) []syntax.Span
 	// Colors is the editor palette.
 	Colors func(t ui.Theme) codeColors
+	// Pressed runs on a press in the text (split view: that pane becomes active).
+	Pressed func()
 
 	blink       bool
 	blinkCancel func()
@@ -722,6 +724,9 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 }
 
 func (v *View) mouseDown(x *ui.Ctx, e *ui.Event) bool {
+	if v.Pressed != nil {
+		v.Pressed()
+	}
 	d := v.Doc
 	if track, thumb := v.vbar(x); !thumb.Empty() && track.Contains(e.Pos) {
 		if thumb.Contains(e.Pos) {

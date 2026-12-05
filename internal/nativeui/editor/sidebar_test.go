@@ -123,7 +123,7 @@ func TestDocumentListMenuIsTheTabMenu(t *testing.T) {
 	r := e.sidebar.docs.rows.Children[0].(*docRow)
 	click(u, center(r.Bounds), ui.ButtonRight)
 	svg := nativeuitest.SVG(u, ui.Size{W: 1042, H: 719})
-	if !strings.Contains(svg, "Close others") || !strings.Contains(svg, "Copy path") {
+	if !strings.Contains(svg, "Close other tabs in this view") || !strings.Contains(svg, "Copy path") {
 		t.Fatal("the tab menu did not open")
 	}
 }

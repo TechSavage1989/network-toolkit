@@ -68,6 +68,7 @@ func (e *Editor) openRemote(f terminal.RemoteFile) {
 	}
 	d.ID, d.Path, d.Kind, d.Source = id, f.Path, "terminal", "SSH terminal"
 	d.SessionID = f.SessionID
+	d.Revision = f.Revision
 	d.afterSave = f.AfterSave
 	e.add(d)
 	mode := ""

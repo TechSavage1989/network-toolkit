@@ -54,17 +54,26 @@ type Editor struct {
 	prefs        PrefStore
 	customColors map[string]string
 	syntaxWin    syntaxWindow
-	reading      bool    // applying editorPreferences: nothing is written back
-	mapOn        bool    // editorPreferences.documentMap
-	mapWidth     float64 // editorPreferences.documentMapWidth (0: the default)
+	syntaxWin2   syntaxWindow // the right pane's, in split view
+	reading      bool         // applying editorPreferences: nothing is written back
+	mapOn        bool         // editorPreferences.documentMap
+	mapWidth     float64      // editorPreferences.documentMapWidth (0: the default)
 
 	// find is the Find window, its Search results panel, marks and bookmarks.
 	find *finder
+	// Split view: the two panes, whether both show, the active one, each
+	// document's view and the panes' grid.
+	panes  [2]*pane
+	split  bool
+	side   int
+	groups map[*Document]int
+	grid   *splitGrid
+
 	// tools is the Text tools menu, the running tool and its bar.
 	tools toolsState
 	// preferred is the connection the Terminal asked the Files panel to show.
 	preferred *preferredSource
-	main  *ui.Box
+	main      *ui.Box
 
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
@@ -82,20 +91,13 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.buildToolbar()
 	e.buildOptions()
 	e.buildToolBar()
-	e.tabs = e.newTabs()
+	e.tabs = e.newTabsFor(0)
 	e.view = NewView()
-	e.view.Message = e.setMessage
-	e.view.Changed = e.refresh
-	e.view.ContextMenu = e.openContextMenu
 	e.find = newFinder(e)
-	e.view.Marks = e.find.marksIn
-	e.view.Current = e.find.current
-	e.view.Bookmarked = e.find.bookmarked
-	e.view.Zoom = func(step int) { e.setFontSize(int(e.view.FontSize) + step) }
-	e.view.Syntax = e.syntaxSpans
-	e.view.Colors = e.colors
+	e.hookView(e.view)
 	e.empty = e.emptyState()
 	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.initPanes()
 	e.sidebar = newSidebar(e)
 	e.docMap = newDocMap(e)
 	e.work = &ui.Box{Node: ui.Node{Grow: 1, Shrink: true}, Axis: ui.AxisRow, Align: ui.AlignStretch}
@@ -146,7 +148,7 @@ func (e *Editor) buildToolbar() {
 		b("saveAs", "saveAs", "Save as", "Save as", "Save as (Ctrl+Shift+S)", func() { e.Save(true) }),
 		b("reload", "refresh", "Reload", "Reload", "Reload", e.Reload),
 		b("compare", "compare", "Compare documents", "Compare", "Compare documents", e.notYet("Compare")),
-		b("split", "split", "Split view", "Split", "Split view", e.notYet("Split view")),
+		b("split", "split", "Split view", "Split", "Split view", e.toggleSplit),
 		rule(),
 		b("undo", "undo", "Undo", "Undo", "Undo (Ctrl+Z)", func() { e.history(false) }),
 		b("redo", "redo", "Redo", "Redo", "Redo (Ctrl+Y)", func() { e.history(true) }),
@@ -195,7 +197,14 @@ func (e *Editor) buildOptions() {
 	}
 	e.eol = optSelect(opts("LF", "LF", "CRLF", "CRLF", "CR", "CR"), "LF", 60, func(v string) { e.setFormat(func(f *Format) { f.EOL = v }) })
 	e.indent = optSelect(opts("4", "4 spaces", "2", "2 spaces", "0", "Tabs"), "4", 80, e.setIndent)
-	e.wrap = newOptCheck("Wrap", false, func(on bool) { e.wordWrap = on; e.view.SetWrap(on); e.invalidate(); e.keepPreferences() })
+	e.wrap = newOptCheck("Wrap", false, func(on bool) {
+		e.wordWrap = on
+		for _, v := range e.views() {
+			v.SetWrap(on)
+		}
+		e.invalidate()
+		e.keepPreferences()
+	})
 	e.syntax = newOptCheck("Highlight", true, func(on bool) { e.highlight = on; e.keepPreferences() })
 	langs := []ui.Option{{Value: "", Text: "Auto"}}
 	for _, l := range syntax.Languages() {
@@ -297,10 +306,16 @@ func (e *Editor) setMessage(text string, bad bool) {
 func (e *Editor) refresh() {
 	d := e.active
 	e.checkOffer()
-	e.view.Doc = d
-	e.view.Hidden = d == nil
-	e.tabs.Hidden = len(e.docs) == 0
-	e.empty.Hidden = len(e.docs) != 0
+	e.refreshPanes()
+	if !e.split {
+		e.view.Doc = d
+		e.view.Hidden = d == nil
+		e.tabs.Hidden = len(e.docs) == 0
+	}
+	e.empty.Hidden = len(e.docs) != 0 || e.split
+	if e.grid != nil {
+		e.grid.Hidden = len(e.docs) == 0
+	}
 	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.prefs.Collapsed {
 		e.sidebar.docs.render()
 	}
@@ -380,9 +395,13 @@ func group(n int64) string {
 func (e *Editor) setIndent(v string) {
 	n, _ := strconv.Atoi(v)
 	if n == 0 {
-		e.view.Indent, e.view.TabSize = "\t", 4
+		for _, v := range e.views() {
+			v.Indent, v.TabSize = "\t", 4
+		}
 	} else {
-		e.view.Indent, e.view.TabSize = strings.Repeat(" ", n), n
+		for _, v := range e.views() {
+			v.Indent, v.TabSize = strings.Repeat(" ", n), n
+		}
 	}
 	e.view.maxWidth = 0
 	e.invalidate()
@@ -408,11 +427,17 @@ func (e *Editor) activate(d *Document) {
 	if e.active == d {
 		return
 	}
+	if e.split && d != nil {
+		e.side = e.sideOf(d)
+		p := e.panes[e.side]
+		p.sel = d
+		e.view = p.view
+	}
 	e.active = d
 	e.view.Doc = d
 	e.view.maxWidth = 0
 	if e.x != nil {
-		e.tabs.Reveal(e.x)
+		e.panes[e.side].tabs.Reveal(e.x)
 	}
 	e.refresh()
 	e.relayout()
@@ -505,13 +530,23 @@ func (e *Editor) drop(d *Document) {
 		if have != d {
 			continue
 		}
+		side := e.sideOf(d)
+		at := 0
+		for j, have := range e.docsOf(side) {
+			if have == d {
+				at = j
+			}
+		}
 		e.docs = append(e.docs[:i], e.docs[i+1:]...)
+		delete(e.groups, d)
 		d.Close()
 		e.find.closed(d)
 		if e.active == d {
 			e.active = nil
-			if len(e.docs) > 0 {
-				e.activate(e.docs[min(i, len(e.docs)-1)])
+			if list := e.docsOf(side); len(list) > 0 {
+				e.activate(list[min(at, len(list)-1)])
+			} else if len(e.docs) > 0 {
+				e.activate(e.docs[0])
 			}
 		}
 		break
@@ -758,50 +793,155 @@ func (e *Editor) cycle(back bool) {
 }
 
 // newTabs is the document tab strip over the open documents.
-func (e *Editor) newTabs() *ui.TabStrip {
-	t := ui.NewTabStrip("Open document tabs", func() []ui.StripTab {
-		out := make([]ui.StripTab, len(e.docs))
-		for i, d := range e.docs {
+func (e *Editor) newTabsFor(side int) *ui.TabStrip {
+	label := "Open document tabs"
+	if side == 1 {
+		label = "right view document tabs"
+	}
+	t := ui.NewTabStrip(label, func() []ui.StripTab {
+		list := e.docsOf(side)
+		out := make([]ui.StripTab, len(list))
+		for i, d := range list {
 			out[i] = ui.StripTab{Name: d.Name(), Dirty: d.Dirty(), Tip: d.Path}
 		}
 		return out
 	}, func() int {
-		for i, d := range e.docs {
-			if d == e.active {
+		sel := e.active
+		if e.split {
+			sel = e.panes[side].sel
+		}
+		for i, d := range e.docsOf(side) {
+			if d == sel {
 				return i
 			}
 		}
 		return -1
 	})
-	t.OnSelect = func(i int) { e.activate(e.docs[i]) }
-	t.OnClose = func(i int) { e.closeDoc(e.docs[i]) }
-	t.OnMenu = func(x *ui.Ctx, i int, at ui.Point) { e.openTabMenu(x, e.docs[i], at) }
+	at := func(i int) *Document {
+		list := e.docsOf(side)
+		if i < 0 || i >= len(list) {
+			return nil
+		}
+		return list[i]
+	}
+	t.OnSelect = func(i int) {
+		if d := at(i); d != nil {
+			e.activate(d)
+		}
+	}
+	t.OnClose = func(i int) {
+		if d := at(i); d != nil {
+			e.closeDoc(d)
+		}
+	}
+	t.OnMenu = func(x *ui.Ctx, i int, p ui.Point) {
+		if d := at(i); d != nil {
+			e.openTabMenu(x, d, p)
+		}
+	}
 	t.OnNew = e.New
-	t.OnMove = e.moveTab
-	t.OnClickActive = func(x *ui.Ctx, _ int) { e.view.focus(x) }
+	t.OnMove = func(from, to int) {
+		a, b := at(from), at(to)
+		if a == nil || b == nil {
+			return
+		}
+		e.moveTab(e.indexOf(a), e.indexOf(b))
+	}
+	t.OnClickActive = func(x *ui.Ctx, i int) {
+		if d := at(i); d != nil && d != e.active {
+			e.activate(d)
+		}
+		e.view.focus(x)
+	}
 	return t
+}
+
+func (e *Editor) indexOf(d *Document) int {
+	for i, have := range e.docs {
+		if have == d {
+			return i
+		}
+	}
+	return -1
 }
 
 // openTabMenu is the tab's "⋯" and right-click menu (openTabMenu in the page).
 func (e *Editor) openTabMenu(x *ui.Ctx, d *Document, at ui.Point) {
-	items := []ui.MenuItem{
-		{Text: "Save", Hint: "Ctrl+S", Action: func() { e.activate(d); e.Save(false) }, Disabled: d.Binary},
-		{Text: "Save as…", Hint: "Ctrl+Shift+S", Action: func() { e.activate(d); e.Save(true) }, Disabled: d.Binary},
-		{Text: "Reload", Action: func() { e.activate(d); e.Reload() }, Disabled: d.Untitled},
-		{Text: "Copy path", Action: func() {
-			if x.Host != nil {
-				x.Host.SetClipboardText(d.Path)
+	e.activate(d)
+	side := e.sideOf(d)
+	other, otherSide := "right", 1
+	if side == 1 {
+		other, otherSide = "left", 0
+	}
+	list := func() []*Document { return e.docsOf(e.sideOf(d)) }
+	pos := func() int {
+		for i, o := range list() {
+			if o == d {
+				return i
 			}
-		}, Disabled: d.Untitled},
+		}
+		return -1
+	}
+	move := func(to int) {
+		l := list()
+		if to < 0 || to >= len(l) || l[to] == d {
+			return
+		}
+		e.moveTab(e.indexOf(d), e.indexOf(l[to]))
+	}
+	clip := func(s string) {
+		if x.Host != nil {
+			x.Host.SetClipboardText(s)
+		}
+	}
+	// The page's tab menu (openTabMenu in file-editor.js).
+	items := []ui.MenuItem{
+		{Text: "Save", Action: func() { e.activate(d); e.Save(false) }, Disabled: d.Binary},
+		{Text: "Save as…", Action: func() { e.activate(d); e.Save(true) }, Disabled: d.Binary},
+		{Text: "Reload", Action: func() { e.activate(d); e.Reload() }, Disabled: d.Untitled},
+		{Text: "Compare to…", Action: func() { e.compareToMenu(x, d, at) }, Disabled: len(e.docs) < 2},
+		{Divider: true},
+		{Text: "Move to " + other + " view", Action: func() { e.moveToView(d, otherSide) }},
+		{Text: "Move to start of view", Action: func() { move(0) }},
+		{Text: "Move to end of view", Action: func() { move(len(list()) - 1) }},
+		{Text: "Move one tab left (Alt+Shift+Left)", Action: func() { move(pos() - 1) }},
+		{Text: "Move one tab right (Alt+Shift+Right)", Action: func() { move(pos() + 1) }},
+		{Text: "Move to separate window", Disabled: true},
+		{Divider: true},
+		{Text: "Copy file name", Action: func() { clip(d.Name()) }},
+		{Text: "Copy path", Action: func() { clip(d.Path) }},
 		{Divider: true},
 		{Text: "Close", Action: func() { e.closeDoc(d) }},
-		{Text: "Close others", Action: func() {
-			for _, o := range append([]*Document(nil), e.docs...) {
+		{Text: "Close other tabs in this view", Action: func() {
+			for _, o := range append([]*Document(nil), list()...) {
 				if o != d {
 					e.closeDoc(o)
 				}
 			}
-		}, Disabled: len(e.docs) < 2},
+		}},
+		{Text: "Close tabs to the right", Action: func() {
+			l := append([]*Document(nil), list()...)
+			for i := pos() + 1; i >= 1 && i < len(l); i++ {
+				e.closeDoc(l[i])
+			}
+		}},
+	}
+	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 220)
+}
+
+// compareToMenu lists the other open documents to compare d with.
+func (e *Editor) compareToMenu(x *ui.Ctx, d *Document, at ui.Point) {
+	var items []ui.MenuItem
+	for _, o := range e.docs {
+		if o == d {
+			continue
+		}
+		o := o
+		items = append(items, ui.MenuItem{Text: o.Name(), Hint: o.Source, Action: func() { e.compareWith(d, o) }})
+	}
+	if len(items) == 0 {
+		e.setMessage("Open another document in this window to compare.", false)
+		return
 	}
 	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 220)
 }
@@ -924,7 +1064,9 @@ func (e *Editor) setFontSize(n int) {
 	if float64(n) == e.view.FontSize {
 		return
 	}
-	e.view.FontSize, e.view.maxWidth = float64(n), 0
+	for _, v := range e.views() {
+		v.FontSize, v.maxWidth = float64(n), 0
+	}
 	e.invalidate()
 	e.keepPreferences()
 }

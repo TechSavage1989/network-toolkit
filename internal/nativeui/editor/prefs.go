@@ -124,11 +124,15 @@ func (e *Editor) readPreferences() {
 	}
 	// Controls.
 	e.wrap.Checked, e.syntax.Checked = e.wordWrap, e.highlight
-	e.view.SetWrap(e.wordWrap)
+	for _, v := range e.views() {
+		v.SetWrap(e.wordWrap)
+	}
 	e.indent.Value = strconv.Itoa(indent)
 	e.setIndent(e.indent.Value)
 	e.fontSize.SetValue(strconv.Itoa(font))
-	e.view.FontSize, e.view.maxWidth = float64(font), 0
+	for _, v := range e.views() {
+		v.FontSize, v.maxWidth = float64(font), 0
+	}
 	e.palette.Value = e.paletteName
 	labels := b.ToolbarLabels != nil && *b.ToolbarLabels == "text"
 	if labels != e.labels {
