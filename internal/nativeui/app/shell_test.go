@@ -105,3 +105,20 @@ func TestDiagnosticHeading(t *testing.T) {
 		t.Fatal("heading not restored")
 	}
 }
+
+func TestPostWaitsForTheWindowAndKeepsOrder(t *testing.T) {
+	s := NewShell(nil, "0.0.0")
+	var got []int
+	done := make(chan struct{})
+	go func() { s.Post(func() { got = append(got, 1) }); close(done) }()
+	<-done
+	s.Post(func() { got = append(got, 2) })
+	if len(got) != 0 {
+		t.Fatal("ran before the window existed")
+	}
+	s.SetPost(func(fn func()) { fn() })
+	s.Post(func() { got = append(got, 3) })
+	if len(got) != 3 || got[0] != 1 || got[2] != 3 {
+		t.Fatalf("order %v", got)
+	}
+}
