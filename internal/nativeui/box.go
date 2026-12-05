@@ -180,6 +180,14 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	}
 	for i, c := range kids {
 		sizes[i] = MeasureOf(x, c, avail)
+		// A child that fills whatever it is given reports an infinite size
+		// along the free axis: it takes no space until the grow share.
+		if math.IsInf(sizes[i].W, 0) || math.IsNaN(sizes[i].W) {
+			sizes[i].W = 0
+		}
+		if math.IsInf(sizes[i].H, 0) || math.IsNaN(sizes[i].H) {
+			sizes[i].H = 0
+		}
 		total += b.main(sizes[i])
 		grow += c.Base().Grow
 	}

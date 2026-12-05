@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -350,5 +351,20 @@ func TestTextAreaWrapsAndScrolls(t *testing.T) {
 	a.Paint(&u.Ctx, c)
 	if c.clips != 0 {
 		t.Fatal("unbalanced clips")
+	}
+}
+
+type fill struct{ Fixed }
+
+func (f *fill) Measure(_ *Ctx, avail Size) Size { return avail }
+
+func TestRowNeverLaysOutNaNForChildrenThatFill(t *testing.T) {
+	side := &Fixed{Node: Node{FixedW: 218, FixedH: 10}}
+	f := &fill{}
+	f.Grow = 1
+	u, _ := newTestUI(&Box{Node: Node{Children: []Widget{side, f}}, Axis: AxisRow})
+	u.Layout()
+	if b := f.Bounds; math.IsNaN(b.W) || b.X != 218 || b.W != 1280-218 {
+		t.Fatalf("fill at %v", b)
 	}
 }
