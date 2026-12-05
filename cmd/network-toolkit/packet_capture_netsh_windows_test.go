@@ -78,6 +78,13 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	// (the owner's self-hosted runner), the unbound packet leaves inside the
 	// tunnel, encrypted, and no adapter's capture shows it. Windows sends a
 	// packet bound to an address out of that address's adapter.
+	// A VPN client can still pull a packet bound to a LAN address into its
+	// tunnel (it did on that runner), so each round also sends the payload to
+	// the broadcast address of every local subnet: a broadcast is delivered
+	// on the local segment, never routed, so the adapter's capture sees it.
+	// Go sets SO_BROADCAST on UDP sockets itself.
+	type send struct{ from, to *net.UDPAddr }
+	sends := []send{}
 	locals := []*net.UDPAddr{nil}
 	if interfaces, e := net.Interfaces(); e == nil {
 		for _, in := range interfaces {
@@ -87,12 +94,23 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 			addrs, _ := in.Addrs()
 			for _, a := range addrs {
 				if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
-					locals = append(locals, &net.UDPAddr{IP: n.IP.To4()})
+					ip := n.IP.To4()
+					locals = append(locals, &net.UDPAddr{IP: ip})
+					if mask := n.Mask; len(mask) == net.IPv4len {
+						broadcast := make(net.IP, net.IPv4len)
+						for i := range broadcast {
+							broadcast[i] = ip[i] | ^mask[i]
+						}
+						sends = append(sends, send{&net.UDPAddr{IP: ip}, &net.UDPAddr{IP: broadcast, Port: 9}})
+					}
 				}
 			}
 		}
 	}
 	target := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 9}
+	for _, local := range locals {
+		sends = append(sends, send{local, target})
+	}
 	go func() {
 		select {
 		case <-started:
@@ -100,13 +118,13 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 			return
 		}
 		for i := 0; recording.Err() == nil && i < 40; i++ {
-			for _, local := range locals {
-				c, e := net.DialUDP("udp4", local, target)
+			for _, each := range sends {
+				c, e := net.DialUDP("udp4", each.from, each.to)
 				if e == nil {
 					if _, e = c.Write([]byte("network toolkit netsh capture check")); e == nil {
 						sent.Add(1)
 						sendMu.Lock()
-						sources[c.LocalAddr().(*net.UDPAddr).IP.String()] = true
+						sources[c.LocalAddr().(*net.UDPAddr).IP.String()+"->"+each.to.IP.String()] = true
 						sendMu.Unlock()
 					}
 					_ = c.Close()
