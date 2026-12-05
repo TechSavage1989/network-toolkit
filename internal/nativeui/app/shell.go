@@ -45,6 +45,11 @@ type Page struct {
 	// FullBleed pages (Terminal, Text Editor) take the whole content area
 	// without the heading and footer, as the web page's workspaces do.
 	FullBleed bool
+	// Footer keeps the app footer on a FullBleed page (the Text Editor does;
+	// the Terminal hides it, as .terminal-page .app-foot does).
+	Footer bool
+	// Padding overrides the content padding (nil: 26/38/30/38, or 8/10 when FullBleed).
+	Padding *nativeui.Insets
 }
 
 var pages = map[string]Page{}
@@ -193,7 +198,10 @@ func (s *Shell) Show(id string) {
 	} else {
 		s.content.Style.Padding = nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}
 	}
-	s.foot.Hidden = p.FullBleed
+	if p.Padding != nil {
+		s.content.Style.Padding = *p.Padding
+	}
+	s.foot.Hidden = p.FullBleed && !p.Footer
 	w, done := s.built[id]
 	if !done {
 		if p.Build != nil {

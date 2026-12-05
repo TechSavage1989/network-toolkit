@@ -82,3 +82,13 @@ func TestFullBleedPagesUseWorkspacePadding(t *testing.T) {
 		t.Fatalf("padding %+v", p)
 	}
 }
+
+func TestFullBleedFooterAndPaddingOverride(t *testing.T) {
+	pad := nativeui.Uniform(5)
+	Register("bleed-foot", Page{Title: "F", FullBleed: true, Footer: true, Padding: &pad})
+	s := NewShell(nil, "0.0.0")
+	s.Show("bleed-foot")
+	if s.foot.Hidden || s.content.Style.Padding != pad {
+		t.Fatalf("footer hidden %v padding %+v", s.foot.Hidden, s.content.Style.Padding)
+	}
+}
