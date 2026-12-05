@@ -217,6 +217,8 @@ type buffer struct {
 	// trimmed counts lines dropped from the top of the scrollback, so that
 	// absolute line numbers (selection, search) stay valid.
 	trimmed int
+	// markers follow lines of this buffer (Mark).
+	markers []*Marker
 }
 
 type savedCursor struct {

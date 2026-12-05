@@ -25,6 +25,8 @@ type session struct {
 	prompt   *promptForm
 	// startup is a pending startup-macro check: 1 connect, 2 reconnect.
 	startup int
+	out     *outState
+	serial  *serialLines
 }
 
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
@@ -73,7 +75,7 @@ type Workspace struct {
 	status        *ui.Label
 	focusLbl      *ui.Label
 	sidebar       *sidebar
-	divider       *ui.Fixed
+	divider       *sideDivider
 	connectOpen   bool
 	mac           *macroUI
 	files         *sftpUI
@@ -82,9 +84,13 @@ type Workspace struct {
 	// revisions are the engine's ownership revisions (terminalSessionRevision).
 	revisions   map[string]uint64
 	pasteStarts map[string]*pasteStart
+	cons        consoleBar
+	serialUI    serialBar
 }
 
 func init() {
+	// The main window's File Transfer page shows a session's files.
+	OpenSFTPTool = app.OpenSFTPSession
 	app.Register("terminal", app.Page{
 		Title:     "Terminal",
 		FullBleed: true,
@@ -97,6 +103,9 @@ func NewWorkspace(s *app.Shell) *Workspace {
 	w := &Workspace{shell: s, sessions: map[string]*session{}, actionBtns: map[string]*btn{}, paneMax: -1, connectPane: -1}
 	w.app = appstate.Of(s.Engine, s.Post)
 	w.api = API{E: s.Engine}
+	// Bindings of kind "terminal" (SFTP drags, editor files) carry the
+	// session's ownership revision.
+	app.TerminalRevision = func(id string) uint64 { return w.revision(id) }
 	w.Axis, w.Align, w.Gap = ui.AxisRow, ui.AlignStretch, 6
 	w.Grow = 1
 	w.build()
@@ -120,6 +129,10 @@ func NewWorkspace(s *app.Shell) *Workspace {
 
 func (w *Workspace) Layout(x *ui.Ctx, r ui.Rect) {
 	w.x = x
+	w.Bounds = r
+	if !w.divider.collapsed() {
+		w.sidebar.FixedW = float64(w.divider.width())
+	}
 	w.Box.Layout(x, r)
 }
 
@@ -147,7 +160,7 @@ func (w *Workspace) build() {
 	w.detach.Disabled = true
 	w.topB = newIbtn("arrowUp", "Scroll to top", func() { w.withView(func(v *View) { v.ScrollToTop() }) })
 	w.bottomB = newIbtn("arrowDown", "Scroll to bottom", func() { w.withView(func(v *View) { v.ScrollToBottom() }) })
-	w.batchB = newIbtn("arrowUp", "Jump to latest command batch", nil)
+	w.batchB = newIbtn("arrowUp", "Jump to latest command batch", func() { w.latestBatch() })
 	w.findB = newIbtn("search", "Find in terminal (Ctrl+Shift+F). Press again to close.", func() { w.toggleFind(w.find.Hidden) })
 	w.copyB = newIbtn("copy", "Copy selection", func() { w.copySelection() })
 	w.pasteB = newIbtn("upload", "Paste into terminal", func() { w.pasteClipboard() })
@@ -198,9 +211,7 @@ func (w *Workspace) build() {
 	w.panel.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel, Border: t(x).Border, BorderW: 1, Radius: 12, Padding: ui.Uniform(1)}
 	}
-	w.divider = &ui.Fixed{PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) { c.FillRoundRect(r, 4, x.Theme.Line) }}
-	w.divider.FixedW = 6
-	w.divider.Cursor = ui.CursorResizeEW
+	w.divider = newSideDivider(w)
 	w.sidebar = newSidebar(w)
 	w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
 }
@@ -226,10 +237,8 @@ func (w *Workspace) buildActions() *ui.Box {
 	ctrlc := add("ctrlc", actionBtn("Ctrl+C", "", kindGhost, func() { w.sendKey("\x03") }))
 	ctrld := add("ctrld", actionBtn("Ctrl+D", "", kindGhost, func() { w.sendKey("\x04") }))
 	ctrlz := add("ctrlz", actionBtn("Ctrl+Z", "", kindGhost, func() { w.sendKey("\x1a") }))
-	clear := add("clear", actionBtn("Clear scrollback", "trash", kindGhost, func() {
-		w.withView(func(v *View) { v.Emu.ClearScrollback(); v.ClearSelection(); v.ScrollToBottom() })
-	}))
-	export := add("export", actionBtn("Export transcript", "download", kindGhost, nil))
+	clear := add("clear", actionBtn("Clear scrollback", "trash", kindGhost, func() { w.clearScrollback() }))
+	export := add("export", actionBtn("Export transcript", "download", kindGhost, func() { w.exportTranscript() }))
 	group := &ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}
 	pos := ui.NewSelect([]ui.Option{{Value: "top", Text: "Top"}, {Value: "bottom", Text: "Bottom"}}, w.store().String("terminalActiveActionsPosition", "top"), func(v string) {
 		_ = w.store().Set("terminalActiveActionsPosition", v)
@@ -239,7 +248,9 @@ func (w *Workspace) buildActions() *ui.Box {
 	pos.FixedW, pos.FixedH = 86, 27
 	position := ui.HBox(6, ui.Text("Position", 10, ui.WeightNormal, ui.ToneMuted), pos)
 	head := ui.Text("Active session", 10, ui.WeightSemibold, ui.ToneMuted)
-	body := &ui.Box{Node: ui.Node{Children: []ui.Widget{head, group, ui.HBox(0, ui.Spacer(), position)}}, Axis: ui.AxisColumn, Gap: 4, Align: ui.AlignStretch}
+	kids := append([]ui.Widget{head, group}, w.buildSerial()...)
+	kids = append(kids, ui.HBox(0, ui.Spacer(), position))
+	body := &ui.Box{Node: ui.Node{Children: kids}, Axis: ui.AxisColumn, Gap: 4, Align: ui.AlignStretch}
 	body.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(4, 8)}
 	}
@@ -273,24 +284,46 @@ func (w *Workspace) buildConsole() *ui.Box {
 		b.Side, b.Glyph = 27, 18
 		return b
 	}
-	lastCmd := actionBtn("Last command", "", kindGhost, nil)
-	lastCmd.Selected = true
-	lastBatch := actionBtn("Last batch", "", kindGhost, nil)
-	outStart := small("outputStart", "Jump to the start of the output", nil)
-	outEnd := small("outputEnd", "Jump to the end of the output", nil)
-	selOut := actionBtn("Select output", "", kindGhost, nil)
-	copyOut := actionBtn("Copy output", "copy", kindGhost, nil)
-	sendEd := small("sendEditor", "Send output to Text Editor", nil)
-	inter := w.interaction()
-	include := newCheck("Include commands", inter.PasteIncludeCommands, func(v bool) { w.setInteraction(func(p *Interaction) { p.PasteIncludeCommands = v }) })
-	pager := newCheck("Auto pager", inter.AutoPager, func(v bool) { w.setInteraction(func(p *Interaction) { p.AutoPager = v }) })
-	pagerKey := ui.NewSelect([]ui.Option{{Value: "auto", Text: "Auto"}, {Value: "space", Text: "Space"}, {Value: "enter", Text: "Enter"}}, inter.PagerKey, func(v string) { w.setInteraction(func(p *Interaction) { p.PagerKey = v }) })
-	pagerKey.Small = true
-	pagerKey.FixedW, pagerKey.FixedH = 76, 27
-	follow := newCheck("Auto scroll", true, nil)
-	review := newCheck("Review paste", inter.PasteReview, func(v bool) { w.setInteraction(func(p *Interaction) { p.PasteReview = v }) })
-	up := small("arrowUp", "Scroll to top", func() { w.withView(func(v *View) { v.ScrollToTop() }) })
-	down := small("arrowDown", "Scroll to bottom", func() { w.withView(func(v *View) { v.ScrollToBottom() }) })
+	c := &w.cons
+	c.lastCmd = actionBtn("Last command", "", kindGhost, func() { w.chooseOutput("last-command") })
+	c.lastCmd.Tooltip = "Use the latest typed command output"
+	c.lastBatch = actionBtn("Last batch", "", kindGhost, func() { w.chooseOutput("last-paste") })
+	c.lastBatch.Tooltip = "Use the output of the latest command batch: a paste, a macro or a Run commands list"
+	c.start = small("outputStart", "Jump to selected output start", func() { w.jumpOutput("start") })
+	c.end = small("outputEnd", "Jump to selected output end", func() { w.jumpOutput("end") })
+	c.sel = actionBtn("Select output", "", kindGhost, func() { w.selectOutput() })
+	c.sel.Tooltip = "Select the chosen command or batch output"
+	c.copy = actionBtn("Copy output", "copy", kindGhost, func() { w.copyOutput() })
+	c.copy.Tooltip = "Copy the chosen command or batch output"
+	c.send = small("sendEditor", "Send to Text Editor: the chosen command or batch output, or the selected terminal text", func() { w.sendToEditor() })
+	c.include = newCheck("Include commands", false, func(v bool) { w.setSessionPref(func(p *sessionPrefs) { p.include = boolp(v) }) })
+	c.include.Tooltip = "Include recognized command echoes when selecting or copying"
+	c.pager = newCheck("Auto pager", false, func(v bool) {
+		w.setSessionPref(func(p *sessionPrefs) { p.autoPager = boolp(v) })
+		w.schedulePager(w.current())
+	})
+	c.pager.Tooltip = "Automatically continue --More-- prompts for manually entered commands. Macros use their own automatic paging setting."
+	c.pagerKey = ui.NewSelect([]ui.Option{{Value: "auto", Text: "Auto key"}, {Value: "space", Text: "Space"}, {Value: "enter", Text: "Enter"}}, "auto", func(v string) {
+		w.setSessionPref(func(p *sessionPrefs) { p.pagerKey = v })
+		w.schedulePager(w.current())
+	})
+	c.pagerKey.Small = true
+	c.pagerKey.Label = "Pager key"
+	c.pagerKey.Tooltip = "Pager advance key for this session"
+	c.pagerKey.FixedW, c.pagerKey.FixedH = 96, 27
+	c.follow = newCheck("Auto scroll", true, func(v bool) {
+		if s := w.current(); s != nil {
+			w.setFollow(s, v)
+			w.sync()
+		}
+	})
+	c.follow.Tooltip = "Follow new output in this session. Jumping to earlier output pauses this."
+	c.review = newCheck("Review paste", true, func(v bool) { w.setSessionPref(func(p *sessionPrefs) { p.pasteReview = boolp(v) }) })
+	c.review.Tooltip = "Review and edit multiline pastes before sending in this session"
+	c.up = small("arrowUp", "Scroll to top", func() { w.scrollConsole(false) })
+	c.down = small("arrowDown", "Scroll to bottom", func() { w.scrollConsole(true) })
+	lastCmd, lastBatch, outStart, outEnd, selOut, copyOut, sendEd := c.lastCmd, c.lastBatch, c.start, c.end, c.sel, c.copy, c.send
+	include, pager, pagerKey, follow, review, up, down := c.include, c.pager, c.pagerKey, c.follow, c.review, c.up, c.down
 	sw := &ui.Box{Node: ui.Node{Children: []ui.Widget{lastCmd, lastBatch}}, Axis: ui.AxisRow}
 	row1 := ui.HBox(4, sw, outStart, outEnd, selOut, copyOut, sendEd, include)
 	row2 := ui.HBox(4, pager, pagerKey, follow, review, up, down)
@@ -334,6 +367,12 @@ func (w *Workspace) withView(fn func(v *View)) {
 // apply is processTerminalBatch.
 func (w *Workspace) apply(b *Batch) {
 	w.feedErr = ""
+	outputSeen := false
+	defer func() {
+		if outputSeen {
+			w.syncConsole()
+		}
+	}()
 	w.noteOwners(b.View)
 	for _, info := range b.Sessions {
 		w.upsert(info)
@@ -349,6 +388,9 @@ func (w *Workspace) apply(b *Batch) {
 		}
 		if ev.Type == "output" && len(ev.Data) > 0 {
 			s.view.Write(w.x, ev.Data)
+			s.out.observe(ev.Data)
+			w.schedulePager(s)
+			outputSeen = true
 		}
 	}
 	if b.Reset {
@@ -373,7 +415,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 	s := w.sessions[info.ID]
 	if s == nil {
 		raw, _ := json.Marshal(info)
-		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}}
+		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}, out: newOutState()}
 		s.view = NewView(w.look(), w.termOptions())
 		s.view.SetColoring(w.coloring(info.Type, s.view.Look()))
 		s.input = NewInput(w.shell.Engine, w.shell.Post, info.ID)
@@ -388,6 +430,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		s.view.OnKey = func(x *ui.Ctx, e *ui.Event) bool { return w.shortcut(x, e) }
 		s.view.OnContext = func(x *ui.Ctx, at ui.Point, shift bool) { w.rightClick(x, at, shift) }
 		s.view.OnSelect = func(text string) {
+			w.syncConsole()
 			if w.interaction().CopyOnSelect && text != "" && w.x != nil && w.x.Host != nil {
 				w.x.Host.SetClipboardText(text)
 			}
@@ -501,6 +544,7 @@ func (w *Workspace) send(s *session, data, origin string) {
 	if w.mac != nil {
 		w.mac.onInput(s, data, origin)
 	}
+	w.noteInput(s, data, origin)
 	if err := s.input.Send([]byte(data), origin); err != nil {
 		w.toast(err.Error())
 		return
@@ -508,8 +552,8 @@ func (w *Workspace) send(s *session, data, origin string) {
 	if s.info.Type == "serial" && s.cfg.LocalEcho {
 		s.view.Write(w.x, []byte(data))
 	}
-	if origin == "user" {
-		s.view.ScrollToBottom()
+	if origin == "user" || origin == "paste" {
+		w.followInput(s, data)
 	}
 }
 
@@ -688,7 +732,7 @@ func (w *Workspace) pasteClipboard() {
 func (w *Workspace) paste(s *session, text string) {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\r"), "\n", "\r")
 	inter := w.interaction()
-	if inter.PasteReview && strings.Contains(text, "\r") || len(pasteWarnings(text, inter.PasteWarnings)) > 0 {
+	if w.prefs(s).pasteReview && strings.Contains(text, "\r") || len(pasteWarnings(text, inter.PasteWarnings)) > 0 {
 		w.reviewPaste(s, text)
 		return
 	}
@@ -879,11 +923,16 @@ func (w *Workspace) sync() {
 		}
 		notes = append(notes, ui.Notice("alert", msg, ui.ToneWarn))
 	}
+	if has && s.serial != nil && s.serial.err != "" {
+		notes = append(notes, ui.Notice("alert", s.serial.err, ui.ToneWarn))
+	}
 	if has && s.info.State == "error" && s.info.Error != "" {
 		notes = append(notes, ui.Notice("alert", s.info.Error, ui.ToneBad))
 	}
 	w.notices.Children = notes
 	w.syncPrompt()
+	w.syncConsole()
+	w.syncSerial()
 	w.sidebar.sync()
 }
 

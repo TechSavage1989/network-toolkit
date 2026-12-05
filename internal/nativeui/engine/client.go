@@ -69,6 +69,7 @@ func (c *Client) request(ctx context.Context, method, path string, body any) (*h
 	if err != nil {
 		return nil, err
 	}
+	addContextHeaders(req)
 	req.Header.Set("X-Session-Token", c.token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

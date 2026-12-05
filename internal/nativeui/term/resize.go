@@ -79,11 +79,18 @@ func (e *Emulator) reflow(b *buffer, oldRows int) {
 		curX = len(b.lines[curLine].Cells)
 	}
 	var logs []logical
+	var oldLog map[*Line]int
 	curLog, curOff := 0, 0
 	for i := 0; i < len(b.lines); i++ {
 		l := b.lines[i]
 		if i == 0 || !l.Wrapped {
 			logs = append(logs, logical{})
+		}
+		if len(b.markers) > 0 {
+			if oldLog == nil {
+				oldLog = map[*Line]int{}
+			}
+			oldLog[l] = len(logs) - 1
 		}
 		lg := &logs[len(logs)-1]
 		cells := l.Cells
@@ -112,10 +119,12 @@ func (e *Emulator) reflow(b *buffer, oldRows int) {
 		lg.cells = append(lg.cells, cells...)
 	}
 	var out []*Line
+	var firstOut []*Line
 	cur, newX := -1, 0
 	for li, lg := range logs {
 		pos := 0
 		first := true
+		firstAt := len(out)
 		for first || pos < len(lg.cells) {
 			nl := newLine(e.cols, Attr{})
 			nl.Wrapped = !first
@@ -149,6 +158,9 @@ func (e *Emulator) reflow(b *buffer, oldRows int) {
 			}
 			out = append(out, nl)
 		}
+		if oldLog != nil {
+			firstOut = append(firstOut, out[firstAt])
+		}
 	}
 	if cur < 0 {
 		cur = len(out) - 1
@@ -161,6 +173,9 @@ func (e *Emulator) reflow(b *buffer, oldRows int) {
 	}
 	out = e.settle(out, cur, e.rows)
 	b.lines = out
+	if oldLog != nil {
+		b.remapMarkers(oldLog, firstOut)
+	}
 	b.y = cur - (len(out) - e.rows)
 	b.x = newX
 	e.trim(b)

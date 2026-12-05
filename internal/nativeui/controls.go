@@ -390,7 +390,9 @@ type IconButton struct {
 	Size     float64
 	Plain    bool // no border/background until hovered (rail and footer buttons)
 	Selected bool
-	OnClick  func()
+	// Glyph draws text in place of the icon (the sidebar's ? help button).
+	Glyph   string
+	OnClick func()
 }
 
 // NewIconButton makes an icon button with a tooltip and accessible name.
@@ -431,7 +433,13 @@ func (b *IconButton) Paint(x *Ctx, c Canvas) {
 		fg = fg.WithAlpha(0.45)
 	}
 	is := math.Min(18, r.W-14)
-	Icon(c, b.Icon, Rect{r.X + (r.W-is)/2, r.Y + (r.H-is)/2, is, is}, fg)
+	if b.Glyph != "" {
+		f := t.SansFont(13, WeightSemibold)
+		w := c.MeasureText(f, b.Glyph).W
+		c.Text(f, fg, r.X+(r.W-w)/2, r.Y+(r.H-LineHeight(f))/2, b.Glyph)
+	} else {
+		Icon(c, b.Icon, Rect{r.X + (r.W-is)/2, r.Y + (r.H-is)/2, is, is}, fg)
+	}
 	if x.FocusVisible(b) {
 		focusRing(c, x, r, 7)
 	}
