@@ -38,7 +38,9 @@ type Editor struct {
 	tabs     *ui.TabStrip
 	view     *View
 	empty    *ui.Box
-	body     *ui.Box
+	body     *ui.Box // the document area: tabs, the text or the empty state
+	sidebar  *edSidebar
+	work     *ui.Box // .nt-editor-workspace: the sidebar, the document area and the map
 	message  *ui.Label
 	position *ui.Label
 	size     *ui.Label
@@ -85,7 +87,10 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.view.Syntax = e.syntaxSpans
 	e.view.Colors = e.colors
 	e.empty = e.emptyState()
-	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.sidebar = newSidebar(e)
+	e.work = &ui.Box{Node: ui.Node{Grow: 1, Shrink: true}, Axis: ui.AxisRow, Align: ui.AlignStretch}
+	e.placeWorkspace()
 	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
 	e.message.Grow = 1
 	e.message.Shrink = true
@@ -95,14 +100,23 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	status.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(6, 12), Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}
-	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.body, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.work, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.main.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8}
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
 	}
 	// The Find window floats over the editor: a child painted last.
 	e.Children = []ui.Widget{e.main, e.find.win}
 	e.refresh()
 	return e
+}
+
+// placeWorkspace orders the workspace for the sidebar's dock.
+func (e *Editor) placeWorkspace() {
+	if e.sidebar.prefs.Dock == "right" {
+		e.work.Children = []ui.Widget{e.body, e.sidebar}
+	} else {
+		e.work.Children = []ui.Widget{e.sidebar, e.body}
+	}
 }
 
 func (e *Editor) buildToolbar() {
@@ -276,6 +290,9 @@ func (e *Editor) refresh() {
 	e.view.Hidden = d == nil
 	e.tabs.Hidden = len(e.docs) == 0
 	e.empty.Hidden = len(e.docs) != 0
+	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.prefs.Collapsed {
+		e.sidebar.docs.render()
+	}
 	for _, id := range []string{"save", "saveAs", "reload", "undo", "redo", "goto", "find", "replace", "sendTerminal", "tools", "compare", "split"} {
 		if b := e.buttons[id]; b != nil {
 			b.Disabled = d == nil || d.Loading

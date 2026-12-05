@@ -31,6 +31,17 @@ func (e *Editor) UsePreferences(s PrefStore) {
 	e.prefs = s
 	e.readPreferences()
 	s.Subscribe(prefKey, e.readPreferences)
+	e.readFilesPreferences()
+	s.Subscribe(filesPrefKey, e.readFilesPreferences)
+}
+
+// readFilesPreferences applies editorFilesPreferences (the sidebar).
+func (e *Editor) readFilesPreferences() {
+	e.reading = true
+	defer func() { e.reading = false }()
+	e.sidebar.readFiles(e.prefs.Raw(filesPrefKey))
+	e.placeWorkspace()
+	e.relayout()
 }
 
 func (e *Editor) prefMap() map[string]json.RawMessage {
@@ -57,6 +68,7 @@ func (e *Editor) readPreferences() {
 		AskSave       *bool            `json:"askSaveBeforeClose"`
 		Find          *json.RawMessage `json:"findTransparency"`
 		Colors        map[string]any   `json:"colors"`
+		SidebarPanels json.RawMessage  `json:"sidebarPanels"`
 	}
 	raw, _ := json.Marshal(m)
 	_ = json.Unmarshal(raw, &b)
@@ -79,6 +91,7 @@ func (e *Editor) readPreferences() {
 		}
 	}
 	e.askOnClose = b.AskSave == nil || *b.AskSave
+	e.sidebar.readShown(b.SidebarPanels)
 	e.customColors = map[string]string{}
 	for k, v := range b.Colors {
 		if s, ok := v.(string); ok && goodColor.MatchString(s) {
