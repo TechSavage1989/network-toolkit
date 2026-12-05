@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"math"
+	"networktoolkit/internal/macros"
 	"strings"
 	"testing"
 
@@ -156,6 +157,54 @@ func TestPreview(t *testing.T) {
 		if w.settingsT.Selected || len(u.Overlays()) != 0 {
 			t.Fatal("Settings is not a toggle")
 		}
+		previewMacros(t, u, w, theme.Name)
+	}
+}
+
+// previewMacros renders the Macros panel and its dialogs with a made-up library.
+func previewMacros(t *testing.T, u *ui.UI, w *Workspace, theme string) {
+	shot := func(name string) {
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-macros-"+name+"-"+theme)
+	}
+	w.setLayout(Layout{Kind: "single", ColumnRatio: .5, RowRatio: .5})
+	m := w.mac
+	m.loaded = true
+	m.library = macroLibrary{Macros: []macros.Definition{
+		{ID: "m1", Name: "Show interfaces", Folder: "Switches", Tags: []string{"cisco"}, Favorite: true, Shortcut: "Ctrl+Alt+1", Steps: []macros.Step{{ID: "s1", Kind: "command", Text: "show ip interface brief"}, {ID: "s2", Kind: "command", Text: "show interfaces status"}}, WaitForPrompt: true, TimeoutMs: 30000, PacingMs: 100},
+		{ID: "m2", Name: "Backup config", Description: "Copies the running config to TFTP", Parameters: []macros.Parameter{{Name: "server", Label: "server", Required: true}}, Steps: []macros.Step{{ID: "s3", Kind: "command", Text: "copy running-config tftp://{{server}}/{{host}}.cfg"}}, WaitForPrompt: true, TimeoutMs: 30000, PacingMs: 100},
+	}}
+	m.targets = []macros.Target{{ID: "a", Generation: 1, Label: "switch-core", Type: "ssh", Host: "192.0.2.5"}, {ID: "b", Generation: 1, Label: "switch-2", Type: "ssh", Host: "192.0.2.6"}}
+	w.sidebar.open("macros")
+	shot("library")
+	m.runs = []macros.Run{{ID: "r1", Name: "Show interfaces", State: "running", Targets: []macros.RunTarget{{ID: "a", Label: "switch-core", State: "running", Step: 1, Total: 2}, {ID: "b", Label: "switch-2", State: "completed", Step: 2, Total: 2}}}, {ID: "r2", Name: "Backup config", State: "completed", Targets: []macros.RunTarget{{ID: "a", Label: "switch-core", State: "completed", Step: 1, Total: 1}}}}
+	m.view = "runs"
+	m.render()
+	shot("runs")
+	m.view = "library"
+	m.mode = "selected"
+	m.selected = map[string]bool{"a": true}
+	m.render()
+	m.showPicker(true)
+	shot("picker")
+	m.showPicker(false)
+	m.editor(jsonClone(m.library.Macros[1]))
+	shot("editor")
+	closeTop(u)
+	m.mode = "all"
+	m.preview(jsonClone(m.library.Macros[1]), true)
+	shot("preview")
+	closeTop(u)
+	m.input.SetValue("show version\nshow clock")
+	m.send(true)
+	shot("review")
+	closeTop(u)
+	w.sidebar.open("macros")
+}
+
+func closeTop(u *ui.UI) {
+	if ov := u.Overlays(); len(ov) > 0 {
+		u.CloseOverlay(ov[len(ov)-1])
 	}
 }
 
