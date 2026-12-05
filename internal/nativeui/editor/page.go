@@ -3,6 +3,7 @@ package editor
 import (
 	"errors"
 	"fmt"
+	"networktoolkit/internal/nativeui/syntax"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -43,12 +44,14 @@ type Editor struct {
 	size     *ui.Label
 
 	// Preferences (editorPreferences).
-	wordWrap    bool
-	highlight   bool
-	askOnClose  bool
-	paletteName string
-	prefs       PrefStore
-	reading     bool // applying editorPreferences: nothing is written back
+	wordWrap     bool
+	highlight    bool
+	askOnClose   bool
+	paletteName  string
+	prefs        PrefStore
+	customColors map[string]string
+	syntaxWin    syntaxWindow
+	reading      bool // applying editorPreferences: nothing is written back
 
 	// find is the Find window, its Search results panel, marks and bookmarks.
 	find *finder
@@ -64,7 +67,7 @@ var errCancelled = errors.New("cancelled")
 
 // New makes the editor over a backend; post runs a function on the window thread.
 func NewEditor(b Backend, post func(func())) *Editor {
-	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", pickOpen: openFileDialog, pickSave: saveFileDialog}
+	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", customColors: map[string]string{}, pickOpen: openFileDialog, pickSave: saveFileDialog}
 	e.Grow = 1
 	e.Label = "Network Toolkit text editor"
 	e.buildToolbar()
@@ -79,6 +82,8 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.view.Current = e.find.current
 	e.view.Bookmarked = e.find.bookmarked
 	e.view.Zoom = func(step int) { e.setFontSize(int(e.view.FontSize) + step) }
+	e.view.Syntax = e.syntaxSpans
+	e.view.Colors = e.colors
 	e.empty = e.emptyState()
 	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
@@ -168,7 +173,20 @@ func (e *Editor) buildOptions() {
 	e.indent = optSelect(opts("4", "4 spaces", "2", "2 spaces", "0", "Tabs"), "4", 80, e.setIndent)
 	e.wrap = newOptCheck("Wrap", false, func(on bool) { e.wordWrap = on; e.keepPreferences() })
 	e.syntax = newOptCheck("Highlight", true, func(on bool) { e.highlight = on; e.keepPreferences() })
-	e.language = optSelect(opts("", "Auto (Plain text)"), "", 215, nil)
+	langs := []ui.Option{{Value: "", Text: "Auto"}}
+	for _, l := range syntax.Languages() {
+		langs = append(langs, ui.Option{Value: l.ID, Text: l.Label})
+	}
+	e.language = optSelect(langs, "", 215, func(v string) {
+		if d := e.active; d != nil {
+			d.Language = v
+			if v != "" {
+				d.Language = syntax.Valid(v)
+			}
+			e.invalidate()
+			e.refresh()
+		}
+	})
 	e.encoding = optSelect(opts("UTF-8", "UTF-8", "UTF-16LE", "UTF-16LE", "UTF-16BE", "UTF-16BE"), "UTF-8", 84, func(v string) { e.setFormat(func(f *Format) { f.Encoding = v }) })
 	e.bom = newOptCheck("BOM", false, func(on bool) { e.setFormat(func(f *Format) { f.BOM = on }) })
 	e.fontSize = ui.NewTextField("", func(v string) {
@@ -276,6 +294,11 @@ func (e *Editor) refresh() {
 			e.encoding.Options = append(e.encoding.Options, ui.Option{Value: d.Format.Encoding, Text: d.Format.Encoding})
 		}
 		e.bom.Checked = d.Format.BOM
+		e.language.Value = d.Language
+		chosen := d.Language
+		d.Language = ""
+		e.language.Options[0].Text = "Auto (" + syntax.Label(e.languageOf(d)) + ")"
+		d.Language = chosen
 		// The page reports the start of the selection for a document it holds
 		// (the text area's selectionStart) and the caret for a larger,
 		// disk-backed one (the disk view's cursor).
