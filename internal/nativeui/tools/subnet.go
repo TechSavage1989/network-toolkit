@@ -326,6 +326,7 @@ func newSubnetTab(e *env) ui.Widget {
 	t.input = monoField("192.168.10.25/26", e.app.State.String("subnetInput", ""), func(string) { t.calculate(false) })
 	t.input.OnEnter = func() { t.calculate(true) }
 	t.prefix = ui.NewSelect(prefixOptions(), strconv.Itoa(e.subnetPrefixState()), func(v string) { t.selectPrefix(v) })
+	t.prefix.Mono = true
 	t.compare = monoField("192.168.10.50", e.app.State.String("subnetCompare", ""), func(string) { t.calculate(false) })
 	t.compare.OnEnter = func() { t.calculate(true) }
 	calc := ui.NewButton("Calculate", "calculator", ui.BtnPrimary, func() { t.calculate(true) })
@@ -454,7 +455,7 @@ func (t *subnetTab) calculate(explicit bool) {
 	grid.SpanLast = true
 	classNote := &ui.Label{Text: "Based on the entered address. " + k.Note, Size: 10, Tone: ui.ToneFaint, Wrap: true, LineHeight: 1.6}
 	kids := []ui.Widget{
-		compactStats([3]string{"Usable addresses", fmtCount(s.Usable), ""}, [3]string{"Total addresses", fmtCount(s.Total), ""}, [3]string{"Prefix", "/" + strconv.Itoa(s.Prefix), ""}),
+		joinedStats([3]string{"Usable addresses", fmtCount(s.Usable), ""}, [3]string{"Total addresses", fmtCount(s.Total), ""}, [3]string{"Prefix", "/" + strconv.Itoa(s.Prefix), ""}),
 		grid, marginTop(classNote, -5),
 	}
 	if cmp != "" {
@@ -1022,4 +1023,10 @@ func (t *subnetTab) exportSplit() {
 		lines = append(lines, strings.Join([]string{r.Subnet, r.First, r.Last, r.Broadcast, strconv.FormatUint(r.Usable, 10)}, ","))
 	}
 	t.e.saveCSV("Export subnets", "IPv4_Subnets.csv", strings.Join(lines, "\r\n"))
+}
+
+func joinedStats(items ...[3]string) *statRow {
+	r := compactStats(items...)
+	r.Joined = true
+	return r
 }

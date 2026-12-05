@@ -41,7 +41,13 @@ type ListCol struct {
 	// minimum (min-width).
 	NoWrap bool
 	MinW   float64
+	// Notes are small lines under a Pill (.mac-entry-note); bad colours them.
+	Notes func(row any) (lines []string, bad bool)
+	// Copy adds a copy icon button after the text (value-copy); "" hides it.
+	Copy func(row any) string
 }
+
+const listCopyW = 24.0 + 6
 
 const listIconW = 26.0 + 8
 
@@ -680,6 +686,9 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 	if c.Icon != nil {
 		w += listIconW
 	}
+	if c.Copy != nil && c.Copy(row) != "" {
+		w += listCopyW
+	}
 	return w
 }
 
@@ -709,6 +718,17 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 				cw = math.Min(cw, m)
 			}
 			want[i] = math.Max(want[i], cw)
+			if c.Notes != nil {
+				lines, _ := c.Notes(r)
+				nf := x.Theme.SansFont(10, ui.WeightNormal)
+				for _, l := range lines {
+					want[i] = math.Max(want[i], x.Measure(nf, l).W)
+					// A note breaks only between words (min-content).
+					for _, w := range strings.Fields(l) {
+						least[i] = math.Max(least[i], x.Measure(nf, w).W)
+					}
+				}
+			}
 			if c.Pill != nil || c.Button != nil || c.NoWrap {
 				least[i] = math.Max(least[i], cw)
 			}
@@ -754,10 +774,42 @@ func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 	if c.Icon != nil {
 		w -= listIconW
 	}
+	if c.Copy != nil && c.Copy(row) != "" {
+		w -= listCopyW
+	}
 	if c.NoWrap {
 		return []string{c.text(row)}
 	}
 	return wrapAnywhere(x, f, c.text(row), w)
+}
+
+// noteLines are a Pill cell's notes wrapped to its column.
+func (t *listTable) noteLines(x *ui.Ctx, ci int, row any) []string {
+	c := t.cols()[ci]
+	lines, _ := c.Notes(row)
+	var out []string
+	f := x.Theme.SansFont(10, ui.WeightNormal)
+	for _, l := range lines {
+		if l != "" {
+			out = append(out, wrapAnywhere(x, f, l, t.widths[ci]-2*cellPad)...)
+		}
+	}
+	return out
+}
+
+// copyRect is the copy button of a Copy cell.
+func (t *listTable) copyRect(x *ui.Ctx, ri, ci int) ui.Rect {
+	col := t.cols()[ci]
+	lines := t.cellLines(x, ci, t.rows[ri])
+	f := x.Theme.SansFont(11, ui.WeightNormal)
+	if col.Mono {
+		f = x.Theme.MonoFont(11, ui.WeightNormal)
+	}
+	w := 0.0
+	for _, l := range lines {
+		w = math.Max(w, x.Measure(f, l).W)
+	}
+	return ui.Rect{X: t.colX(ci) + cellPad + w + 6, Y: t.rowY[ri] + 10 + (16.5-24)/2 + 2, W: 24, H: 24}
 }
 
 // wrapAnywhere breaks at spaces, and inside a word only when the word alone
@@ -857,6 +909,11 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 		for ci, c := range t.cols() {
 			if c.Pill == nil && c.Button == nil && c.Check == nil {
 				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*16.5+20)
+			}
+			if c.Pill != nil && c.Notes != nil {
+				if n := len(t.noteLines(x, ci, row)); n > 0 {
+					h = math.Max(h, 10+24.5+4+float64(n)*14+10)
+				}
 			}
 		}
 		out[ri] = h
@@ -961,6 +1018,16 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					tx = label(st)
 				}
 				paintPill(x, c, ui.Rect{X: cell.X, Y: cell.Y, W: pillWidth(x, st, tx), H: 24.5}, st, tx)
+				if col.Notes != nil {
+					_, bad := col.Notes(row)
+					nf, tone := th.SansFont(10, ui.WeightNormal), th.Muted
+					if bad {
+						tone = th.Bad
+					}
+					for li, l := range t.noteLines(x, i, row) {
+						c.Text(nf, tone, cell.X, cell.Y+24.5+4+float64(li)*14, l)
+					}
+				}
 			case col.Button != nil:
 				tx, _ := col.Button(row)
 				br := t.buttonRect(x, ri, i)
@@ -998,6 +1065,15 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 				}
 				for li, s := range t.cellLines(x, i, row) {
 					c.Text(font, tone, tx, cell.Y+pad+float64(li)*16.5, s)
+				}
+				if col.Copy != nil && col.Copy(row) != "" {
+					br := t.copyRect(x, ri, i)
+					ic := th.Muted
+					if t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t) {
+						c.FillRoundRect(br, 6, th.Hover)
+						ic = th.Text
+					}
+					drawIcon(c, "copy", ui.Rect{X: br.X + 5, Y: br.Y + 5, W: 14, H: 14}, ic)
 				}
 			}
 		}
@@ -1037,6 +1113,9 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 		if p.Y >= t.rowY[ri] && p.Y < t.rowY[ri]+t.rowH[ri]+1 {
 			for i, c := range t.cols() {
 				if c.Button != nil && t.buttonRect(x, ri, i).Contains(p) {
+					return ri, i, false
+				}
+				if c.Copy != nil && c.Copy(t.rows[ri]) != "" && t.copyRect(x, ri, i).Contains(p) {
 					return ri, i, false
 				}
 				if c.Check != nil && p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
@@ -1149,6 +1228,12 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		if col.Button != nil {
 			if _, on := col.Button(t.rows[r]); on != nil {
 				on()
+			}
+			return true
+		}
+		if col.Copy != nil {
+			if v := col.Copy(t.rows[r]); v != "" {
+				t.list.e.copyText(v)
 			}
 			return true
 		}
