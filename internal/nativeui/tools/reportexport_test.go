@@ -115,11 +115,10 @@ func TestReportsExportAndImport(t *testing.T) {
 		}
 		b.OnClick()
 		path := filepath.Join(dir, c.file)
-		h.pump(func() bool { _, err := os.Stat(path); return err == nil })
-		data, _ := os.ReadFile(path)
-		if !strings.Contains(string(data), c.want) {
-			t.Errorf("%s lacks %q:\n%s", c.file, c.want, clipDiff(string(data), 600))
-		}
+		// The export writes in the background: wait for the whole file, not
+		// only for it to exist.
+		var data []byte
+		h.pump(func() bool { data, _ = os.ReadFile(path); return strings.Contains(string(data), c.want) })
 		for _, o := range h.ui.Overlays() {
 			if d, ok := o.Widget.(*ui.Dialog); ok {
 				d.Close()
