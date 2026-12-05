@@ -57,11 +57,24 @@ type Document struct {
 	Err     string
 	// Binary documents are shown read-only (ErrBinary in the engine).
 	Binary bool
+	// Language is the language chosen in the Language list ("" Auto).
+	Language string
+	// syntaxLang is a network language recognized once (the disk view's
+	// diskSyntaxLanguage); detected is the last recognition of the page.
+	syntaxLang    string
+	detected      string
+	detectedSeq   uint64
+	detectedFirst int64
+	detectedLines int
 
 	// View state kept per document (selection and scroll).
 	Caret, Anchor Pos
 	ScrollY       float64
 	ScrollX       float64
+	// The wrapped view's top: a line and how far the view is past its top
+	// (padTop included).
+	wrapLine int64
+	wrapPx   float64
 
 	backend Backend
 	post    func(func())

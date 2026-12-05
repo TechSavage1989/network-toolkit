@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"networktoolkit/internal/capture"
@@ -206,14 +208,75 @@ func formatBytes(n float64) string {
 	return strconv.FormatFloat(n/1048576, 'f', 1, 64) + " MiB"
 }
 
-// packetClock is the list's recorded time, as NetworkToolkitResultTime.format
-// with its defaults (12-hour clock, local zone, en-US): date, time and
-// milliseconds without the zone.
+// Recorded times follow resultTimePreferences (web/assets/result-time.js):
+// a 12- or 24-hour clock, and local time, UTC or a named zone.
+var (
+	resultTimeMu    sync.RWMutex
+	resultHour24    bool
+	resultZoneMode  = "local"
+	resultZone      *time.Location
+	resultZoneLabel = "local"
+)
+
+// setResultTimePreferences applies the saved value (normalizePreferences).
+func setResultTimePreferences(raw json.RawMessage) {
+	var v struct {
+		HourFormat string `json:"hourFormat"`
+		ZoneMode   string `json:"zoneMode"`
+		TimeZone   string `json:"timeZone"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	mode := v.ZoneMode
+	if mode != "utc" && mode != "named" {
+		mode = "local"
+	}
+	var loc *time.Location
+	label := "local"
+	switch mode {
+	case "utc":
+		loc, label = time.UTC, "UTC"
+	case "named":
+		name := strings.TrimSpace(v.TimeZone)
+		if l, err := time.LoadLocation(name); err == nil && name != "" && len(name) <= 100 && name != "Local" {
+			loc, label = l, name
+		} else {
+			mode = "local"
+		}
+	}
+	resultTimeMu.Lock()
+	resultHour24, resultZoneMode, resultZone, resultZoneLabel = v.HourFormat == "24", mode, loc, label
+	resultTimeMu.Unlock()
+}
+
+func resultTime(t time.Time, date, zone bool) string {
+	resultTimeMu.RLock()
+	h24, loc := resultHour24, resultZone
+	resultTimeMu.RUnlock()
+	if loc != nil {
+		t = t.In(loc)
+	} else {
+		t = t.Local()
+	}
+	layout := "03:04:05.000 PM"
+	if h24 {
+		layout = "15:04:05.000"
+	}
+	if date {
+		layout = "01/02/2006, " + layout
+	}
+	if zone {
+		layout += " MST"
+	}
+	return t.Format(layout)
+}
+
+// packetClock is the list's recorded time: date, time and milliseconds
+// without the zone.
 func packetClock(t time.Time) string {
 	if t.IsZero() {
 		return "Not recorded"
 	}
-	return t.Local().Format("01/02/2006, 03:04:05.000 PM")
+	return resultTime(t, true, false)
 }
 
 // packetLocalTime is the same with the zone name.
@@ -221,15 +284,14 @@ func packetLocalTime(t *time.Time) string {
 	if t == nil || t.IsZero() {
 		return "Not recorded"
 	}
-	return t.Local().Format("01/02/2006, 03:04:05.000 PM MST")
+	return resultTime(*t, true, true)
 }
 
+// zoneLabel is NetworkToolkitResultTime.zoneLabel: local, UTC or the zone.
 func zoneLabel() string {
-	name, _ := time.Now().Zone()
-	if name == "" {
-		return "local"
-	}
-	return name
+	resultTimeMu.RLock()
+	defer resultTimeMu.RUnlock()
+	return resultZoneLabel
 }
 
 func plural(n int, one, many string) string {

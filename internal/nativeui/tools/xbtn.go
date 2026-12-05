@@ -168,7 +168,7 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 	if b.Dot != nil {
 		c.FillRoundRect(ui.Rect{X: px + b.Gap, Y: r.Y + (r.H-6)/2, W: 6, H: 6}, 3, b.Dot(x))
 	}
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		c.StrokeRoundRect(ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4}, b.R+2, 2, t.Accent)
 	}
 }

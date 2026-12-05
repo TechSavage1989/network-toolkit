@@ -208,6 +208,8 @@ type cardBox struct {
 	ui.Box
 	accent func(x *ui.Ctx) ui.Color
 	active func() bool
+	// flat is .packet-insight-event: no box, a line below, accent on hover.
+	flat bool
 }
 
 func cardButton(children []ui.Widget, onClick func(), accent func(x *ui.Ctx) ui.Color) *cardBox {
@@ -217,6 +219,13 @@ func cardButton(children []ui.Widget, onClick func(), accent func(x *ui.Ctx) ui.
 	b.Focusable, b.Cursor = true, ui.CursorHand
 	b.OnClick = onClick
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		if b.flat {
+			st := ui.Style{Padding: ui.Sym(8, 7), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+			if x.Hovered(b) || x.Focused(b) {
+				st.Background, st.Border, st.BorderSides = x.Theme.AccentBg, x.Theme.Accent, nil
+			}
+			return st
+		}
 		st := ui.Style{Background: x.Theme.Panel2, Border: x.Theme.Line, BorderW: 1, Radius: 6, Padding: ui.Uniform(8)}
 		if b.active != nil && b.active() {
 			st.Background = x.Theme.AccentBg

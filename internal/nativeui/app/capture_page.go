@@ -189,6 +189,7 @@ type capturePage struct {
 	scrolls           map[string]*ui.Scroll
 	checkField        *ui.TextField
 	checkFor          string
+	prefs             *capturePrefs
 	startPending      bool
 	paused            bool
 	busy, queued      bool
@@ -239,6 +240,7 @@ func newCapturePage(s *Shell) *capturePage {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius}
 	}
 	p.build()
+	p.prefs = newCapturePrefs(p)
 	p.packets = newPacketsView(p)
 	p.updateStatus()
 	p.renderAnalysis()

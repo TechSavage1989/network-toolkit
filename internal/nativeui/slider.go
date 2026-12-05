@@ -58,7 +58,7 @@ func (s *Slider) Paint(x *Ctx, c Canvas) {
 		accent = accent.Brightness(1.08)
 	}
 	c.FillRoundRect(thumb, sliderThumb/2, accent)
-	if x.Focused(s) {
+	if x.FocusVisible(s) {
 		c.StrokeRoundRect(thumb.Inset(Uniform(-3)), sliderThumb/2+3, 2, t.Text)
 	}
 }

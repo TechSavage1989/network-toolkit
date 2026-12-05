@@ -226,3 +226,39 @@ func TestSliderKeysAndDrag(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFocusIsVisibleOnlyAfterTheKeyboard(t *testing.T) {
+	a := NewButton("A", "", BtnDefault, nil)
+	b := NewButton("B", "", BtnDefault, nil)
+	u, _ := newTestUI(HBox(8, a, b))
+	u.Layout()
+	x := &u.Ctx
+	u.Dispatch(&Event{Kind: MouseDown, Pos: Point{a.Bounds.X + 2, a.Bounds.Y + 2}, Button: ButtonLeft, Clicks: 1})
+	u.Dispatch(&Event{Kind: MouseUp, Pos: Point{a.Bounds.X + 2, a.Bounds.Y + 2}, Button: ButtonLeft})
+	if !x.Focused(a) || x.FocusVisible(a) {
+		t.Fatal("a click showed the focus ring")
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: 0x10}) // Shift alone
+	if x.FocusVisible(a) {
+		t.Fatal("Shift alone made focus visible")
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyTab})
+	if !x.FocusVisible(b) {
+		t.Fatal("Tab did not show the focus ring")
+	}
+	u.Dispatch(&Event{Kind: MouseDown, Pos: Point{a.Bounds.X + 2, a.Bounds.Y + 2}, Button: ButtonLeft, Clicks: 1})
+	if x.FocusVisible(a) {
+		t.Fatal("a click after Tab kept the ring")
+	}
+}
+
+func TestFontStretchNarrowsText(t *testing.T) {
+	f := Dark.SansFont(4, WeightNormal)
+	if f.WidthScale() != 1 {
+		t.Fatal("default stretch")
+	}
+	f.Stretch = 0.55
+	if f.WidthScale() != 0.55 || f == Dark.SansFont(4, WeightNormal) {
+		t.Fatal("stretch is not part of the font")
+	}
+}

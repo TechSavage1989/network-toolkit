@@ -36,6 +36,12 @@ type TextArea struct {
 	KeyHook func(x *Ctx, e *Event) bool
 	// OnScroll runs after the text scrolled.
 	OnScroll func()
+	// Pad overrides the text inset (10 px top and bottom, 12 left, 20 right)
+	// for areas with their own CSS padding, such as the Terminal command bar's
+	// 5px 8px; NoBar hides the scroll bar (scrollbar-width:none), the text
+	// still scrolls with the caret, keys and wheel.
+	Pad   *Insets
+	NoBar bool
 
 	runes  []rune
 	caret  int
@@ -156,6 +162,9 @@ func (a *TextArea) maxHOffset() float64 {
 
 func (a *TextArea) inner() Rect {
 	in := a.Bounds.Inset(Insets{10, 20, 10, 12})
+	if a.Pad != nil {
+		in = a.Bounds.Inset(*a.Pad)
+	}
 	if a.Gutter {
 		in.X += gutterW
 		in.W -= gutterW
@@ -339,7 +348,7 @@ func (a *TextArea) Selected() string {
 
 func (a *TextArea) barRects(x *Ctx) (track, thumb Rect, ok bool) {
 	max := a.maxOffset(x)
-	if max <= 0 {
+	if max <= 0 || a.NoBar {
 		return Rect{}, Rect{}, false
 	}
 	r := a.Bounds

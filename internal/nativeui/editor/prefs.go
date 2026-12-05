@@ -3,6 +3,7 @@ package editor
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 )
 
 // PrefStore is the app's saved settings (appstate.Store): the editor keeps
@@ -55,6 +56,7 @@ func (e *Editor) readPreferences() {
 		ToolbarLabels *string          `json:"toolbarLabels"`
 		AskSave       *bool            `json:"askSaveBeforeClose"`
 		Find          *json.RawMessage `json:"findTransparency"`
+		Colors        map[string]any   `json:"colors"`
 	}
 	raw, _ := json.Marshal(m)
 	_ = json.Unmarshal(raw, &b)
@@ -77,6 +79,14 @@ func (e *Editor) readPreferences() {
 		}
 	}
 	e.askOnClose = b.AskSave == nil || *b.AskSave
+	e.customColors = map[string]string{}
+	for k, v := range b.Colors {
+		if s, ok := v.(string); ok && goodColor.MatchString(s) {
+			if _, known := editorColorDefaults[k]; known {
+				e.customColors[k] = strings.ToLower(s)
+			}
+		}
+	}
 	var ft findTransparency
 	if b.Find != nil {
 		_ = json.Unmarshal(*b.Find, &ft)
@@ -92,6 +102,7 @@ func (e *Editor) readPreferences() {
 	}
 	// Controls.
 	e.wrap.Checked, e.syntax.Checked = e.wordWrap, e.highlight
+	e.view.SetWrap(e.wordWrap)
 	e.indent.Value = strconv.Itoa(indent)
 	e.setIndent(e.indent.Value)
 	e.fontSize.SetValue(strconv.Itoa(font))
@@ -132,6 +143,7 @@ func (e *Editor) keepPreferences() {
 	put("palette", e.paletteName)
 	put("toolbarLabels", labels)
 	put("askSaveBeforeClose", e.askOnClose)
+	put("colors", e.customColors)
 	put("findTransparency", findTransparency{Enabled: e.find.trans.enabled, Mode: e.find.trans.mode, Level: int(e.find.trans.level)})
 	_ = e.prefs.Set(prefKey, m)
 }

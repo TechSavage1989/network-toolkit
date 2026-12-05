@@ -890,7 +890,7 @@ func (s *diagSection) Paint(x *ui.Ctx, c ui.Canvas) {
 		ch = arrowDown
 	}
 	drawIcon(c, ch, ui.Rect{X: head.X + head.W - 8 - 13, Y: head.Y + (hh-13)/2, W: 13, H: 13}, t.Muted)
-	if x.Focused(s) {
+	if x.FocusVisible(s) {
 		c.StrokeRoundRect(ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4}, 9, 2, t.Accent)
 	}
 	if !s.body.Hidden {
