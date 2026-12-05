@@ -62,6 +62,15 @@ const (
 // window in front (the app's, since the user just clicked in it), so the
 // window keeps painting while it is open.
 func fileDialog(s *Shell, save bool, title, suggested string, filters []fileFilter, ext string, done func(string)) {
+	// Tests answer the dialog themselves: a real one would wait for a person
+	// and, for Open, move the working directory (OFN_NOCHANGEDIR does not
+	// apply to GetOpenFileName).
+	if testFileDialog != nil {
+		if path := testFileDialog(save, suggested); path != "" {
+			done(path)
+		}
+		return
+	}
 	var spec []rune
 	for _, f := range filters {
 		spec = append(spec, []rune(f.label+"\x00"+f.pattern+"\x00")...)
