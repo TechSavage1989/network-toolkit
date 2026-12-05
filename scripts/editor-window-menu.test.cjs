@@ -11,7 +11,7 @@ function fixture(beforePoll,options={}){
  const calls=[],docs=[{uid:'11111111-1111-4111-8111-111111111111',content:'synthetic retained draft',dirty:true}],events=[];let transfer='',viewName='Other window';
  const ctx={document,console,Uint8Array,AbortController,crypto:require('node:crypto').webcrypto,setTimeout:options.timers?setTimeout:()=>1,clearTimeout:options.timers?clearTimeout:()=>{}};vm.createContext(ctx);vm.runInContext(source,ctx);
  const adapter={documents:()=>docs,active:()=>docs[0]?.uid,canTransfer:()=>'',snapshot(ids){events.push('freeze');docs[0].frozen=true;return {documents:docs.map(d=>({...d})),active:docs[0].uid};},rollback(){docs[0].frozen=false;events.push('rollback');},release(){events.push('release');docs.splice(0);}};
- const controller=ctx.NetworkToolkitEditorWindows;controller.configure({adapter,available:()=>true,request:async(path,method,body)=>{calls.push({path,method,body});if(path.endsWith('/transfers')){transfer=body.id;if(options.beforeTransfer)await options.beforeTransfer();return {id:transfer,state:'offered'};}if(path.endsWith('/cancel'))return {id:transfer,state:'cancelled'};if(beforePoll)await beforePoll();return {available:true,ownerInstanceId:'engine',self:'',owned:{},incoming:[],outgoing:transfer?[{id:transfer,state:'offered'}]:[],views:[{id:'other',name:viewName,state:'ready'}]};}});
+ const controller=ctx.NetworkToolkitEditorWindows;controller.configure({adapter,available:()=>true,request:async(path,method,body)=>{calls.push({path,method,body});if(path.endsWith('/transfers')){transfer=body.id;if(options.beforeTransfer)await options.beforeTransfer();return {id:transfer,state:'offered'};}if(path.endsWith('/cancel'))return {id:transfer,state:'cancelled'};if(beforePoll)await beforePoll();return {available:true,ownerInstanceId:'engine',self:options.self||'',owned:{},incoming:[],outgoing:transfer?[{id:transfer,state:'offered'}]:[],views:[{id:'other',name:viewName,state:'ready'}]};}});
  return {document,controller,calls,docs,events,adapter,setName:v=>viewName=v,button:()=>document.querySelector('[data-editor-window-toggle]'),box:()=>document.querySelector('[data-editor-window-controls]')};
 }
 test('compact window action adds no row and opens a keyboard dialog without transfer side effects',async()=>{
@@ -100,5 +100,27 @@ test('Cancel while the move request is still unanswered waits for it and still c
  answer();await moving;await cancelling;
  assert.equal(f.calls.filter(c=>c.path.endsWith('/cancel')).length,1);
  assert.equal(f.controller.state.outgoing,0);assert.equal(f.docs[0].frozen,false);
+ f.controller.stop();
+});
+
+// A detached window's close (WM_CLOSE) can arrive while its routine ownership
+// poll runs. It waits for that poll and then returns the documents to the main
+// window; it must not be refused with nothing moved (CI flake of
+// TestNativeEditorTransferInstalledWebView2: "never recorded pending transfer").
+test('closing a detached window during an ownership poll waits and returns its documents',async()=>{
+ let hold=false,finish=()=>{};
+ const f=fixture(()=>hold?new Promise(resolve=>{finish=resolve;}):undefined,{self:'child'});
+ await f.controller.poll();
+ hold=true;const polling=f.controller.poll();
+ assert.equal(f.controller.state.running,true,'the poll is running');
+ const closing=f.controller.beforeClose();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.calls.filter(c=>c.path.endsWith('/transfers')).length,0,'nothing moves while the poll runs');
+ hold=false;finish();await polling;
+ assert.equal(await closing,false,'the window stays open until the return is acknowledged');
+ const sent=f.calls.filter(c=>c.path.endsWith('/transfers'));
+ assert.equal(sent.length,1,'the close started the return');assert.equal(sent[0].body.destination,'main');
+ assert.equal(f.docs[0].frozen,true);assert.equal(f.docs[0].content,'synthetic retained draft');
+ await f.controller.cancel();assert.equal(f.docs[0].frozen,false);
  f.controller.stop();
 });
