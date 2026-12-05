@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
@@ -37,6 +39,9 @@ var (
 // (binding kind "terminal").
 type RemoteFile struct {
 	SessionID string
+	// Revision is the session's ownership revision (terminalSessionRevision)
+	// for the binding {kind:'terminal', sessionId, revision}.
+	Revision  uint64
 	Path      string
 	Name      string
 	Create    bool
@@ -495,6 +500,7 @@ func (f *sftpUI) render() {
 		f.edit.Hidden = EditRemoteFile == nil
 		f.newFile.Hidden = EditRemoteFile == nil
 		f.expand.Hidden = OpenSFTPTool == nil
+		f.foot.Text = f.dragHint()
 		if f.w.x != nil && f.w.x.Focused(f.address) {
 			// keep what is being typed
 		} else {
@@ -600,6 +606,22 @@ type sftpRow struct {
 	e    sftpEntry
 	name *ui.Label
 	size string
+	drag *sftpDrag
+}
+
+// sftpDrag is the page's pointer bridge (remote-drag.js): a press that moves
+// registers a copy-only Explorer job for the row ("direct"), and leaving the
+// window with the button held hands it to Windows' file drag.
+type sftpDrag struct {
+	from      ui.Point
+	started   bool
+	handed    bool
+	id        string
+	err       error
+	ready     bool
+	waiting   bool // the pointer left before the job was registered
+	gen       int
+	discarded bool
 }
 
 func (f *sftpUI) row(m *sftpModel, e sftpEntry) *sftpRow {
@@ -679,6 +701,16 @@ func (r *sftpRow) Event(x *ui.Ctx, e *ui.Event) bool {
 	switch e.Kind {
 	case ui.MouseMove:
 		x.Invalidate()
+		if d := r.drag; d != nil && x.Pressed(r) {
+			r.dragMove(x, e.Pos)
+		}
+	case ui.MouseUp:
+		if d := r.drag; d != nil {
+			r.drag = nil
+			if !d.handed {
+				r.discard(d)
+			}
+		}
 	case ui.MouseDown:
 		if m.busy || !f.live(m) {
 			return true
@@ -686,6 +718,9 @@ func (r *sftpRow) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Focus(r)
 		m.selected = r.e.Path
 		f.paint()
+		if e.Button == ui.ButtonLeft && e.Clicks < 2 && f.w.shell.CanDragToExplorer() && !e.Ctrl() && !e.Shift() && !e.Alt() {
+			r.drag = &sftpDrag{from: e.Pos, gen: m.gen}
+		}
 		if e.Button == ui.ButtonRight {
 			f.menu(x, m, m.chosen(), ui.Rect{X: e.Pos.X, Y: e.Pos.Y})
 			return true
@@ -711,6 +746,138 @@ func (r *sftpRow) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 	}
 	return false
+}
+
+func (r *sftpRow) valid(d *sftpDrag) bool {
+	return r.drag == d && r.f.current() == r.m && r.m.gen == d.gen && !r.m.busy && !r.m.loading && r.m.find(r.e.Path) != nil
+}
+
+func (r *sftpRow) dragMove(x *ui.Ctx, at ui.Point) {
+	d := r.drag
+	if !d.started {
+		if math.Hypot(at.X-d.from.X, at.Y-d.from.Y) < 5 {
+			return
+		}
+		d.started = true
+		r.register(d)
+	}
+	b := r.f.w.shell.Bounds
+	outside := at.X < b.X || at.Y < b.Y || at.X >= b.Right() || at.Y >= b.Bottom()
+	if outside && !d.handed {
+		d.handed = true
+		if d.ready {
+			r.handoff(d)
+		} else {
+			d.waiting = true
+		}
+	}
+}
+
+// register is register(g): only metadata, nothing read or armed yet.
+func (r *sftpRow) register(d *sftpDrag) {
+	f, m := r.f, r.m
+	body := map[string]any{"action": "direct", "binding": map[string]any{"kind": "terminal", "sessionId": m.id, "revision": f.w.revision(m.id)}, "paths": []string{r.e.Path}}
+	app.Go(f.w.shell, func() (string, error) {
+		var out struct {
+			ID string `json:"id"`
+		}
+		err := f.w.api.E.Post(context.Background(), "/api/explorer-transfer", body, &out)
+		return out.ID, err
+	}, func(id string, err error) {
+		d.id, d.err, d.ready = id, err, true
+		if err == nil && (!r.valid(d) && !d.handed) {
+			r.discard(d)
+			return
+		}
+		if d.waiting {
+			r.handoff(d)
+		}
+	})
+}
+
+func (r *sftpRow) handoff(d *sftpDrag) {
+	f := r.f
+	if d.err != nil || d.id == "" {
+		if d.err != nil {
+			f.w.toast(d.err.Error())
+		}
+		return
+	}
+	if r.f.current() != r.m || r.m.gen != d.gen {
+		r.discard(d)
+		return
+	}
+	id := d.id
+	f.w.shell.DragToExplorer(id, func(outcome string, err error) {
+		if err != nil {
+			f.w.toast(err.Error())
+			r.discard(d)
+			return
+		}
+		if outcome == "copied" {
+			f.watchCopy(id)
+			return
+		}
+		r.discard(d)
+	})
+}
+
+func (r *sftpRow) discard(d *sftpDrag) {
+	if d.id == "" || d.discarded {
+		return
+	}
+	d.discarded = true
+	id := r.f.w.api.E
+	go id.Post(context.Background(), "/api/explorer-transfer", map[string]any{"action": "cancel", "id": d.id}, nil)
+}
+
+// watchCopy follows a dropped copy to its end (poll(job)), showing its
+// progress in the footer and the result as a toast.
+func (f *sftpUI) watchCopy(id string) {
+	type state struct {
+		State   string `json:"state"`
+		Message string `json:"message"`
+		Entries int    `json:"entries"`
+		Bytes   int64  `json:"bytes"`
+	}
+	var poll func()
+	poll = func() {
+		app.Go(f.w.shell, func() (state, error) {
+			var s state
+			err := f.w.api.E.Get(context.Background(), "/api/explorer-transfer?id="+url.QueryEscape(id), &s)
+			return s, err
+		}, func(s state, err error) {
+			if err != nil {
+				f.foot.Text = ""
+				f.w.toast(err.Error())
+				return
+			}
+			switch s.State {
+			case "finished", "failed", "cancelled":
+				f.foot.Text = f.dragHint()
+				kind := "info"
+				if s.State == "failed" {
+					kind = "error"
+				}
+				f.w.shell.Toast(s.Message, kind)
+				return
+			}
+			msg := s.Message
+			if msg == "" {
+				msg = "Copying to Windows Explorer…"
+			}
+			f.foot.Text = msg + " · " + strconv.Itoa(s.Entries) + " items · " + groupDigits(uint64(s.Bytes)) + " B"
+			time.AfterFunc(400*time.Millisecond, func() { f.w.shell.Post(poll) })
+		})
+	}
+	poll()
+}
+
+func (f *sftpUI) dragHint() string {
+	if f.w.shell.CanDragToExplorer() {
+		return "Drag files to Windows Explorer"
+	}
+	return ""
 }
 
 // open is the double click: a folder opens, a file goes to the Text Editor
@@ -857,7 +1024,7 @@ func (f *sftpUI) editFile(m *sftpModel, create bool) {
 		if !create {
 			p = file.Path
 		}
-		err := EditRemoteFile(f.w.shell, RemoteFile{SessionID: m.id, Path: p, Name: name, Create: create, AfterSave: func() {
+		err := EditRemoteFile(f.w.shell, RemoteFile{SessionID: m.id, Revision: f.w.revision(m.id), Path: p, Name: name, Create: create, AfterSave: func() {
 			if f.live(m) {
 				f.load(m, m.folder)
 			}

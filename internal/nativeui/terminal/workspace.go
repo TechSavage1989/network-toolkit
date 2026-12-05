@@ -77,7 +77,11 @@ type Workspace struct {
 	connectOpen   bool
 	mac           *macroUI
 	files         *sftpUI
-	pasteStarts   map[string]*pasteStart
+	cform         *connectForm
+	credHooked    bool
+	// revisions are the engine's ownership revisions (terminalSessionRevision).
+	revisions   map[string]uint64
+	pasteStarts map[string]*pasteStart
 }
 
 func init() {
@@ -108,6 +112,9 @@ func NewWorkspace(s *app.Shell) *Workspace {
 	w.sync()
 	w.mac.render()
 	w.mac.refresh(false)
+	if s.Engine != nil {
+		w.creds().Refresh(nil)
+	}
 	return w
 }
 
@@ -327,6 +334,7 @@ func (w *Workspace) withView(fn func(v *View)) {
 // apply is processTerminalBatch.
 func (w *Workspace) apply(b *Batch) {
 	w.feedErr = ""
+	w.noteOwners(b.View)
 	for _, info := range b.Sessions {
 		w.upsert(info)
 	}
@@ -1066,3 +1074,26 @@ func (w *Workspace) look() Look {
 	}
 	return l
 }
+
+// noteOwners keeps each session's ownership revision from the feed's view
+// state, as the page's terminalSessionRevision reads it.
+func (w *Workspace) noteOwners(raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	var v struct {
+		Owners map[string]struct {
+			Revision uint64 `json:"revision"`
+		} `json:"owners"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return
+	}
+	w.revisions = map[string]uint64{}
+	for id, o := range v.Owners {
+		w.revisions[id] = o.Revision
+	}
+}
+
+// revision is terminalSessionRevision(id): 0 until a session has moved.
+func (w *Workspace) revision(id string) uint64 { return w.revisions[id] }
