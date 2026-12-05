@@ -9,9 +9,14 @@ on:
 permissions:
   contents: read
 
+# A newer commit on a branch or pull request cancels that branch's older
+# Checks run, whether it is queued or running (owner request, 2026-12-05).
+# Push and pull_request runs have separate groups, so the two runs of one
+# commit never cancel each other. Runs on main get a group of their own
+# (the run id) and are never cancelled; tags do not start Checks.
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' && github.run_id) || github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Native windows keep 100% interface size on the hosted 1024x768 screen, where
 # Automatic would zoom out: layout checks compare with older builds at fixed
@@ -824,6 +829,10 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(EditorLaunch(CLI|ReusesRegisteredWorkspace)|StandaloneEditorActivationAndPreferenceIsolation|MainEditorCloseApprovalOptIn)$' -count=1 -v
+      - name: Verify the WebView2 installer signature check against Windows' own answers
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWebView' -count=1 -v
       - name: Verify the DPAPI-protected Terminal instance record and peer send between the standalone apps
         env:
           GOTOOLCHAIN: local

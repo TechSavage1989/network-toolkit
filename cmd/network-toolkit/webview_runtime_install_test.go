@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -279,7 +281,10 @@ func TestWebViewRuntimeRunsTheInstallerItCarries(t *testing.T) {
 	oldEmbedded := webViewEmbedded
 	t.Cleanup(func() { webViewEmbedded = oldEmbedded })
 	webViewEmbedded = func() []byte { return carried }
-	f.response = func(*http.Request) (*http.Response, error) { t.Error("downloaded although the program carries the installer"); return nil, errors.New("no") }
+	f.response = func(*http.Request) (*http.Response, error) {
+		t.Error("downloaded although the program carries the installer")
+		return nil, errors.New("no")
+	}
 	var seen []byte
 	webViewRunInstaller = func(_ context.Context, path string) error {
 		var err error
@@ -320,5 +325,81 @@ func TestWebViewRuntimeNativeWindowInstallFailureLeavesNothingStarted(t *testing
 	}
 	if adminRestartState.dir != "" {
 		t.Fatal("a restart was prepared after a failed install")
+	}
+}
+
+// TestWebViewPinnedRoots checks the pinned digests against copies of
+// Microsoft's root certificates, and that the WebView2 installer's own chain
+// (leaf and "Microsoft Code Signing PCA 2024", taken from the signed
+// installer) is issued under the pinned 2011 root.
+func TestWebViewPinnedRoots(t *testing.T) {
+	for _, name := range []string{"microsoft-root-2011.cer", "microsoft-identity-verification-root-2020.cer"} {
+		der, err := os.ReadFile(filepath.Join("testdata", "webview-roots", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !webViewPinnedRoot(der) {
+			t.Fatalf("%s is not pinned", name)
+		}
+		root, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if root.Subject.Organization[0] != "Microsoft Corporation" || root.CheckSignatureFrom(root) != nil {
+			t.Fatalf("%s is not a self-signed Microsoft root: %v", name, root.Subject)
+		}
+	}
+	der, _ := os.ReadFile(filepath.Join("testdata", "webview-roots", "microsoft-root-2011.cer"))
+	if webViewPinnedRoot(append(append([]byte{}, der...), 0)) || webViewPinnedRoot(nil) {
+		t.Fatal("a changed certificate must not match a pin")
+	}
+	root, _ := x509.ParseCertificate(der)
+	chain, err := os.ReadFile(filepath.Join("testdata", "webview-roots", "bootstrapper-chain.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var certs []*x509.Certificate
+	for rest := chain; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certs = append(certs, c)
+		if webViewPinnedRoot(block.Bytes) {
+			t.Fatalf("%v must not be accepted as a root", c.Subject)
+		}
+	}
+	if len(certs) != 2 || certs[0].Subject.CommonName != "Microsoft Corporation" {
+		t.Fatalf("unexpected chain: %d certificates", len(certs))
+	}
+	if err := certs[0].CheckSignatureFrom(certs[1]); err != nil {
+		t.Fatalf("leaf not signed by the PCA: %v", err)
+	}
+	if err := certs[1].CheckSignatureFrom(root); err != nil {
+		t.Fatalf("PCA 2024 not signed by the pinned 2011 root: %v", err)
+	}
+}
+
+func TestWebViewOnlyUntrustedRoot(t *testing.T) {
+	for status, want := range map[uint32]bool{
+		0x20:              true,
+		0x20 | 0x40:       true,
+		0x20 | 0x01000000: true,
+		0:                 false, // a trusted chain never reaches this path
+		0x20 | 0x01:       false, // not time valid
+		0x20 | 0x08:       false, // signature not valid
+		0x20 | 0x04:       false, // revoked
+		0x20 | 0x10:       false, // not valid for this use
+		0x20 | 0x10000:    false, // partial chain
+		0x10000:           false,
+	} {
+		if got := webViewOnlyUntrustedRoot(status); got != want {
+			t.Fatalf("status 0x%X: got %v want %v", status, got, want)
+		}
 	}
 }

@@ -1,3 +1,21 @@
+## 1.21.111 Beta 1 - Readable interface on 1280×800 screens
+
+- Owner report on v1.21.108 (Windows Server over ScreenConnect at 1280×800): "i basically cant read this on a 1280x 800 screen", then "i need the clarity to be at least as good as the likes of mobaxterm here on lower resolution". Automatic Interface size had chosen 65% there. `autoUIScale` now keeps 100% from a 1280×720 DIP work area (MobaXterm's Autodetect also keeps its normal size there), then 5% steps down to 75%. The Edge app window gets no `--force-device-scale-factor` at 100%, so its text is not resampled.
+- Checks: `TestAutoUIScale`, `TestBrowserScale`.
+- A detached Text Editor window closed while its background ownership check was running refused to close and moved nothing. It now waits for that check (at most 5 seconds) and then returns its documents to the main window; the main window's close waits the same way (`settlePoll` in editor-windows.js). This was the intermittent CI failure of `TestNativeEditorTransferInstalledWebView2` ("real backend never recorded pending transfer"). Check: scripts/editor-window-menu.test.cjs.
+
+## 1.21.110 Beta 1 - Captured packets appear right after Stop
+
+- Owner report on v1.21.108 (Windows Server 2016, 20,410 packets in about 55 s): "it took a long time to load the packets on screen". The engine loads and decodes that many packets in under half a second; the wait was `netsh trace stop`, which post-processes the ETL file before it returns. `packetNetshQuickStop` now lists the trace sessions with `QueryAllTracesW`, stops the one whose log file is our ETL file with `ControlTraceW` (`packetSameFile`: same path or `os.SameFile`), reads and sends the packets, and only then runs `netsh trace stop` while `netsh trace show status` still names our file, so netsh ends its own record of the trace. Otherwise it stops with netsh as before.
+- The capture's note no longer stays at "Stopping Windows network tracing…": it says "Reading the recorded packets.", then "Read N packets from the Windows network trace."
+- Checks: `TestETWLayouts` (EVENT_TRACE_PROPERTIES layout), `TestPacketNetshTraceCapture` (hosted, now two captures in a row: both must stop directly, and the second start proves netsh was left ready).
+
+## 1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
+
+- Owner report on v1.21.108 (Windows Server): **Open in its own window** stopped with "Windows did not accept the signature of MicrosoftEdgeWebview2Setup.exe (code 0x800B0109)". CERT_E_UNTRUSTEDROOT: the installer's chain (Microsoft Code Signing PCA 2024 → Microsoft Root Certificate Authority 2011) ends in a root the server never received, because it cannot reach Windows Update's root list. `webViewSigner` now accepts exactly that answer when the chain Windows built (the signer's `pChainContext`) has one simple chain whose only error is `CERT_TRUST_IS_UNTRUSTED_ROOT` and whose root is one of Microsoft's code signing roots pinned by SHA-256 (`webViewMicrosoftRoots`: Root CA 2011, Identity Verification Root CA 2020); the signer must still be Microsoft Corporation. Every other WinVerifyTrust answer still refuses. Nothing is added to the computer's certificate stores.
+- The notice kept saying the app downloads the installer after a failure; it now names the installer the program carries.
+- Checks: `TestWebViewPinnedRoots` (pins against copies of the roots in testdata/webview-roots and the installer's real chain), `TestWebViewOnlyUntrustedRoot`, and `TestWebViewSignerReadsMicrosoftsSignature`, which now reads the chain context of Microsoft Edge on the hosted runner.
+
 ## 1.21.108 Beta 1 - Own window on Windows Server
 
 - Owner report on v1.21.105: "toolkit should not have to open as edge on server 2016 or 2019". Windows Server never receives the Evergreen WebView2 Runtime (Edge on Windows cannot host WebView2), so `decideBrowserWindow` opened an Edge app window. Setup now carries Microsoft's online installer and runs it silently when neither registration of the runtime exists (`-WebView2Runtime` section, never fatal). The release workflow downloads it from Microsoft's fixed link and refuses it unless Windows reports a valid signature by Microsoft Corporation.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -125,13 +126,54 @@ func (a *application) webViewRuntimeStatus() webViewRuntimeStatus {
 	out.Installed = webViewRuntimeInstalled()
 	out.Offer = !out.Installed || out.Phase == "done"
 	out.Restart = out.Installed
-	if out.Phase == "" && !out.Installed {
-		if path, ok := webViewFindInstaller(); ok {
-			out.File = path
+	if !out.Installed {
+		if out.Phase == "" {
+			if path, ok := webViewFindInstaller(); ok {
+				out.File = path
+			}
 		}
 		out.Embedded = len(webViewEmbedded()) > 0
 	}
 	return out
+}
+
+// webViewUntrustedRoot is CERT_E_UNTRUSTEDROOT: Windows checked the
+// signature and its chain, but the root is not in this computer's list.
+// Servers that cannot reach Windows Update never receive newer roots
+// (owner report on v1.21.108: 0x800B0109 on Windows Server).
+const webViewUntrustedRoot uint32 = 0x800B0109
+
+// webViewMicrosoftRoots are the SHA-256 digests of Microsoft's code signing
+// roots (the whole certificate): Microsoft Root Certificate Authority 2011,
+// which signs "Microsoft Code Signing PCA 2024" and so the WebView2
+// installers, and Microsoft Identity Verification Root Certificate Authority
+// 2020. Copies are in testdata/webview-roots for TestWebViewPinnedRoots.
+var webViewMicrosoftRoots = [][32]byte{
+	{0x84, 0x7D, 0xF6, 0xA7, 0x84, 0x97, 0x94, 0x3F, 0x27, 0xFC, 0x72, 0xEB, 0x93, 0xF9, 0xA6, 0x37, 0x32, 0x0A, 0x02, 0xB5, 0x61, 0xD0, 0xA9, 0x1B, 0x09, 0xE8, 0x7A, 0x78, 0x07, 0xED, 0x7C, 0x61},
+	{0x53, 0x67, 0xF2, 0x0C, 0x7A, 0xDE, 0x0E, 0x2B, 0xCA, 0x79, 0x09, 0x15, 0x05, 0x6D, 0x08, 0x6B, 0x72, 0x0C, 0x33, 0xC1, 0xFA, 0x2A, 0x26, 0x61, 0xAC, 0xF7, 0x87, 0xE3, 0x29, 0x2E, 0x12, 0x70},
+}
+
+func webViewPinnedRoot(der []byte) bool {
+	sum := sha256.Sum256(der)
+	for _, root := range webViewMicrosoftRoots {
+		if sum == root {
+			return true
+		}
+	}
+	return false
+}
+
+// webViewOnlyUntrustedRoot accepts a chain whose only error is the untrusted
+// root (CERT_TRUST_IS_UNTRUSTED_ROOT); revocation was not checked, so its
+// "unknown" bits are ignored. Any other problem (a bad signature, an expired
+// or partial chain, a wrong use) refuses.
+func webViewOnlyUntrustedRoot(status uint32) bool {
+	const (
+		untrustedRoot     = 0x00000020
+		revocationUnknown = 0x00000040
+		offlineRevocation = 0x01000000
+	)
+	return status&^(revocationUnknown|offlineRevocation) == untrustedRoot
 }
 
 func (a *application) handleWebViewRuntime(w http.ResponseWriter, r *http.Request) {
