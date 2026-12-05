@@ -1,4 +1,4 @@
-Network Toolkit 1.21.110
+Network Toolkit 1.21.111
 
 ## What's New
 
@@ -8,4 +8,5 @@ Network Toolkit 1.21.110
 
 - App settings → General → Interface size: Automatic now keeps 100% on displays of about 1280×720 or larger (after Windows display scaling) and only scales down on smaller ones, never below 75%. You can still choose a smaller size yourself.
 - In the Edge or Chrome window used on Windows Server, the new size applies the next time Network Toolkit starts.
+- A popped-out Text Editor window closed at the wrong moment could stay open instead of returning its documents to the main window.
 - Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

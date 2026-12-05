@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,10 +179,18 @@ func packetCaptureNetsh(ctx context.Context, o capture.Options, emit func(packet
 			}
 		}
 	}
-	_ = emit(packetCaptureMessage{Version: 1, Type: "status", Note: "Stopping Windows network tracing. This can take up to a minute."})
-	if e = stop(); e != nil {
-		return e
+	// Stopping the trace session directly closes the file at once; "netsh
+	// trace stop" also post-processes the file, which can take minutes on
+	// Windows Server 2016, so it runs only after the packets are shown.
+	quick, why := packetNetshQuickStop(etl)
+	packetNetshQuickStopNote = why
+	if !quick {
+		_ = emit(packetCaptureMessage{Version: 1, Type: "status", Note: "Stopping Windows network tracing. This can take up to a minute."})
+		if e = stop(); e != nil {
+			return e
+		}
 	}
+	_ = emit(packetCaptureMessage{Version: 1, Type: "status", Note: "Reading the recorded packets."})
 	assembler := &ndisCapAssembler{Interfaces: chosen, Names: names}
 	records := []capture.Record{}
 	total := 0
@@ -204,7 +213,107 @@ func packetCaptureNetsh(ctx context.Context, o capture.Options, emit func(packet
 	}); e != nil {
 		return e
 	}
-	return packetEmitRecords(records, assembler.Lost, emit)
+	count := len(records)
+	if e = packetEmitRecords(records, assembler.Lost, emit); e != nil {
+		return e
+	}
+	if quick {
+		_ = emit(packetCaptureMessage{Version: 1, Type: "status", Note: fmt.Sprintf("Read %s. Windows is still closing its network trace; the packets can be used now.", packetCountText(count))})
+		// netsh keeps its own record of the trace; let it end the trace it
+		// still names. A trace that no longer names our file is not ours.
+		if mine, e := packetNetshOwns(context.Background(), etl); e == nil && mine {
+			cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			_, _ = packetNetshRun(cleanup, 3*time.Minute, "trace", "stop")
+			cancel()
+		}
+		owned = false
+	}
+	_ = emit(packetCaptureMessage{Version: 1, Type: "status", Note: "Read " + packetCountText(count) + " from the Windows network trace."})
+	return nil
+}
+
+func packetCountText(n int) string {
+	if n == 1 {
+		return "1 packet"
+	}
+	return packetGroupDigits(n) + " packets"
+}
+
+func packetGroupDigits(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+var (
+	etwControlTrace   = etwAdvapi.NewProc("ControlTraceW")
+	etwQueryAllTraces = etwAdvapi.NewProc("QueryAllTracesW")
+)
+
+// packetNetshQuickStop stops the trace session that writes etl (the one
+// "netsh trace start" created; its name differs between Windows versions)
+// through the event trace API. It reports whether it stopped it (and otherwise
+// why not); the caller then stops the trace with netsh.
+func packetNetshQuickStop(etl string) (bool, string) {
+	if e := etwQueryAllTraces.Find(); e != nil {
+		return false, e.Error()
+	}
+	if e := etwControlTrace.Find(); e != nil {
+		return false, e.Error()
+	}
+	const most = 64
+	queries := make([]*etwTraceQuery, most)
+	pointers := make([]uintptr, most)
+	for i := range queries {
+		queries[i] = newETWTraceQuery()
+		pointers[i] = uintptr(unsafe.Pointer(queries[i]))
+	}
+	var count uint32
+	status, _, _ := etwQueryAllTraces.Call(uintptr(unsafe.Pointer(&pointers[0])), most, uintptr(unsafe.Pointer(&count)))
+	runtime.KeepAlive(queries)
+	if status != 0 && status != 234 { // ERROR_MORE_DATA still fills the first entries
+		return false, fmt.Sprintf("list trace sessions: error %d", status)
+	}
+	sessions := []string{}
+	for i := 0; i < int(count) && i < most; i++ {
+		name := syscall.UTF16ToString(queries[i].LoggerName[:])
+		file := syscall.UTF16ToString(queries[i].LogFile[:])
+		if !packetSameFile(file, etl) {
+			sessions = append(sessions, name)
+			continue
+		}
+		logger, e := syscall.UTF16PtrFromString(name)
+		if e != nil || name == "" {
+			return false, "the trace session writing the file has no usable name"
+		}
+		q := newETWTraceQuery()
+		if status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(logger)), uintptr(unsafe.Pointer(q)), 1); status != 0 { // EVENT_TRACE_CONTROL_STOP
+			return false, fmt.Sprintf("stop %s: error %d", name, status)
+		}
+		return true, ""
+	}
+	return false, fmt.Sprintf("no trace session writes %q (sessions: %s)", etl, strings.Join(sessions, ", "))
+}
+
+// packetNetshQuickStopNote records why the last direct stop did not happen
+// (hosted check only).
+var packetNetshQuickStopNote string
+
+func packetSameFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) {
+		return true
+	}
+	x, e := os.Stat(a)
+	if e != nil {
+		return false
+	}
+	y, e := os.Stat(b)
+	return e == nil && os.SameFile(x, y)
 }
 
 // packetEmitRecords sends records in batches the helper pipe accepts.
