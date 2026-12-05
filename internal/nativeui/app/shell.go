@@ -6,6 +6,7 @@ package app
 
 import (
 	"math"
+	"sync"
 
 	"networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/engine"
@@ -84,21 +85,39 @@ type Shell struct {
 	// OnTheme switches light and dark (the host also restyles the title bar).
 	OnTheme func()
 	// post runs a function on the window thread; set by the host.
-	post func(func())
+	postMu  sync.Mutex
+	post    func(func())
+	waiting []func()
 }
 
 // SetPost connects the shell to its window's thread (win32.Window.Post).
-func (s *Shell) SetPost(fn func(func())) { s.post = fn }
+// Functions posted before it (pages built before the window existed) are
+// handed to it in order.
+func (s *Shell) SetPost(fn func(func())) {
+	s.postMu.Lock()
+	s.post = fn
+	waiting := s.waiting
+	s.waiting = nil
+	s.postMu.Unlock()
+	for _, w := range waiting {
+		fn(w)
+	}
+}
 
 // Post runs fn on the window thread and repaints. Safe from any goroutine:
 // engine calls run in goroutines and hand their results back through Post
-// before touching widgets. Without a host (tests) fn runs at once.
+// before touching widgets. Until SetPost connects a window, fn waits; it
+// never runs on the calling goroutine.
 func (s *Shell) Post(fn func()) {
-	if s.post == nil {
-		fn()
+	s.postMu.Lock()
+	post := s.post
+	if post == nil {
+		s.waiting = append(s.waiting, fn)
+		s.postMu.Unlock()
 		return
 	}
-	s.post(fn)
+	s.postMu.Unlock()
+	post(fn)
 }
 
 // Go runs work off the window thread, then done with its result on it.
