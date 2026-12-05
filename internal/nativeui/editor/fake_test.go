@@ -28,6 +28,7 @@ type fakeBackend struct {
 	maps    int
 	tools   int
 	opened  []Identity
+	cmp     *fakeCompare
 }
 
 // fakeJob is a finished background search.

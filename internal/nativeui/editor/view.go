@@ -44,6 +44,8 @@ type View struct {
 	Colors func(t ui.Theme) codeColors
 	// Pressed runs on a press in the text (split view: that pane becomes active).
 	Pressed func()
+	// Decorate returns a comparison's marking of line n (nil: none).
+	Decorate func(d *Document, n int64) *lineDeco
 
 	blink       bool
 	blinkCancel func()
@@ -444,6 +446,9 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.FillRoundRect(ui.Rect{X: r.X + 4, Y: y + lh/2 - 4, W: 8, H: 8}, 4, bookmarkColor(t))
 		}
 		c.Text(f, col, r.X+g-1-gutterPadR-w, y+(lh-ui.LineHeight(f))/2, label)
+	}
+	if v.Decorate != nil {
+		v.paintDecorations(x, c, d, rows, g, tr)
 	}
 	c.PushClip(ui.Rect{X: r.X, Y: r.Y, W: g - 1, H: tr.H})
 	if v.Wrap {

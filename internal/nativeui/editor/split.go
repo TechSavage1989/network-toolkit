@@ -55,6 +55,10 @@ func (g *splitGrid) Event(*ui.Ctx, *ui.Event) bool            { return false }
 func (g *splitGrid) Layout(x *ui.Ctx, r ui.Rect) {
 	g.Bounds = r
 	in := ui.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: r.H - 1}
+	if c := g.e.cmp; c != nil && !c.cmap.Hidden {
+		c.cmap.Layout(x, ui.Rect{X: in.Right() - cmpMapWidth, Y: in.Y, W: cmpMapWidth, H: in.H})
+		in.W -= cmpMapWidth
+	}
 	avail := math.Max(0, in.W-6)
 	lw := math.Round(avail * g.ratio)
 	l, rt := g.e.panes[0].col, g.e.panes[1].col
@@ -64,6 +68,9 @@ func (g *splitGrid) Layout(x *ui.Ctx, r ui.Rect) {
 }
 
 func (g *splitGrid) Paint(x *ui.Ctx, c ui.Canvas) {
+	if g.e.cmp != nil {
+		g.e.cmp.tick()
+	}
 	c.FillRect(ui.Rect{X: g.Bounds.X, Y: g.Bounds.Y, W: g.Bounds.W, H: 1}, x.Theme.Border)
 	c.PushClip(g.Bounds)
 	ui.PaintChildren(x, c, &g.Node)
@@ -168,6 +175,18 @@ func (e *Editor) hookView(v *View) {
 	v.Syntax = e.syntaxSpans
 	v.Colors = e.colors
 	v.Pressed = func() { e.focusPane(v) }
+	v.Decorate = func(d *Document, n int64) *lineDeco {
+		c := e.cmp
+		if c == nil {
+			return nil
+		}
+		for side, p := range e.panes {
+			if p != nil && p.view == v && p.sel == d {
+				return c.decorate(side, n)
+			}
+		}
+		return nil
+	}
 }
 
 // views is every pane's view (settings apply to both).
@@ -239,6 +258,9 @@ func (e *Editor) reconcile() {
 
 // toggleSplit is the toolbar's Split button.
 func (e *Editor) toggleSplit() {
+	if e.cmp != nil {
+		e.closeCompare()
+	}
 	if e.split {
 		e.single()
 		return
@@ -299,11 +321,21 @@ func (e *Editor) placeBody() {
 		p0.col.Children[0], p0.col.Children[1] = e.tabs, e.panes[0].view
 		e.grid.Children = []ui.Widget{p0.col, e.grid.div, e.panes[1].col}
 		e.body.Children = []ui.Widget{e.grid, e.empty}
+		if c := e.cmp; c != nil {
+			e.grid.Children = append(e.grid.Children, c.cmap)
+			e.body.Children = []ui.Widget{c.tools, c.sumRow, e.grid, e.empty}
+		}
 	} else {
 		e.body.Children = []ui.Widget{e.tabs, e.panes[0].view, e.empty}
 	}
 	if b := e.buttons["split"]; b != nil {
-		b.Selected = e.split
+		b.Selected = e.split && e.cmp == nil
+	}
+	if b := e.buttons["compare"]; b != nil {
+		b.Selected = e.cmp != nil
+	}
+	if e.docMap != nil && e.sidebar != nil {
+		e.placeWorkspace()
 	}
 }
 
@@ -330,9 +362,7 @@ func (e *Editor) refreshPanes() {
 			p.state.Text = "Open or create a second document."
 		}
 	}
-}
-
-// compareWith compares two documents (the comparison is not native yet).
-func (e *Editor) compareWith(a, b *Document) {
-	e.setMessage("Compare is not in the native editor yet.", true)
+	if e.cmp != nil {
+		e.cmp.refresh()
+	}
 }

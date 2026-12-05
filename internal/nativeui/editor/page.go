@@ -68,6 +68,8 @@ type Editor struct {
 	side   int
 	groups map[*Document]int
 	grid   *splitGrid
+	// cmp is the comparison while Compare is on.
+	cmp *comparison
 
 	// tools is the Text tools menu, the running tool and its bar.
 	tools toolsState
@@ -123,7 +125,8 @@ func NewEditor(b Backend, post func(func())) *Editor {
 
 // placeWorkspace orders the workspace for the sidebar's dock.
 func (e *Editor) placeWorkspace() {
-	e.docMap.Hidden, e.docMap.resize.Hidden = !e.mapOn, !e.mapOn
+	off := !e.mapOn || e.cmp != nil
+	e.docMap.Hidden, e.docMap.resize.Hidden = off, off
 	if e.sidebar.prefs.Dock == "right" {
 		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap, e.sidebar}
 	} else {
@@ -147,7 +150,7 @@ func (e *Editor) buildToolbar() {
 		save,
 		b("saveAs", "saveAs", "Save as", "Save as", "Save as (Ctrl+Shift+S)", func() { e.Save(true) }),
 		b("reload", "refresh", "Reload", "Reload", "Reload", e.Reload),
-		b("compare", "compare", "Compare documents", "Compare", "Compare documents", e.notYet("Compare")),
+		b("compare", "compare", "Compare documents", "Compare", "Compare documents", e.toggleCompare),
 		b("split", "split", "Split view", "Split", "Split view", e.toggleSplit),
 		rule(),
 		b("undo", "undo", "Undo", "Undo", "Undo (Ctrl+Z)", func() { e.history(false) }),
@@ -741,6 +744,9 @@ func (e *Editor) goLine(d *Document, n int64) {
 func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 	e.x = x
 	if ev.Kind == ui.KeyDown && e.find.key(x, ev) {
+		return true
+	}
+	if e.cmp != nil && e.cmp.key(ev) {
 		return true
 	}
 	if ev.Kind != ui.KeyDown || !ev.Ctrl() || ev.Alt() {

@@ -214,6 +214,9 @@ type Backend interface {
 	// Find reaches /api/editor-views/find (history, pattern checks and the
 	// background searches' status, rows, cancel and release).
 	Find(ctx context.Context, req FindRequest, out any) error
+	// Compare reaches /api/editor-views/buffers/compare (the comparison of
+	// two disk buffers: start, status, locate, page, map, cancel).
+	Compare(ctx context.Context, req CompareRequest, out any) error
 }
 
 // EngineBackend is the Backend over the engine's HTTP routes.
@@ -246,4 +249,8 @@ func (b EngineBackend) Release(ctx context.Context, uid string, lease uint64) er
 
 func (b EngineBackend) Find(ctx context.Context, req FindRequest, out any) error {
 	return b.Client.Post(ctx, "/api/editor-views/find", req, out)
+}
+
+func (b EngineBackend) Compare(ctx context.Context, req CompareRequest, out any) error {
+	return b.Client.Post(ctx, "/api/editor-views/buffers/compare", req, out)
 }
