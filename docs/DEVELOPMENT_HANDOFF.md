@@ -1,3 +1,11 @@
+# v1.21.113 Beta 1 - Native interface
+
+The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
+
+Release channel: `beta` (unchanged).
+
+Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs still use the web interface. README screenshots still show the Classic interface.
+
 # v1.21.111 Beta 1 - Readable interface on 1280×800 screens
 
 Owner report on v1.21.108: at 1280×800 (Windows Server over ScreenConnect) the 65% Automatic Interface size was unreadable; the owner's bar is MobaXterm's clarity at that resolution. Automatic now keeps 100% from a 1280×720 logical work area and scales down in 5% steps only below it, never under 75% (`internal/desktop/ui_scale.go`). Room on small screens should come from denser layouts, not smaller text.

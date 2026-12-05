@@ -112,6 +112,28 @@ func setAppBrowserZoom(zoom float64) { appBrowserZoom.Store(int64(math.Round(zoo
 
 func browserUIZoom() float64 { return float64(appBrowserZoom.Load()) / 1000 }
 
+// nativeInterfaceChosen decides, once at start, whether the Windows main
+// window opens the native interface: NETWORK_TOOLKIT_WINDOW wins, otherwise
+// the saved interfaceMode ("classic" opens today's web interface). A missing
+// or unreadable settings file is the native interface.
+func (a *application) nativeInterfaceChosen() bool {
+	switch windowModeChoice() {
+	case "native":
+		return true
+	case "browser", "webview2":
+		return false
+	}
+	settings, err := readRootSettings(a.sharedSettingsPath())
+	if err != nil || settings == nil || settings.members == nil {
+		return true
+	}
+	var mode string
+	if json.Unmarshal(settings.members["interfaceMode"], &mode) != nil {
+		return true
+	}
+	return mode != "classic"
+}
+
 // savedUIScale reads the page's saved Interface size from the shared settings
 // file. A missing or unreadable file or value is automatic.
 func (a *application) savedUIScale() float64 {

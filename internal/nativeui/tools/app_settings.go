@@ -373,6 +373,14 @@ func (e *env) applyAccent(preview string) {
 	lastCtx.UI.SetTheme(t)
 }
 
+// interfaceMode is the saved choice of the main window's interface.
+func (e *env) interfaceMode() string {
+	if e.app.State.String("interfaceMode", "native") == "classic" {
+		return "classic"
+	}
+	return "native"
+}
+
 func (s *settingsDialog) buildAppearance() {
 	e := s.e
 	theme := ui.NewSelect([]ui.Option{{Value: "dark", Text: "Dark"}, {Value: "light", Text: "Light"}}, e.themeName(), func(v string) {
@@ -386,7 +394,13 @@ func (s *settingsDialog) buildAppearance() {
 	theme.FixedW = 120
 	accent := s.accentPicker()
 	sec := s.sections["appearance"]
-	sec.Children = append(sec.Children, settingRow("Appearance", "Choose a neutral dark or light interface.", theme), accent, s.timeSettings())
+	mode := ui.NewSelect([]ui.Option{{Value: "native", Text: "Native"}, {Value: "classic", Text: "Classic"}}, e.interfaceMode(), func(v string) {
+		e.app.State.Set("interfaceMode", v)
+	})
+	mode.FixedW = 120
+	sec.Children = append(sec.Children, settingRow("Appearance", "Choose a neutral dark or light interface.", theme),
+		settingRow("Interface", "Native draws the app directly with Windows. Classic is the previous screen, which uses WebView2 or a browser window. A change applies the next time Network Toolkit starts.", mode),
+		accent, s.timeSettings())
 }
 
 var accentControls struct {

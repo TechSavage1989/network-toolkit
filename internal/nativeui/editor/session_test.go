@@ -226,6 +226,9 @@ func TestSessionOpenedFileIsActive(t *testing.T) {
 	s := e.startSession(store, nil, nil)
 	defer s.stop()
 	sessionReady(t, l, s)
+	// Kept tabs finish reopening in the background (a slow machine still
+	// had one on its way when the session reported ready).
+	l.pump(t, func() bool { return len(e.docs) == 4 })
 	if len(e.docs) != 4 || e.docs[3] != d || e.active != d {
 		t.Fatalf("active %v, %d tabs", e.active == d, len(e.docs))
 	}

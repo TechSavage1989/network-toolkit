@@ -10,6 +10,10 @@ Profile names, file permissions and connection-removal questions use dialogs ins
 
 The embedded Windows window disables browser dialogs, password suggestions, developer tools and new browser windows. When Windows uses Edge or Chrome because WebView2 is unavailable, or Linux uses a Chromium-family app window, Network Toolkit starts a separate app profile with extensions, translation prompts and web notifications disabled. Operating-system file pickers and authorization prompts remain available. An external browser still owns the close warning that protects unsaved work or live sessions. The Linux default-browser fallback follows that browser's own settings.
 
+## Interface
+
+On Windows the app draws its window directly with Windows, so it opens in its own window everywhere, including Windows Server without WebView2. **App settings → Appearance → Interface** chooses **Native** (the default) or **Classic**, the previous screen, which uses WebView2 or an Edge or Chrome window. A change applies the next time Network Toolkit starts. If the native window cannot open, the Classic screen opens instead.
+
 ## Interface size
 
 ### Own window on Windows Server

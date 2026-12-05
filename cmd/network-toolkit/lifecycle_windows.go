@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -25,10 +26,14 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		if onReady != nil {
 			onReady()
 		}
-		if err := runNativeWindow(ctx, url, sessionToken, stop); err != nil {
-			platform.NotifyFatal("Unable to open Network Toolkit.\n\n" + err.Error())
+		err := runNativeWindow(ctx, url, sessionToken, stop)
+		if err == nil || ctx.Err() != nil {
+			return
 		}
-		return
+		// The native window could not open: show today's interface instead,
+		// and let detached windows follow it.
+		_ = os.Unsetenv("NETWORK_TOOLKIT_WINDOW")
+		onReady = nil
 	}
 	icon := uint16(desktop.IconToolkit)
 	switch title {

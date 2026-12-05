@@ -38,6 +38,7 @@ var AtStart = []string{
 	"resultTimePreferences", "editorFilesPreferences", "transferExplorerSettings", "profiles",
 	"savedResultFilters", "tftpProfiles", "tftpRecent", "transferServerSettings", "tableColumns",
 	"testTabOrder", "overviewLayout", "graphPlotPreferences", "packetMapSettings",
+	"interfaceMode",
 }
 
 func shared() []string { return append(append([]string(nil), Live...), AtStart...) }
@@ -68,7 +69,7 @@ func Full(key string, count int) string {
 var untouched = map[string]string{
 	"terminalProfiles": `[]`, "terminalRecent": `[]`, "terminalSavedManualOrder": `false`,
 	"terminalPromptNames": `[]`, "ftpProfiles": `[]`, "ftpRecent": `[]`, "sftpRecent": `[]`,
-	"sftpVerifiedHostKeys": `{}`, "theme": `"dark"`, "uiScale": `"auto"`, "accentColor": `""`,
+	"sftpVerifiedHostKeys": `{}`, "theme": `"dark"`, "uiScale": `"auto"`, "interfaceMode": `"native"`, "accentColor": `""`,
 	"terminalHighlight": `true`, "terminalFontSize": `13`, "terminalMacroConfirmation": `"always"`,
 	"terminalActiveActionsPosition": `"top"`, "terminalSidebarSide": `"right"`,
 	"terminalSessionConfirmDelete": `true`, "terminalConfirmClose": `true`,
