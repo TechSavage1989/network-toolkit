@@ -42,3 +42,66 @@ func TestShellSwitchesPages(t *testing.T) {
 		t.Fatalf("placeholder title %q", s.title.Text)
 	}
 }
+
+func TestHeadingActionsSitRightAndWrapWhenNarrow(t *testing.T) {
+	var act *nativeui.Fixed
+	Register("actions-page", Page{Title: "Actions", Description: "d", Actions: func(*Shell) nativeui.Widget {
+		act = &nativeui.Fixed{Node: nativeui.Node{FixedW: 200, FixedH: 36}}
+		return act
+	}})
+	s := NewShell(nil, "0.0.0")
+	s.Show("actions-page")
+	x := &nativeui.Ctx{Theme: nativeui.Dark}
+	s.heading.Layout(x, nativeui.Rect{W: 800, H: 80})
+	if act.Bounds.Right() != 800 || act.Bounds.Y != 0 {
+		t.Fatalf("actions at %v", act.Bounds)
+	}
+	s.heading.Layout(x, nativeui.Rect{W: 400, H: 200})
+	if act.Bounds.X != 0 || act.Bounds.Y <= 0 {
+		t.Fatalf("narrow actions at %v", act.Bounds)
+	}
+	s.SetHeading("", "SFTP", "")
+	if s.title.Text != "SFTP" || !s.eyebrow.Hidden {
+		t.Fatal("SetHeading")
+	}
+	s.Show("overview")
+	if s.heading.actions != nil {
+		t.Fatal("actions kept on another page")
+	}
+}
+
+func TestFullBleedPagesUseWorkspacePadding(t *testing.T) {
+	Register("bleed-page", Page{Title: "Bleed", FullBleed: true})
+	s := NewShell(nil, "0.0.0")
+	s.Show("bleed-page")
+	if p := s.content.Style.Padding; p.Top != 8 || p.Left != 10 || p.Right != 10 || p.Bottom != 8 {
+		t.Fatalf("padding %+v", p)
+	}
+	s.Show("overview")
+	if p := s.content.Style.Padding; p.Top != 26 || p.Left != 38 {
+		t.Fatalf("padding %+v", p)
+	}
+}
+
+func TestFullBleedFooterAndPaddingOverride(t *testing.T) {
+	pad := nativeui.Uniform(5)
+	Register("bleed-foot", Page{Title: "F", FullBleed: true, Footer: true, Padding: &pad})
+	s := NewShell(nil, "0.0.0")
+	s.Show("bleed-foot")
+	if s.foot.Hidden || s.content.Style.Padding != pad {
+		t.Fatalf("footer hidden %v padding %+v", s.foot.Hidden, s.content.Style.Padding)
+	}
+}
+
+func TestDiagnosticHeading(t *testing.T) {
+	Register("diag-page", Page{Eyebrow: "E", Title: "Capture", Description: "d", Diagnostic: true})
+	s := NewShell(nil, "0.0.0")
+	s.Show("diag-page")
+	if !s.eyebrow.Hidden || s.title.Size != 21 || s.desc.Size != 11 || s.heading.bottom != 12 {
+		t.Fatal("diagnostic heading")
+	}
+	s.Show("overview")
+	if s.title.Size != 25 || s.heading.bottom != headingBottom {
+		t.Fatal("heading not restored")
+	}
+}
