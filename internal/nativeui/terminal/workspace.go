@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	ui "networktoolkit/internal/nativeui"
@@ -83,6 +84,7 @@ type Workspace struct {
 	credHooked    bool
 	// revisions are the engine's ownership revisions (terminalSessionRevision).
 	revisions   map[string]uint64
+	revMu       sync.Mutex
 	pasteStarts map[string]*pasteStart
 	cons        consoleBar
 	serialUI    serialBar
@@ -103,7 +105,7 @@ func init() {
 func NewWorkspace(s *app.Shell) *Workspace {
 	w := &Workspace{shell: s, sessions: map[string]*session{}, actionBtns: map[string]*btn{}, paneMax: -1, connectPane: -1}
 	w.app = appstate.Of(s.Engine, s.Post)
-	w.api = API{E: s.Engine}
+	w.api = API{E: s.Engine, Rev: w.revision}
 	// Bindings of kind "terminal" (SFTP drags, editor files) carry the
 	// session's ownership revision.
 	app.TerminalRevision = func(id string) uint64 { return w.revision(id) }
@@ -420,6 +422,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		s.view = NewView(w.look(), w.termOptions())
 		s.view.SetColoring(w.coloring(info.Type, s.view.Look()))
 		s.input = NewInput(w.shell.Engine, w.shell.Post, info.ID)
+		s.input.Rev = w.revision
 		s.input.OnChange = func() { w.sync() }
 		id := info.ID
 		s.view.OnInput = func(data, origin string) {
@@ -1139,11 +1142,19 @@ func (w *Workspace) noteOwners(raw json.RawMessage) {
 	if json.Unmarshal(raw, &v) != nil {
 		return
 	}
-	w.revisions = map[string]uint64{}
+	next := map[string]uint64{}
 	for id, o := range v.Owners {
-		w.revisions[id] = o.Revision
+		next[id] = o.Revision
 	}
+	w.revMu.Lock()
+	w.revisions = next
+	w.revMu.Unlock()
 }
 
-// revision is terminalSessionRevision(id): 0 until a session has moved.
-func (w *Workspace) revision(id string) uint64 { return w.revisions[id] }
+// revision is terminalSessionRevision(id): 0 until a session has moved. It
+// is read by requests running off the window thread too.
+func (w *Workspace) revision(id string) uint64 {
+	w.revMu.Lock()
+	defer w.revMu.Unlock()
+	return w.revisions[id]
+}

@@ -190,6 +190,9 @@ type Input struct {
 	Err error
 	// OnChange runs on the window thread when queue state changes.
 	OnChange func()
+	// Rev is the session's ownership revision (API.Rev), read on the
+	// window thread when a send starts.
+	Rev func(id string) uint64
 }
 
 type inputChunk struct {
@@ -256,8 +259,9 @@ func (in *Input) drain() {
 	if first.origin == "pager" {
 		body["origin"] = "pager"
 	}
+	ctx := ownedCtx(context.Background(), in.Rev, in.id)
 	go func() {
-		err := in.engine.Post(context.Background(), "/api/terminals/"+in.id+"/input", body, nil)
+		err := in.engine.Post(ctx, "/api/terminals/"+in.id+"/input", body, nil)
 		in.post(func() {
 			in.sending = false
 			if err != nil {
@@ -274,8 +278,25 @@ func (in *Input) drain() {
 	}()
 }
 
-// API is the engine's terminal routes.
-type API struct{ E *engine.Client }
+// API is the engine's terminal routes. Rev is terminalSessionRevision: the
+// session's ownership revision, sent as X-Terminal-Revision with every
+// change to a session (the page's api() does this for input, resize,
+// control, respond, disconnect, reconnect, rename and remove), so a request
+// from a window that no longer owns the session is refused.
+type API struct {
+	E   *engine.Client
+	Rev func(id string) uint64
+}
+
+// ownedCtx adds the session's ownership revision to ctx.
+func ownedCtx(ctx context.Context, rev func(string) uint64, id string) context.Context {
+	if rev == nil {
+		return ctx
+	}
+	return engine.WithHeader(ctx, "X-Terminal-Revision", strconv.FormatUint(rev(id), 10))
+}
+
+func (a API) owned(ctx context.Context, id string) context.Context { return ownedCtx(ctx, a.Rev, id) }
 
 func (a API) path(id, action string) string {
 	if action == "" {
@@ -303,29 +324,29 @@ func (a API) List(ctx context.Context) ([]SessionInfo, error) {
 }
 
 func (a API) Resize(ctx context.Context, id string, cols, rows int) error {
-	return a.E.Post(ctx, a.path(id, "resize"), map[string]int{"cols": cols, "rows": rows}, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "resize"), map[string]int{"cols": cols, "rows": rows}, nil)
 }
 func (a API) Disconnect(ctx context.Context, id string) error {
-	return a.E.Post(ctx, a.path(id, "disconnect"), map[string]any{}, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "disconnect"), map[string]any{}, nil)
 }
 func (a API) Reconnect(ctx context.Context, id string) (SessionInfo, error) {
 	var out struct {
 		Session SessionInfo `json:"session"`
 	}
-	err := a.E.Post(ctx, a.path(id, "reconnect"), map[string]any{}, &out)
+	err := a.E.Post(a.owned(ctx, id), a.path(id, "reconnect"), map[string]any{}, &out)
 	return out.Session, err
 }
 func (a API) Remove(ctx context.Context, id string) error {
-	return a.E.Do(ctx, "DELETE", a.path(id, ""), nil, nil)
+	return a.E.Do(a.owned(ctx, id), "DELETE", a.path(id, ""), nil, nil)
 }
 func (a API) Respond(ctx context.Context, id string, body PromptReply) error {
-	return a.E.Post(ctx, a.path(id, "respond"), body, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "respond"), body, nil)
 }
 func (a API) Control(ctx context.Context, id string, body map[string]any) error {
-	return a.E.Post(ctx, a.path(id, "control"), body, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "control"), body, nil)
 }
 func (a API) Rename(ctx context.Context, id, label string, clear bool) error {
-	return a.E.Post(ctx, a.path(id, "rename"), map[string]any{"label": label, "clear": clear}, nil)
+	return a.E.Post(a.owned(ctx, id), a.path(id, "rename"), map[string]any{"label": label, "clear": clear}, nil)
 }
 func (a API) LineEnding(ctx context.Context, id, ending string) error {
 	return a.E.Post(ctx, a.path(id, "line-ending"), map[string]any{"lineEnding": ending}, nil)
