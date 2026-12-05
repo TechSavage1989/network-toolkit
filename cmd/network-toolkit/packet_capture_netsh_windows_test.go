@@ -4,10 +4,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,6 +69,9 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	started := make(chan struct{})
 	begun := time.Now()
 	var recordEnd time.Time
+	var sent atomic.Int32
+	var sendMu sync.Mutex
+	sendNote := ""
 	go func() {
 		select {
 		case <-started:
@@ -72,9 +79,23 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 			return
 		}
 		for i := 0; recording.Err() == nil && i < 40; i++ {
-			if c, e := net.DialTimeout("udp", "192.0.2.1:9", time.Second); e == nil {
-				_, _ = c.Write([]byte("network toolkit netsh capture check"))
+			c, e := net.DialTimeout("udp", "192.0.2.1:9", time.Second)
+			if e == nil {
+				if _, e = c.Write([]byte("network toolkit netsh capture check")); e == nil {
+					if sent.Add(1) == 1 {
+						sendMu.Lock()
+						sendNote = "from " + c.LocalAddr().String()
+						sendMu.Unlock()
+					}
+				}
 				_ = c.Close()
+			}
+			if e != nil {
+				sendMu.Lock()
+				if sendNote == "" {
+					sendNote = "first error: " + e.Error()
+				}
+				sendMu.Unlock()
 			}
 			if c, e := net.DialTimeout("tcp", "github.com:443", 2*time.Second); e == nil {
 				_ = c.Close()
@@ -154,6 +175,10 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	}
 	t.Logf("round %d: netsh trace captured %d packets (test packet seen: %v)", round, len(packets), sawTest)
 	if !sawTest {
+		sendMu.Lock()
+		note := sendNote
+		sendMu.Unlock()
+		t.Logf("round %d: %d test packets sent (%s); captured IPv4 traffic: %s", round, sent.Load(), note, packetNetshSummary(packets))
 		t.Fatal("the UDP packet this check sent was not captured")
 	}
 	status, _ := packetNetshRun(context.Background(), 30*time.Second, "trace", "show", "status")
@@ -165,4 +190,34 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	if len(entries) != 0 {
 		t.Fatalf("the capture left %d entries in the temporary folder", len(entries))
 	}
+}
+
+// packetNetshSummary counts captured IPv4 packets by direction, protocol and
+// destination, so a missing test packet can be told apart from a capture of
+// the wrong adapter.
+func packetNetshSummary(packets []capture.Record) string {
+	counts := map[string]int{}
+	other := 0
+	for _, r := range packets {
+		d := r.Data
+		if r.LinkType != 1 || len(d) < 34 || d[12] != 8 || d[13] != 0 {
+			other++
+			continue
+		}
+		key := fmt.Sprintf("%s proto %d %d.%d.%d.%d->%d.%d.%d.%d", r.Direction, d[23], d[26], d[27], d[28], d[29], d[30], d[31], d[32], d[33])
+		counts[key]++
+	}
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return counts[keys[i]] > counts[keys[j]] })
+	if len(keys) > 15 {
+		keys = keys[:15]
+	}
+	parts := []string{}
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s x%d", k, counts[k]))
+	}
+	return fmt.Sprintf("%s; %d not IPv4 over Ethernet", strings.Join(parts, ", "), other)
 }
