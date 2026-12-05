@@ -45,6 +45,9 @@ type ListCol struct {
 	Notes func(row any) (lines []string, bad bool)
 	// Copy adds a copy icon button after the text (value-copy); "" hides it.
 	Copy func(row any) string
+	// CopyAtEnd puts that button at the cell's right edge (value-copy.js on
+	// a td: 22 px, top 6, right 3, the text 28 px short of the edge).
+	CopyAtEnd bool
 }
 
 const listCopyW = 24.0 + 6
@@ -95,6 +98,12 @@ type ListConfig struct {
 	// MaxCellW caps a wrapping cell's content width (td max-width); a
 	// table wider than its box then scrolls sideways.
 	MaxCellW float64
+	// Results is a result table (.auto-fit-results): 6 px cell padding,
+	// the sort label right after the heading.
+	Results bool
+	// Tone is a row's result-filter severity ("good", "bad", "warn",
+	// "info"): an edge in that colour and a 5% tint (result-filters.css).
+	Tone func(row any) string
 }
 
 // listPref is a saved list preference (normalizeListPreference).
@@ -660,9 +669,66 @@ type listTable struct {
 }
 
 const (
-	thH     = 34.0 // 9 + 15 (10 px × 1.5) + 9 + 1 border
 	cellPad = 12.0
+	// The sort button's 29 px minimum makes a sortable heading row 48 px;
+	// a heading without one is 9 + 16.8 (12 px × 1.4) + 9 + 1.
+	thSortH = 48.0
+	thTextH = 35.8
 )
+
+// headFont is result-typography.css: 12 px at 650.
+func headFont(x *ui.Ctx) ui.Font { return x.Theme.SansFont(12, ui.WeightSemibold) }
+
+// sortFont is .sort-indicator: 10 px at 700.
+func sortFont(x *ui.Ctx) ui.Font { return x.Theme.SansFont(10, ui.WeightBold) }
+
+// cellFont is a cell's font: 11 px text, 12 px .mono.
+func cellFont(x *ui.Ctx, c ListCol) ui.Font {
+	if c.Mono {
+		return x.Theme.MonoFont(12, ui.WeightNormal)
+	}
+	return x.Theme.SansFont(11, ui.WeightNormal)
+}
+
+// lineH is a cell line's height: 16.5 (11 px × 1.5), 18 for .mono.
+func lineH(c ListCol) float64 {
+	if c.Mono {
+		return 18
+	}
+	return 16.5
+}
+
+func (t *listTable) thH() float64 {
+	for _, c := range t.cols() {
+		if !c.NoSort && c.Name != "" && c.HeadCheck == nil {
+			return thSortH
+		}
+	}
+	return thTextH
+}
+
+// pad is a cell's side padding; headPad the heading's left and right.
+func (t *listTable) pad() float64 {
+	if t.list.cfg.Results {
+		return 6
+	}
+	return cellPad
+}
+
+func (t *listTable) headPad() (float64, float64) {
+	if t.list.cfg.Results {
+		return 6, 6
+	}
+	return 12, 15
+}
+
+// copyW is what a cell's copy button takes from its text.
+func copyW(c ListCol) float64 {
+	if c.CopyAtEnd {
+		return 22
+	}
+	return listCopyW
+}
 
 func (t *listTable) cols() []ListCol { return t.list.cfg.Columns }
 
@@ -678,16 +744,12 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		tx, _ := c.Button(row)
 		return x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), tx).W + 18 + 2
 	}
-	f := x.Theme.SansFont(11, ui.WeightNormal)
-	if c.Mono {
-		f = x.Theme.MonoFont(11, ui.WeightNormal)
-	}
-	w := x.Measure(f, c.text(row)).W
+	w := x.Measure(cellFont(x, c), c.text(row)).W
 	if c.Icon != nil {
 		w += listIconW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
-		w += listCopyW
+		w += copyW(c)
 	}
 	return w
 }
@@ -701,7 +763,9 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 	cols := t.cols()
 	want := make([]float64, len(cols))
 	least := make([]float64, len(cols))
-	hf := x.Theme.SansFont(10, ui.WeightBold)
+	hf := headFont(x)
+	hl, hr := t.headPad()
+	pad := t.pad()
 	for i, c := range cols {
 		if c.Width > 0 {
 			want[i], least[i] = c.Width, c.Width
@@ -709,8 +773,14 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 		}
 		head := x.Measure(hf, c.Name).W
 		if !c.NoSort && c.Name != "" {
-			head += 8 + x.Measure(x.Theme.SansFont(8, ui.WeightHeavy), "Desc").W
+			gap := 6.0
+			if t.list.cfg.Results {
+				gap = 5
+			}
+			head += gap + x.Measure(sortFont(x), "Desc").W
 		}
+		// The heading's own padding, beyond the cells'.
+		head += hl + hr - 2*pad
 		want[i], least[i] = head, math.Max(head, c.MinW)
 		for _, r := range t.rows {
 			cw := t.cellWidth(x, c, r)
@@ -734,8 +804,8 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 			}
 		}
 		want[i] = math.Max(want[i], least[i])
-		want[i] += 2 * cellPad
-		least[i] += 2 * cellPad
+		want[i] += 2 * pad
+		least[i] += 2 * pad
 	}
 	total, minTotal := 0.0, 0.0
 	for i := range want {
@@ -743,6 +813,12 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 		minTotal += least[i]
 	}
 	t.widths = make([]float64, len(cols))
+	if t.list.cfg.Results {
+		// .auto-fit-results: the table is max-content wide and scrolls
+		// sideways when its box is narrower.
+		copy(t.widths, want)
+		return
+	}
 	switch {
 	case total <= w:
 		for i := range want {
@@ -766,21 +842,19 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 // cellLines wraps a text cell to its column (overflow-wrap:anywhere).
 func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 	c := t.cols()[ci]
-	f := x.Theme.SansFont(11, ui.WeightNormal)
-	if c.Mono {
-		f = x.Theme.MonoFont(11, ui.WeightNormal)
-	}
-	w := t.widths[ci] - 2*cellPad
+	f := cellFont(x, c)
+	w := t.widths[ci] - 2*t.pad()
 	if c.Icon != nil {
 		w -= listIconW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
-		w -= listCopyW
+		w -= copyW(c)
 	}
 	if c.NoWrap {
 		return []string{c.text(row)}
 	}
-	return wrapAnywhere(x, f, c.text(row), w)
+	// The column was sized from the same measure; rounding never wraps it.
+	return wrapAnywhere(x, f, c.text(row), w+0.5)
 }
 
 // noteLines are a Pill cell's notes wrapped to its column.
@@ -791,7 +865,7 @@ func (t *listTable) noteLines(x *ui.Ctx, ci int, row any) []string {
 	f := x.Theme.SansFont(10, ui.WeightNormal)
 	for _, l := range lines {
 		if l != "" {
-			out = append(out, wrapAnywhere(x, f, l, t.widths[ci]-2*cellPad)...)
+			out = append(out, wrapAnywhere(x, f, l, t.widths[ci]-2*t.pad())...)
 		}
 	}
 	return out
@@ -800,16 +874,16 @@ func (t *listTable) noteLines(x *ui.Ctx, ci int, row any) []string {
 // copyRect is the copy button of a Copy cell.
 func (t *listTable) copyRect(x *ui.Ctx, ri, ci int) ui.Rect {
 	col := t.cols()[ci]
-	lines := t.cellLines(x, ci, t.rows[ri])
-	f := x.Theme.SansFont(11, ui.WeightNormal)
-	if col.Mono {
-		f = x.Theme.MonoFont(11, ui.WeightNormal)
+	if col.CopyAtEnd {
+		return ui.Rect{X: t.colX(ci) + t.widths[ci] - 3 - 22, Y: t.rowY[ri] + 6, W: 22, H: 22}
 	}
+	lines := t.cellLines(x, ci, t.rows[ri])
+	f := cellFont(x, col)
 	w := 0.0
 	for _, l := range lines {
 		w = math.Max(w, x.Measure(f, l).W)
 	}
-	return ui.Rect{X: t.colX(ci) + cellPad + w + 6, Y: t.rowY[ri] + 10 + (16.5-24)/2 + 2, W: 24, H: 24}
+	return ui.Rect{X: t.colX(ci) + t.pad() + w + 6, Y: t.rowY[ri] + 10 + (lineH(col)-24)/2 + 2, W: 24, H: 24}
 }
 
 // wrapAnywhere breaks at spaces, and inside a word only when the word alone
@@ -853,7 +927,7 @@ func (t *listTable) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	if math.IsInf(w, 1) {
 		w = 800
 	}
-	h := thH
+	h := t.thH()
 	if len(t.rows) == 0 {
 		h += 26*2 + 16.5
 	} else {
@@ -908,7 +982,7 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 		h := base
 		for ci, c := range t.cols() {
 			if c.Pill == nil && c.Button == nil && c.Check == nil {
-				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*16.5+20)
+				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*lineH(c)+20)
 			}
 			if c.Pill != nil && c.Notes != nil {
 				if n := len(t.noteLines(x, ci, row)); n > 0 {
@@ -931,7 +1005,7 @@ func (t *listTable) Layout(x *ui.Ctx, r ui.Rect) {
 		t.sx = math.Max(0, math.Min(t.sx, t.contentW-r.W))
 	}
 	t.rowY, t.rowH = t.rowY[:0], t.rowH[:0]
-	y := r.Y + thH
+	y := r.Y + t.thH()
 	for _, h := range t.heights(x) {
 		t.rowY = append(t.rowY, y)
 		t.rowH = append(t.rowH, h)
@@ -953,14 +1027,20 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.PushClip(r)
 	defer c.PopClip()
 	defer t.paintHBar(x, c)
-	head := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: thH}
+	thH := t.thH()
+	rowW := r.W
+	if t.list.cfg.Results {
+		rowW = math.Min(r.W, t.contentW-t.sx)
+	}
+	head := ui.Rect{X: r.X, Y: r.Y, W: rowW, H: thH}
 	c.FillRect(head, th.Panel2)
-	c.FillRect(ui.Rect{X: r.X, Y: head.Bottom() - 1, W: r.W, H: 1}, th.Border)
-	hf := th.SansFont(10, ui.WeightBold)
-	sf := th.SansFont(8, ui.WeightNormal)
+	c.FillRect(ui.Rect{X: r.X, Y: head.Bottom() - 1, W: rowW, H: 1}, th.Border)
+	hf := headFont(x)
+	sf := sortFont(x)
+	hl, hr := t.headPad()
 	ptr := x.Pointer()
 	for i, col := range t.cols() {
-		cell := ui.Rect{X: t.colX(i) + cellPad, Y: head.Y, W: t.widths[i] - 2*cellPad, H: head.H - 1}
+		cell := ui.Rect{X: t.colX(i) + hl, Y: head.Y, W: t.widths[i] - hl - hr, H: head.H - 1}
 		tone := th.Muted
 		if !col.NoSort && x.Hovered(t) && cell.Contains(ptr) {
 			tone = th.Accent
@@ -970,19 +1050,31 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 			paintCheck(x, c, ui.Rect{X: cell.X, Y: head.Y + (thH-1-14)/2, W: 14, H: 14}, on)
 			continue
 		}
-		s := ui.TextFits(c, hf, col.Name, cell.W)
-		ui.TextCentered(c, hf, tone, cell.X, cell, s)
-		if !col.NoSort && col.Name != "" {
-			ind, ic := "Sort", th.Faint.WithAlpha(0.65)
-			f := sf
-			if t.pref.Sort == col.ID {
-				ind, ic = "Asc", th.Accent
-				if t.pref.Direction == "desc" {
-					ind = "Desc"
-				}
-				f = th.SansFont(8, ui.WeightHeavy)
+		sortable := !col.NoSort && col.Name != ""
+		ind, ic := "Sort", th.Faint.WithAlpha(0.65)
+		if t.pref.Sort == col.ID {
+			ind, ic = "Asc", th.Accent
+			if t.pref.Direction == "desc" {
+				ind = "Desc"
 			}
-			ui.TextCentered(c, f, ic, cell.X+c.MeasureText(hf, s).W+8, cell, ind)
+		}
+		indW, gap := c.MeasureText(sf, ind).W, 6.0
+		if t.list.cfg.Results {
+			gap = 5
+		}
+		room := cell.W
+		if sortable {
+			room -= gap + indW
+		}
+		s := ui.TextFits(c, hf, col.Name, room)
+		ui.TextCentered(c, hf, tone, cell.X, cell, s)
+		if sortable {
+			at := cell.X + c.MeasureText(hf, s).W + gap
+			if !t.list.cfg.Results {
+				// .resizable-data-table th .table-sort: space-between.
+				at = math.Max(at, cell.Right()-indW)
+			}
+			ui.TextCentered(c, sf, ic, at, cell, ind)
 		}
 	}
 	if len(t.rows) == 0 {
@@ -993,21 +1085,27 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		return
 	}
 	f := th.SansFont(11, ui.WeightNormal)
-	mf := th.MonoFont(11, ui.WeightNormal)
+	mf := th.MonoFont(12, ui.WeightNormal)
 	for ri, row := range t.rows {
-		rr := ui.Rect{X: r.X, Y: t.rowY[ri], W: r.W, H: t.rowH[ri]}
+		rr := ui.Rect{X: r.X, Y: t.rowY[ri], W: rowW, H: t.rowH[ri]}
 		if hr := (ui.Rect{X: rr.X, Y: rr.Y, W: rr.W, H: rr.H + 1}); x.Hovered(t) && hr.Contains(ptr) {
 			c.FillRect(rr, ui.Mix(th.Hover, 0.55, ui.Transparent))
+		}
+		if tone := t.list.cfg.Tone; tone != nil {
+			if col, ok := severityColor(th, tone(row)); ok {
+				c.FillRect(rr, ui.Mix(col, 0.05, th.Panel))
+				c.FillRect(ui.Rect{X: rr.X, Y: rr.Y, W: 3, H: rr.H}, col)
+			}
 		}
 		if sel := t.list.cfg.Selected; sel != nil && sel(row) {
 			c.FillRect(rr, ui.Mix(th.Accent, 0.10, th.Panel))
 			c.FillRect(ui.Rect{X: rr.X, Y: rr.Y, W: 3, H: rr.H}, th.Accent)
 		}
 		if ri < len(t.rows)-1 {
-			c.FillRect(ui.Rect{X: r.X, Y: rr.Bottom(), W: r.W, H: 1}, th.Line)
+			c.FillRect(ui.Rect{X: r.X, Y: rr.Bottom(), W: rowW, H: 1}, th.Line)
 		}
 		for i, col := range t.cols() {
-			cell := ui.Rect{X: t.colX(i) + cellPad, Y: rr.Y + 10, W: t.widths[i] - 2*cellPad, H: rr.H - 20}
+			cell := ui.Rect{X: t.colX(i) + t.pad(), Y: rr.Y + 10, W: t.widths[i] - 2*t.pad(), H: rr.H - 20}
 			switch {
 			case col.Check != nil:
 				on, _ := col.Check(row)
@@ -1049,7 +1147,8 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					tone = th.Muted
 				}
 				tx := cell.X
-				pad := (16.5 - c.MeasureText(font, "Ag").H) / 2
+				lh := lineH(col)
+				pad := (lh - c.MeasureText(font, "Ag").H) / 2
 				if col.Icon != nil {
 					name, muted := col.Icon(row)
 					box := ui.Rect{X: cell.X, Y: cell.Y, W: 26, H: 26}
@@ -1061,15 +1160,29 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					}
 					drawIcon(c, name, ui.Rect{X: box.X + 6, Y: box.Y + 6, W: 14, H: 14}, ic)
 					tx += listIconW
-					pad += (26 - 16.5) / 2
+					pad += (26 - lh) / 2
 				}
 				for li, s := range t.cellLines(x, i, row) {
-					c.Text(font, tone, tx, cell.Y+pad+float64(li)*16.5, s)
+					c.Text(font, tone, tx, cell.Y+pad+float64(li)*lh, s)
 				}
 				if col.Copy != nil && col.Copy(row) != "" {
 					br := t.copyRect(x, ri, i)
+					hot := t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t)
+					if col.CopyAtEnd {
+						// .value-copy-control: muted at 65%, accent on hover.
+						ic := th.Muted.WithAlpha(0.65)
+						if hot {
+							c.FillRoundRect(br, 4, th.AccentBg)
+							c.StrokeRoundRect(br, 4, 1, th.Accent)
+							ic = th.Accent
+						} else if x.Hovered(t) && (ui.Rect{X: t.colX(i), Y: rr.Y, W: t.widths[i], H: rr.H}).Contains(ptr) {
+							ic = th.Muted
+						}
+						drawIcon(c, "copy", ui.Rect{X: br.X + 4.5, Y: br.Y + 4.5, W: 13, H: 13}, ic)
+						continue
+					}
 					ic := th.Muted
-					if t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t) {
+					if hot {
 						c.FillRoundRect(br, 6, th.Hover)
 						ic = th.Text
 					}
@@ -1097,11 +1210,11 @@ func (t *listTable) buttonRect(x *ui.Ctx, ri, ci int) ui.Rect {
 	col := t.cols()[ci]
 	tx, _ := col.Button(t.rows[ri])
 	w := x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), tx).W + 20
-	return ui.Rect{X: t.colX(ci) + cellPad, Y: t.rowY[ri] + 10, W: w, H: 29}
+	return ui.Rect{X: t.colX(ci) + t.pad(), Y: t.rowY[ri] + 10, W: w, H: 29}
 }
 
 func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
-	if p.Y < t.Bounds.Y+thH {
+	if p.Y < t.Bounds.Y+t.thH() {
 		for i := range t.cols() {
 			if p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
 				return -1, i, true
@@ -1255,4 +1368,19 @@ func paintCheck(x *ui.Ctx, c ui.Canvas, r ui.Rect, on bool) {
 	}
 	c.FillRoundRect(r, 3, th.Input)
 	c.StrokeRoundRect(r, 3, 1, th.Faint)
+}
+
+// severityColor is a result-filter row colour (--diag-good, -bad, -warn, -info).
+func severityColor(th ui.Theme, tone string) (ui.Color, bool) {
+	switch tone {
+	case "good":
+		return th.Good, true
+	case "bad":
+		return th.Bad, true
+	case "warn":
+		return th.Warn, true
+	case "info":
+		return th.Accent, true
+	}
+	return ui.Color{}, false
 }

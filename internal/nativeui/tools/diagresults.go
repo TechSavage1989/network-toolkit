@@ -1220,10 +1220,35 @@ func (e *env) resultTable(jd *jobData, name string, cols []ListCol, rows []jv, d
 	for i, r := range rows {
 		all[i] = r
 	}
+	cols = valueCopyColumns(cols)
+	tool := j.Tool
 	cfg := &ListConfig{ID: "job:" + j.ID + ":" + j.Started + ":" + name, View: "result:" + j.Tool + ":" + name, Name: label(name),
 		Columns: cols, Rows: func() []any { return all }, DefaultSort: defSort, DefaultDesc: desc, NoTools: noToolbar,
-		Search: func(r any) string { b, _ := json.Marshal(r); return string(b) }}
+		Search:  func(r any) string { b, _ := json.Marshal(r); return string(b) },
+		Results: true, Tone: func(r any) string { return rowSeverity(r, tool) }}
 	return e.dataList(cfg)
+}
+
+// valueCopyColumns gives each text column of a result table value-copy.js's
+// copy button, for values worth copying.
+func valueCopyColumns(cols []ListCol) []ListCol {
+	out := make([]ListCol, len(cols))
+	for i, c := range cols {
+		if c.Pill == nil && c.Button == nil && c.Check == nil && c.Copy == nil && c.Icon == nil {
+			c := c
+			c.Copy = func(row any) string {
+				if t := c.text(row); valueCopyable(c.Name, t) {
+					return t
+				}
+				return ""
+			}
+			c.CopyAtEnd = true
+			out[i] = c
+			continue
+		}
+		out[i] = c
+	}
+	return out
 }
 
 func snapshotTool(j *appstate.Job) bool {
@@ -1506,14 +1531,48 @@ func (e *env) renderTrace(jd *jobData) []ui.Widget {
 			}
 			return "Not resolved"
 		}},
+		{ID: "status", Name: "Result", Value: func(r any) any { return traceResult(r) }, Pill: func(r any) (string, string) {
+			return severityPill(rowSeverity(r, "trace")), traceResult(r)
+		}},
 		{ID: "rttMs", Name: "RTT", Type: "number", Value: func(r any) any { return hopRTT(r) }, Text: func(r any) string {
 			if v, ok := hopRTT(r).(float64); ok {
 				return num(v, 2) + " ms"
 			}
-			return "No response"
+			return "Not measured"
 		}},
+		{ID: "samples", Name: "Probe results", Value: func(r any) any { return probeResults(r) }, Text: func(r any) string { return probeResults(r) }},
 	}
 	return append(out, e.resultTable(jd, "hops", cols, hops, "hop", false, true))
+}
+
+// traceResult is a hop's Result: Destination, Hop replied for a hop that
+// answered with ttl_expired, else its own status.
+func traceResult(r jv) string {
+	st := fieldStr(r, "status")
+	switch {
+	case field(r, "reached") == true:
+		return "Destination"
+	case fieldStr(r, "address") != "" && st == "ttl_expired":
+		return "Hop replied"
+	case st != "":
+		return st
+	}
+	return "No response"
+}
+
+// probeResults lists each probe: its round trip, or its status.
+func probeResults(r jv) string {
+	a, _ := field(r, "samples").([]jv)
+	var parts []string
+	for _, s := range a {
+		v, ok := numberOf(field(s, "rttMs"))
+		if field(s, "success") == true || ok && v > 0 {
+			parts = append(parts, num(v, 2)+" ms")
+		} else {
+			parts = append(parts, orText(fieldStr(s, "status"), "No response"))
+		}
+	}
+	return strings.Join(parts, " / ")
 }
 
 // hopRTT is the hop's round trip: rttMs, else the best of its probes.

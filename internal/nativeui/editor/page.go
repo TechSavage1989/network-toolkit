@@ -1024,6 +1024,7 @@ func (e *Editor) openMore() {
 			}
 			e.ask(askOptions{title: "Allow unsaved changes to be discarded?", message: "Closing documents or the app without asking may discard unsaved changes. Saved files will not be deleted. Active saves, window moves and failed-save warnings remain protected.", accept: "Allow discard", danger: true}, func(string) { e.askOnClose = false; e.keepPreferences() })
 		}},
+		e.sessionMenuItem(),
 	}
 	ui.OpenMenu(x, b.Bounds, items, 220)
 }

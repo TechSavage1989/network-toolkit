@@ -17,6 +17,8 @@ func init() {
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
 			e.attachFiles(s)
+			// The session keeps its documents before the close question.
+			e.StartSession(s)
 			e.hookShell(s)
 			shellTabDrag(e, s)
 			e.win = newWindowSync(e, s, "")

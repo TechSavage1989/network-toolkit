@@ -151,7 +151,11 @@ func TestOverviewHidesSectionsTheLayoutHides(t *testing.T) {
 	r["/api/state"] = map[string]any{"overviewLayout": map[string]any{"order": []any{"activity"}, "hidden": []any{"publicIP", "stats", "network", "discovery", "adapters"}}}
 	h := newHarness(t, fakeEngine(t, r))
 	h.shell.Show("overview")
-	h.pump(func() bool { return strings.Contains(h.painted(), "192.0.2.10") })
+	// The saved layout can arrive after the first paint of the activity.
+	h.pump(func() bool {
+		p := h.painted()
+		return strings.Contains(p, "192.0.2.10") && !strings.Contains(p, "Public IP")
+	})
 	s := h.painted()
 	if strings.Contains(s, "Public IP") || strings.Contains(s, "Network adapters") || !strings.Contains(s, "Recent activity") {
 		t.Fatalf("hidden sections shown:\n%s", s)
