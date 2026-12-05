@@ -80,7 +80,7 @@ func (b *ColorButton) Paint(x *Ctx, c Canvas) {
 	f := t.MonoFont(11, WeightNormal)
 	tx := chip.Right() + gap
 	TextCentered(c, f, t.Text, tx, r, TextFits(c, f, b.Value, r.Right()-1-padH-tx))
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		c.StrokeRoundRect(r.Inset(Uniform(-3)), 10, 2, t.Text)
 	}
 }
@@ -697,7 +697,7 @@ type swatchButton struct {
 
 func (s *swatchButton) Paint(x *Ctx, c Canvas) {
 	PaintSwatch(x, c, s.Bounds, 5, s.col)
-	if x.Focused(s) {
+	if x.FocusVisible(s) {
 		c.StrokeRoundRect(s.Bounds.Inset(Uniform(-3)), 8, 2, x.Theme.Text)
 	}
 }
@@ -720,7 +720,7 @@ func (b *removeButton) Paint(x *Ctx, c Canvas) {
 	f := t.SansFont(13, WeightNormal)
 	w := c.MeasureText(f, "×").W
 	TextCentered(c, f, t.Text, b.Bounds.X+(b.Bounds.W-w)/2, b.Bounds, "×")
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		c.StrokeRoundRect(b.Bounds.Inset(Uniform(-3)), 7, 2, t.Text)
 	}
 }

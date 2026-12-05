@@ -252,7 +252,7 @@ func (t *Tabs) Paint(x *Ctx, c Canvas) {
 			px += 22
 		}
 		TextCentered(c, f, fg, px, r, it.Text)
-		if active && x.Focused(t) {
+		if active && x.FocusVisible(t) {
 			focusRing(c, x, r, 6)
 		}
 	}

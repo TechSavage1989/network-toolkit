@@ -36,6 +36,11 @@ func (x *Ctx) Invalidate() {
 // Focused reports whether w has keyboard focus.
 func (x *Ctx) Focused(w Widget) bool { return x.UI != nil && x.UI.focus == w }
 
+// FocusVisible reports whether w has focus that came from the keyboard
+// (:focus-visible): true after Tab or another key press, false after a
+// mouse press, so a clicked control shows no focus ring.
+func (x *Ctx) FocusVisible(w Widget) bool { return x.Focused(w) && x.UI.keyboard }
+
 // Hovered reports whether the pointer is over w (or a child of w).
 func (x *Ctx) Hovered(w Widget) bool {
 	if x.UI == nil || x.UI.hover == nil {
@@ -96,7 +101,9 @@ type UI struct {
 	hoverChain map[Widget]bool
 	capture    Widget
 	buttonDown bool
-	lastPos    Point
+	// keyboard is the focus-visible mode: the last interaction was a key.
+	keyboard bool
+	lastPos  Point
 	// Shortcut sees every key before the focused control (app shortcuts).
 	Shortcut func(x *Ctx, e *Event) bool
 
@@ -272,6 +279,7 @@ func (u *UI) Dispatch(e *Event) {
 	case MouseDown:
 		u.hideTooltip()
 		u.buttonDown = true
+		u.keyboard = false
 		if o := u.top(); o != nil && !o.Modal && HitTest(o.Widget, e.Pos) == nil {
 			o.pressedOutside = true
 		}
@@ -307,6 +315,10 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 		}
 	case KeyDown, Char, KeyUp:
+		// As Chromium: a key without Ctrl or Alt makes focus visible.
+		if e.Kind == KeyDown && !e.Ctrl() && !e.Alt() && !isModifierKey(e.Key) {
+			u.keyboard = true
+		}
 		if e.Kind == KeyDown && e.Key == KeyEscape {
 			if o := u.top(); o != nil && o.Dismiss != nil {
 				if u.focus == nil || !u.focus.Event(x, e) {
@@ -498,4 +510,13 @@ func (x *Ctx) Pointer() Point {
 		return Point{-1, -1}
 	}
 	return x.UI.lastPos
+}
+
+// isModifierKey is Shift, Ctrl, Alt and the Windows keys on their own.
+func isModifierKey(k Key) bool {
+	switch k {
+	case 0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5:
+		return true
+	}
+	return false
 }

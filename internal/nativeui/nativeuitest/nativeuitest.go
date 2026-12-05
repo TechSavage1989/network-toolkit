@@ -76,7 +76,7 @@ func family(f ui.Font) string {
 	return `'Segoe UI',system-ui,sans-serif`
 }
 func (s *SVGCanvas) Text(f ui.Font, c ui.Color, x, y float64, t string) {
-	fmt.Fprintf(&s.b, `<text x="%.2f" y="%.2f" font-family="%s" font-size="%.1f" font-weight="%d" fill="%s" xml:space="preserve" dominant-baseline="central"%s>%s</text>`, x, y+ui.LineHeight(f)/2, family(f), f.Size, f.Weight, col(c), s.clipAttr(), html.EscapeString(t))
+	fmt.Fprintf(&s.b, `<text x="%.2f" y="%.2f" font-family="%s" font-size="%.1f" font-weight="%d" fill="%s" xml:space="preserve" dominant-baseline="central"%s%s>%s</text>`, x, y+ui.LineHeight(f)/2, family(f), f.Size, f.Weight, col(c), s.clipAttr(), stretchAttr(f, x), html.EscapeString(t))
 }
 func (s *SVGCanvas) MeasureText(f ui.Font, t string) ui.Size {
 	per := 0.54
@@ -86,7 +86,7 @@ func (s *SVGCanvas) MeasureText(f ui.Font, t string) ui.Size {
 	if f.Weight >= 600 {
 		per += 0.03
 	}
-	return ui.Size{W: float64(len([]rune(t))) * f.Size * per, H: ui.LineHeight(f)}
+	return ui.Size{W: float64(len([]rune(t))) * f.Size * per * f.WidthScale(), H: ui.LineHeight(f)}
 }
 func (s *SVGCanvas) PushClip(r ui.Rect) {
 	if len(s.clips) > 0 {
@@ -180,4 +180,13 @@ func SVG(u *ui.UI, size ui.Size) string {
 	c := &SVGCanvas{}
 	u.Paint(c)
 	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%.0f" height="%.0f">%s</svg>`, size.W, size.H, c.b.String())
+}
+
+// stretchAttr squeezes text about its start as the font's Stretch does.
+func stretchAttr(f ui.Font, x float64) string {
+	st := f.WidthScale()
+	if st == 1 {
+		return ""
+	}
+	return fmt.Sprintf(` transform="translate(%.2f 0) scale(%.3f 1) translate(%.2f 0)"`, x, st, -x)
 }

@@ -117,7 +117,7 @@ func (h *disclosureHead) Paint(x *Ctx, c Canvas) {
 	c.FillPath([][]Point{tri}, col)
 	tx := r.X + d.markerW(f)
 	c.Text(f, col, tx, top, TextFits(c, f, d.Summary, r.Right()-tx))
-	if x.Focused(h) {
+	if x.FocusVisible(h) {
 		tw := math.Min(c.MeasureText(f, d.Summary).W, r.Right()-tx)
 		focusRing(c, x, Rect{r.X, top, tx - r.X + tw, lh}, 3)
 	}

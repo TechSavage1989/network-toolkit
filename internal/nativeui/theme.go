@@ -66,6 +66,17 @@ type Font struct {
 	Size   float64 // CSS pixels
 	Weight int
 	Italic bool
+	// Stretch scales the glyphs horizontally (0 or 1 is normal): the
+	// Document Map squeezes its 3-4 px text to about 0.55.
+	Stretch float64
+}
+
+// WidthScale is Stretch with 0 read as 1.
+func (f Font) WidthScale() float64 {
+	if f.Stretch <= 0 {
+		return 1
+	}
+	return f.Stretch
 }
 
 // Sans returns the theme's interface font at size and weight.
