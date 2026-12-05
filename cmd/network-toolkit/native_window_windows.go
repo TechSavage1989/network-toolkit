@@ -46,6 +46,13 @@ func runNativeWindow(ctx context.Context, url, sessionToken string, stop context
 		Ready: func(w *win32.Window) {
 			window = w
 			shell.SetPost(w.Post)
+			shell.SetExplorerDrag(func() (string, error) {
+				outcome, err := desktop.RunExplorerDrag(ctx, w.HWND(), url, sessionToken, w.ReleasePointer)
+				if outcome != "" {
+					w.EndPointer()
+				}
+				return outcome, err
+			})
 			go func() { <-ctx.Done(); w.Post(w.Close) }()
 		},
 	}, nativeui.ThemeNamed("dark"), shell)

@@ -435,6 +435,28 @@ func (w *Window) mouseUp(button int, p nativeui.Point) {
 	w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseUp, Pos: p, Button: button, Clicks: w.lastClick.count, Mods: mods(), Time: time.Now()})
 }
 
+// ReleasePointer lets the mouse capture go, so a modal loop such as OLE's
+// DoDragDrop can take the gesture over.
+func (w *Window) ReleasePointer() { call(pReleaseCapture) }
+
+// EndPointer ends the interface's own press after another loop took the
+// gesture: the release went there, so every held button gets its MouseUp
+// at the pointer's position.
+func (w *Window) EndPointer() {
+	var pt struct{ X, Y int32 }
+	call(pGetCursorPos, ptr(&pt))
+	call(pScreenToClient, w.hwnd, ptr(&pt))
+	p := nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}
+	for b := 1; b <= 3; b++ {
+		if w.buttons&(1<<b) != 0 {
+			w.buttons &^= 1 << b
+			w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseUp, Pos: p, Button: b, Mods: mods(), Time: time.Now()})
+		}
+	}
+	w.buttons = 0
+	w.Invalidate()
+}
+
 func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	windowsMu.Lock()
 	w := windowsBy[hwnd]

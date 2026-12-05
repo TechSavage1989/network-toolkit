@@ -55,6 +55,7 @@ var (
 	pKillTimer               = user32.NewProc("KillTimer")
 	pGetKeyState             = user32.NewProc("GetKeyState")
 	pScreenToClient          = user32.NewProc("ScreenToClient")
+	pGetCursorPos            = user32.NewProc("GetCursorPos")
 	pGetDpiForWindow         = user32.NewProc("GetDpiForWindow")
 	pSetWindowPos            = user32.NewProc("SetWindowPos")
 	pOpenClipboard           = user32.NewProc("OpenClipboard")

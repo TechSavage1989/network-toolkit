@@ -88,6 +88,8 @@ type Shell struct {
 	postMu  sync.Mutex
 	post    func(func())
 	waiting []func()
+	// explorerDrag is the host's Explorer file drag (SetExplorerDrag).
+	explorerDrag ExplorerDragHost
 }
 
 // SetPost connects the shell to its window's thread (win32.Window.Post).
