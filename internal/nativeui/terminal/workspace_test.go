@@ -7,6 +7,7 @@ import (
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 // nullCanvas measures text like the fallback measurer and draws nothing.
@@ -106,5 +107,35 @@ func TestSafeConfigKeepsTheAutoContinueRule(t *testing.T) {
 	}
 	if err := (Config{Type: "ssh", Host: "ssh://h"}).Validate(false); err == nil {
 		t.Error("URL host accepted")
+	}
+}
+
+// TestPreview renders the page for a look beside the web page
+// (NTK_PREVIEW=<folder> go test -run Preview).
+func TestPreview(t *testing.T) {
+	nativeuitest.LoadIcons(t)
+	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
+		s := app.NewShell(nil, "0.0.0")
+		s.SetPost(func(fn func()) { fn() })
+		h := nativeuitest.NewHost()
+		u := ui.NewUI(theme, h, s)
+		u.Resize(ui.Size{W: 1280, H: 800})
+		s.Show("terminal")
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-empty-"+theme.Name)
+		var w *Workspace
+		ui.Walk(s, func(x ui.Widget) bool {
+			if ws, ok := x.(*Workspace); ok {
+				w = ws
+			}
+			return w == nil
+		})
+		w.apply(&Batch{Sessions: []SessionInfo{
+			{ID: "a", Type: "ssh", Label: "switch-core", Host: "192.0.2.5", Port: 22, State: "connected"},
+			{ID: "b", Type: "ssh", Label: "switch-2", Host: "192.0.2.6", Port: 22, State: "connected"},
+			{ID: "c", Type: "serial", Label: "Console COM3", SerialPort: "COM3", State: "connected"},
+		}, Events: []Event{{SessionID: "a", Type: "output", Data: []byte("\x1b[1;32mswitch-core#\x1b[0m show version\r\nCisco IOS Software, Version 17.9.4\r\nuptime is 12 weeks, 3 days\r\n\x1b[1;32mswitch-core#\x1b[0m ")}}})
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-sessions-"+theme.Name)
 	}
 }

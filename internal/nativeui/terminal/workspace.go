@@ -56,7 +56,7 @@ type Workspace struct {
 	notices     *ui.Box
 	find        *findBar
 	promptSlot  *ui.Box
-	tabs        *tabStrip
+	tabs        *ui.TabStrip
 	stage       *stage
 	console     *ui.Box
 	status      *ui.Label
@@ -134,7 +134,7 @@ func (w *Workspace) build() {
 		_ = w.store().Set("terminalComposerCollapsed", w.composer.Hidden)
 	})
 	w.settingsT = newBtn("Settings", "settings", kindGhost, nil)
-	quick := ui.HBox(5, w.topB, w.bottomB, w.batchB, w.findB, w.copyB, w.pasteB, w.composerT, w.settingsT)
+	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.composerT, w.settingsT)
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
@@ -158,7 +158,7 @@ func (w *Workspace) build() {
 	}
 	w.promptSlot = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 
-	w.tabs = &tabStrip{w: w}
+	w.tabs = w.newTabs()
 	w.stage = &stage{w: w}
 	w.stage.Grow = 1
 	w.stage.Shrink = true
@@ -183,13 +183,13 @@ func (w *Workspace) build() {
 
 func (w *Workspace) buildComposer() *ui.Box {
 	t := func(x *ui.Ctx) ui.Theme { return x.Theme }
-	sendTo := ui.NewSelect([]ui.Option{{Value: "active", Text: "Active terminal"}, {Value: "all", Text: "All terminals"}, {Value: "selected", Text: "Selected terminals"}}, "active", nil)
+	sendTo := ui.NewSelect([]ui.Option{{Value: "active", Text: "Current terminal"}, {Value: "all", Text: "All terminals"}, {Value: "selected", Text: "Selected terminals"}}, "active", nil)
 	sendTo.Small = true
 	sendTo.FixedW = 160
 	recipients := newBtn("View recipients", "", kindDefault, nil)
 	recipients.Weight = ui.WeightMedium
 	count := ui.Text("0 terminals", 10, ui.WeightNormal, ui.ToneMuted)
-	cmd := ui.NewTextField("", nil)
+	cmd := ui.NewTextField("Enter a command", nil)
 	cmd.Mono, cmd.FontSize, cmd.Height = true, 12, 30
 	cmd.Grow = 1
 	cmd.Shrink = true
@@ -224,7 +224,7 @@ func (w *Workspace) sendComposer(f *ui.TextField, run bool) {
 func (w *Workspace) buildActions() *ui.Box {
 	t := func(x *ui.Ctx) ui.Theme { return x.Theme }
 	add := func(id string, b *btn) *btn { w.actionBtns[id] = b; return b }
-	disc := add("disconnect", actionBtn("Disconnect", "power", kindDanger, func() { w.disconnect(w.current()) }))
+	disc := add("disconnect", actionBtn("Disconnect", "stop", kindDanger, func() { w.disconnect(w.current()) }))
 	discMore := add("disconnect-more", actionBtn("", "chevron", kindDanger, func() { w.disconnectMenu() }))
 	discMore.PadH, discMore.IconSize, discMore.Joined = 4, 13, true
 	discMore.Label = "More disconnect actions"
@@ -232,7 +232,7 @@ func (w *Workspace) buildActions() *ui.Box {
 	recMore := add("reconnect-more", actionBtn("", "chevron", kindGhost, func() { w.reconnectMenu() }))
 	recMore.PadH, recMore.IconSize, recMore.Joined = 4, 13, true
 	recMore.Label = "More reconnect actions"
-	sftp := add("sftp", actionBtn("Open SFTP", "sftp", kindGhost, nil))
+	sftp := add("sftp", actionBtn("Open SFTP", "folder", kindGhost, nil))
 	ctrlc := add("ctrlc", actionBtn("Ctrl+C", "", kindGhost, func() { w.sendKey("\x03") }))
 	ctrld := add("ctrld", actionBtn("Ctrl+D", "", kindGhost, func() { w.sendKey("\x04") }))
 	ctrlz := add("ctrlz", actionBtn("Ctrl+Z", "", kindGhost, func() { w.sendKey("\x1a") }))

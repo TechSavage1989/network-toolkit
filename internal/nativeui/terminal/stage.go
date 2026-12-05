@@ -32,163 +32,55 @@ func tabLabels(info SessionInfo) (name, sub string) {
 	return
 }
 
-// tabStrip is #terminalTabs.
-type tabStrip struct {
-	ui.Node
-	w     *Workspace
-	tabs  []tabRect
-	add   ui.Rect
-	press int
-	hover int
-}
-
-type tabRect struct {
-	id                 string
-	r, main, more, cls ui.Rect
-}
-
-const (
-	tabW   = 200.0
-	tabH   = 33.2
-	tabGap = 4.0
-)
-
-func (t *tabStrip) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 42.2} }
-
-func (t *tabStrip) Layout(_ *ui.Ctx, r ui.Rect) {
-	t.Bounds = r
-	t.tabs = t.tabs[:0]
-	x := r.X + 8
-	y := r.Y + 4
-	for _, id := range t.w.order {
-		tr := tabRect{id: id, r: ui.Rect{X: x, Y: y, W: tabW, H: tabH}}
-		tr.main = ui.Rect{X: x, Y: y, W: 153, H: tabH}
-		tr.more = ui.Rect{X: x + 153, Y: y + (tabH-22)/2, W: 22, H: 22}
-		tr.cls = ui.Rect{X: x + 175, Y: tr.more.Y, W: 22, H: 22}
-		t.tabs = append(t.tabs, tr)
-		x += tabW + tabGap
-	}
-	t.add = ui.Rect{X: x, Y: r.Y + (r.H-1-30)/2, W: 30, H: 30}
-}
-
-func (t *tabStrip) Paint(x *ui.Ctx, c ui.Canvas) {
-	th := x.Theme
-	r := t.Bounds
-	c.FillRect(r, th.Side)
-	c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, th.Border)
-	c.PushClip(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H - 1})
-	defer c.PopClip()
-	ptr := x.Pointer()
-	inside := x.Hovered(t)
-	for _, tr := range t.tabs {
-		s := t.w.sessions[tr.id]
-		if s == nil {
-			continue
-		}
-		active := tr.id == t.w.active
-		fg := th.Muted
-		if active {
-			c.FillRoundRect(tr.r, 6, th.AccentBg)
-			fg = th.Accent
-		} else if inside && tr.r.Contains(ptr) {
-			c.FillRoundRect(tr.r, 6, th.Hover)
-			fg = th.Text
-		}
-		cy := tr.r.Y + tr.r.H/2
-		paintDot(c, tr.r.X+11, cy+0.6, stateColor(th, s.info.State))
-		name, sub := tabLabels(s.info)
-		weight := ui.WeightNormal
-		if active {
-			weight = ui.WeightBold
-		}
-		nf := th.SansFont(11, weight)
-		sf := th.SansFont(10, ui.WeightNormal)
-		badge := ProtocolLabel(s.info.Type)
-		bw := math.Ceil(c.MeasureText(th.SansFont(9, ui.WeightSemibold), badge).W) + 10
-		textX := tr.r.X + 21
-		avail := tr.main.Right() - 8 - bw - 6.4 - textX
-		if s.info.Elevated {
-			avail -= 40
-		}
-		if s.info.Prompt != nil {
-			avail -= 20
-		}
-		nw := math.Min(avail, math.Max(c.MeasureText(nf, name).W, c.MeasureText(sf, sub).W))
-		if sub != "" {
-			c.Text(nf, fg, textX, tr.r.Y+3+(13.2-ui.LineHeight(nf))/2, ui.TextFits(c, nf, name, nw))
-			c.Text(sf, th.Muted, textX, tr.r.Y+18.2+(12-ui.LineHeight(sf))/2, ui.TextFits(c, sf, sub, nw))
-		} else {
-			ui.TextCentered(c, nf, fg, textX, tr.r, ui.TextFits(c, nf, name, nw))
-		}
-		bx := textX + math.Ceil(nw) + 6.4
-		bx += paintBadge(x, c, bx, cy, badge) + 4
-		if s.info.Elevated {
-			bx += paintBadge(x, c, bx, cy, "Admin") + 4
-		}
-		if s.info.Prompt != nil {
-			ui.Icon(c, "alert", ui.Rect{X: bx, Y: cy - 7, W: 14, H: 14}, th.Warn)
-		}
-		// ⋯ and close.
-		mc := th.Faint
-		if active {
-			mc = th.Muted
-		}
-		for i, b := range []ui.Rect{tr.more, tr.cls} {
-			col := mc
-			if inside && b.Contains(ptr) {
-				bg := th.Hover
-				if active {
-					bg = th.Panel
-				}
-				c.FillRoundRect(b, 5, bg)
-				col = th.Text
+// newTabs is #terminalTabs on the shared strip.
+func (w *Workspace) newTabs() *ui.TabStrip {
+	t := ui.NewTerminalTabStrip(func() []ui.StripTab {
+		out := make([]ui.StripTab, 0, len(w.order))
+		for _, id := range w.order {
+			s := w.sessions[id]
+			name, sub := tabLabels(s.info)
+			it := ui.StripTab{Name: name, Sub: sub, Badges: []string{ProtocolLabel(s.info.Type)}, Alert: s.info.Prompt != nil, Tip: name + "\n" + StatusLabel(s.info.State)}
+			if s.info.Elevated {
+				it.Badges = append(it.Badges, "Admin")
 			}
-			if i == 0 {
-				ui.TextCentered(c, th.SansFont(15, ui.WeightNormal), col, b.X+(b.W-c.MeasureText(th.SansFont(15, ui.WeightNormal), "⋯").W)/2, b, "⋯")
-			} else {
-				ui.Icon(c, "close", ui.Rect{X: b.X + 4, Y: b.Y + 4, W: 14, H: 14}, col)
+			if w.x != nil {
+				it.Dot = stateColor(w.x.Theme, s.info.State)
+			}
+			out = append(out, it)
+		}
+		return out
+	}, func() int {
+		for i, id := range w.order {
+			if id == w.active {
+				return i
 			}
 		}
-	}
-	// .terminal-add
-	bg, border := ui.Transparent, th.Border
-	if inside && t.add.Contains(ptr) {
-		bg, border = th.AccentBg, th.Accent
-	}
-	c.FillRoundRect(t.add, 6, bg)
-	c.StrokeRoundRect(t.add, 6, 1, border)
-	ui.Icon(c, "plus", ui.Rect{X: t.add.X + 7.5, Y: t.add.Y + 7.5, W: 15, H: 15}, th.Accent)
-}
-
-func (t *tabStrip) Event(x *ui.Ctx, e *ui.Event) bool {
-	switch e.Kind {
-	case ui.MouseMove:
-		x.Invalidate()
-		return false
-	case ui.MouseDown:
-		return e.Button == ui.ButtonLeft || e.Button == ui.ButtonMiddle
-	case ui.MouseUp:
-		p := e.Pos
-		if t.add.Contains(p) && e.Button == ui.ButtonLeft {
-			t.w.openConnect("ssh", nil)
-			return true
+		return -1
+	})
+	at := func(i int) string {
+		if i >= 0 && i < len(w.order) {
+			return w.order[i]
 		}
-		for _, tr := range t.tabs {
-			switch {
-			case !tr.r.Contains(p):
-				continue
-			case e.Button == ui.ButtonMiddle || tr.cls.Contains(p):
-				t.w.closeTab(tr.id)
-			case tr.more.Contains(p):
-				t.w.tabMenu(x, tr.id, tr.more)
-			default:
-				t.w.activate(tr.id)
-			}
-			return true
-		}
-		return true
+		return ""
 	}
-	return false
+	t.OnSelect = func(i int) { w.activate(at(i)) }
+	t.OnClose = func(i int) { w.closeTab(at(i)) }
+	t.OnNew = func() { w.openConnect("ssh", nil) }
+	t.OnMenu = func(x *ui.Ctx, i int, p ui.Point) { w.tabMenu(x, at(i), ui.Rect{X: p.X, Y: p.Y}) }
+	t.OnMove = func(from, to int) {
+		if from < 0 || to < 0 || from >= len(w.order) || to >= len(w.order) {
+			return
+		}
+		id := w.order[from]
+		w.order = append(w.order[:from], w.order[from+1:]...)
+		w.order = append(w.order[:to], append([]string{id}, w.order[to:]...)...)
+	}
+	t.OnClickActive = func(x *ui.Ctx, i int) {
+		if s := w.sessions[at(i)]; s != nil {
+			x.Focus(s.view)
+		}
+	}
+	return t
 }
 
 // activate shows a tab and focuses its console.
@@ -255,6 +147,10 @@ func (s *stage) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	c.FillRect(s.Bounds, bg)
 	ui.PaintChildren(x, c, &s.Node)
+	if s.w.current() != nil {
+		// .terminal-pane.active: the pane the toolbar acts on.
+		c.StrokeRoundRect(ui.Rect{X: s.Bounds.X + 1, Y: s.Bounds.Y + 1, W: s.Bounds.W - 2, H: s.Bounds.H - 2}, 2, 2, x.Theme.Accent)
+	}
 }
 func (s *stage) Event(*ui.Ctx, *ui.Event) bool { return false }
 

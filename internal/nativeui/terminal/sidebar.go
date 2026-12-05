@@ -210,7 +210,7 @@ type sidebar struct {
 	scroll    *ui.Scroll
 	content   *ui.Box
 	searchBox *ui.Box
-	confirm   *ui.Checkbox
+	confirm   *check
 	sig       string
 }
 
@@ -226,7 +226,7 @@ func newSidebar(w *Workspace) *sidebar {
 		s.tab = "saved"
 	}
 	tabs := &ui.Box{Axis: ui.AxisColumn, Gap: 3, Align: ui.AlignStretch}
-	for _, t := range [][3]string{{"saved", "Saved", "bookmark"}, {"recent", "Recent", "clock"}, {"macros", "Macros", "bolt"}} {
+	for _, t := range [][3]string{{"saved", "Saved", "bookmark"}, {"recent", "Recent", "clock"}, {"macros", "Macros", "play"}} {
 		id := t[0]
 		b := &railTab{id: id, text: t[1], icon: t[2], s: s}
 		b.Focusable, b.Cursor, b.Label = true, ui.CursorHand, t[1]
@@ -248,7 +248,7 @@ func newSidebar(w *Workspace) *sidebar {
 		return ui.Style{Background: x.Theme.Panel2, Padding: ui.Insets{Top: 4, Bottom: 6}}
 	}
 	s.heading = ui.Text("Saved", 12, ui.WeightHeavy, ui.ToneText)
-	s.search = ui.NewTextField("Search recent and saved sessions", func(string) { s.sig = ""; s.sync() })
+	s.search = ui.NewTextField("Search sessions", func(string) { s.sig = ""; s.sync() })
 	s.search.FontSize = 11
 	s.search.Clear = true
 	s.section = &sectionHead{s: s}
@@ -256,7 +256,7 @@ func newSidebar(w *Workspace) *sidebar {
 	s.scroll = ui.NewScroll(s.rows)
 	s.scroll.Grow = 1
 	s.scroll.Shrink = true
-	s.confirm = ui.NewCheckbox("Confirm before removing Saved or Recent entries", w.store().Bool("terminalSessionConfirmDelete", true), func(v bool) {
+	s.confirm = newCheck("", w.store().Bool("terminalSessionConfirmDelete", true), func(v bool) {
 		_ = w.store().Set("terminalSessionConfirmDelete", v)
 	})
 	pm := newBtn("Password manager", "lock", kindGhost, nil)
@@ -265,7 +265,13 @@ func newSidebar(w *Workspace) *sidebar {
 	hk := newBtn("SSH host keys", "shield", kindGhost, nil)
 	hk.Font, hk.PadV, hk.PadH, hk.H = 10, 3, 6, 26
 	hk.Disabled = true
-	foot := ui.VBox(8, ui.HBox(6, pm, hk), s.confirm, hint("Double-click or press Enter to open. Right-click for more actions."))
+	pmRow, hkRow := ui.HBox(0, pm), ui.HBox(0, hk)
+	confirmText := ui.Text("Confirm before removing Saved or Recent entries", 10, ui.WeightNormal, ui.ToneMuted)
+	confirmText.Wrap = true
+	confirmText.Grow, confirmText.Shrink = 1, true
+	confirmRow := ui.HBox(2, s.confirm, confirmText)
+	confirmRow.Align = ui.AlignStart
+	foot := ui.VBox(8, pmRow, hkRow, confirmRow, hint("Double-click or press Enter to open. Right-click for more actions."))
 	foot.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Uniform(10)}
 	}
