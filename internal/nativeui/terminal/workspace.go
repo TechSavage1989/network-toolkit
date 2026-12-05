@@ -107,9 +107,10 @@ func init() {
 	OpenSFTPTool = app.OpenSFTPSession
 	OpenFTPEntry = app.OpenFTPLibraryEntry
 	app.Register("terminal", app.Page{
-		Title:     "Terminal",
-		FullBleed: true,
-		Build:     func(s *app.Shell) ui.Widget { return NewWorkspace(s) },
+		Title:      "Terminal",
+		FullBleed:  true,
+		OwnHeading: true,
+		Build:      func(s *app.Shell) ui.Widget { return NewWorkspace(s) },
 	})
 }
 
@@ -213,6 +214,11 @@ func (w *Workspace) build() {
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
+	// A narrow window's Show navigation and Search come first
+	// (.terminal-command-start>#mobileMenu); hidden in a wide window.
+	if nav := w.shell.NavSlot(); nav != nil {
+		cmdbar.Children = append([]ui.Widget{nav}, cmdbar.Children...)
+	}
 	w.layoutSel.FixedW = 145
 
 	// Command composer (Command bar).
