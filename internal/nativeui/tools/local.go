@@ -641,6 +641,9 @@ func (c *ipConfigPanel) render() {
 		c.status.Children = []ui.Widget{w}
 		c.status.Style.Padding.Bottom = 8
 	}
+	if b, ok := c.public.w.(*ui.Box); ok {
+		b.Style.Padding.Bottom = 0
+	}
 	kids := []ui.Widget{c.public.w}
 	snap := ipConf.snapshot
 	adapters := c.adapters()
@@ -671,9 +674,7 @@ func (c *ipConfigPanel) render() {
 	case len(adapters) == 0:
 		kids = append(kids, emptyState("server", "No manageable adapters", "Windows did not report an adapter with editable IP settings or available Enable/Disable actions. Reload to check again.", false), c.actions(nil))
 	default:
-		if t := recordedTime(snap.raw); t != "" || true {
-			kids = append(kids, ui.HBox(4, ui.Text("Snapshot recorded ("+timeZoneLabel()+"):", 11, ui.WeightNormal, ui.ToneFaint), ui.Text(timeCell(recordedTime(snap.raw), true), 11, ui.WeightNormal, ui.ToneMuted)))
-		}
+		recorded := ui.HBox(4, ui.Text("Snapshot recorded ("+timeZoneLabel()+"):", 11, ui.WeightNormal, ui.ToneFaint), ui.Text(timeCell(recordedTime(snap.raw), true), 11, ui.WeightNormal, ui.ToneMuted))
 		var opts []ui.Option
 		for _, ad := range adapters {
 			state := ""
@@ -686,8 +687,8 @@ func (c *ipConfigPanel) render() {
 			opts = append(opts, ui.Option{Value: ad.ID, Text: nameDescLabel(ad.Name, ad.Description, ad.ID) + " (" + state + orText(ad.Status, "Unknown link") + ")"})
 		}
 		sel := ui.NewSelect(opts, ipConf.selected, func(v string) { ipConf.selected = v; c.render() })
-		sel.Disabled = ipBusy()
-		picker := ui.VBox(4, fieldLabel("Network adapter", 11), sel, helpLine("Includes disabled adapters that can be enabled. Adapter state is separate from link status; existing IP/DNS settings are preserved."))
+		sel.Disabled, sel.Height = ipBusy(), 31
+		picker := ui.VBox(4, recorded, fieldLabel("Network adapter", 11), sel, helpLine("Includes disabled adapters that can be enabled. Adapter state is separate from link status; existing IP/DNS settings are preserved."))
 		picker.Align = ui.AlignStretch
 		kids = append(kids, picker)
 		if a != nil {
@@ -754,6 +755,7 @@ func (c *ipConfigPanel) current(a *ipAdapter) ui.Widget {
 		{"IPv4 address", join(addrs)}, {"Subnet mask", join(masks)}, {"Gateway", join(a.Gateways)}, {"DNS assignment", dnsAssign},
 		{"DNS servers", join(a.DNSServers)}, {"MAC address", orText(a.MAC, "Not reported")},
 	})
+	grid.Compact = true
 	head := ui.VBox(6, ui.Text("Current configuration", 13, ui.WeightBold, ui.ToneText), ui.HBox(0, pill(st, orText(a.Status, "Unknown"))))
 	return ui.VBox(10, head, grid)
 }
@@ -787,6 +789,7 @@ func (c *ipConfigPanel) editor(a *ipAdapter) ui.Widget {
 		tf.Clear, tf.Height = true, 31
 	}
 	f.dnsMode = ui.NewSelect([]ui.Option{{Value: "automatic", Text: "Automatic"}, {Value: "manual", Text: "Manual"}}, d.DNSMode, func(v string) { d.DNSMode = v; changed() })
+	f.mode.Height, f.dnsMode.Height = 31, 31
 	f.dns = ui.NewTextArea("192.168.1.1\n1.1.1.1", func(v string) { d.DNSText = v; changed() })
 	f.dns.Rows = 3
 	f.dns.SetValue(d.DNSText)

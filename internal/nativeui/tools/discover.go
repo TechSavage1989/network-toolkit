@@ -1566,7 +1566,7 @@ func (w *discoverWorkspace) toolbar(f listPref) ui.Widget {
 	q.FontSize, q.Height, q.Clear = 11, 31, true
 	q.Label = "Filter addresses"
 	qcol := ui.VBox(4, fieldLabel("Filter addresses", 10), q)
-	qcol.Align, qcol.Grow = ui.AlignStretch, 2
+	qcol.Align, qcol.Grow = ui.AlignStretch, 1
 	opts := []ui.Option{{Value: "all", Text: "All outcomes"}, {Value: "responded", Text: "Responded"}, {Value: "finished", Text: "Finished hosts"}}
 	if !w.snap.legacy {
 		opts = append(opts, ui.Option{Value: "no_response", Text: "No response"}, ui.Option{Value: "error", Text: "Probe error"}, ui.Option{Value: "cancelled", Text: "Partial / cancelled"})
@@ -1590,7 +1590,7 @@ func (w *discoverWorkspace) toolbar(f listPref) ui.Widget {
 	})
 	sel.Small = true
 	scol := ui.VBox(4, fieldLabel("Outcome", 10), sel)
-	scol.Align, scol.Grow = ui.AlignStretch, 1
+	scol.Align, scol.FixedW = ui.AlignStretch, 180
 	filters := ui.HBox(8, qcol, scol)
 	filters.Align = ui.AlignEnd
 
@@ -2077,7 +2077,7 @@ func (p *discoverPane) detail() []ui.Widget {
 	if row.s("interface") != "" || row.s("interfaceName") != "" || row.s("interfaceDescription") != "" || field(row.o, "interfaceIndex") != nil {
 		items = append(items, [2]string{"Adapter", recordedInterfaceLabel(row.o)})
 	}
-	identity := kvGridOf(items)
+	identity := e.deviceDataGrid(items, map[string]bool{"IP address": true, "MAC address": true}, false)
 
 	online := e.app.Jobs.Online()
 	connect := func(proto, icon, title string) *xbtn {
@@ -2162,7 +2162,7 @@ func (p *discoverPane) detail() []ui.Widget {
 			mx, _ := numberOf(field(stats, "maxMs"))
 			g = append(g, [2]string{"RTT range", fmtNum(mn) + " to " + fmtNum(mx) + " ms"})
 		}
-		ev = append(ev, kvGridOf(g))
+		ev = append(ev, e.deviceDataGrid(g, nil, true))
 	} else {
 		ev = append(ev, helpLine("No ICMP attempts were recorded for this address."))
 	}
@@ -2258,4 +2258,40 @@ func deviceDetailsText(row *discoverRow, address string) string {
 		lines = append(lines, "Open TCP ports: "+strings.Join(parts, ", "))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// deviceDataGrid is .device-data-grid: two columns of a 9 px muted name over
+// an 11 px value (10 px when compact), with no frame. Values that
+// value-copy.js would offer to copy get the same copy button.
+func (e *env) deviceDataGrid(items [][2]string, mono map[string]bool, compact bool) ui.Widget {
+	g := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 1}}, Gap: 10, RowGap: 11, Start: true}
+	size := 11.0
+	if compact {
+		g.RowGap, g.Gap, size = 8, 8, 10
+	}
+	for _, it := range items {
+		name, value := it[0], orText(it[1], "Not reported")
+		dt := &ui.Label{Text: name, Size: 9, Tone: ui.ToneMuted, LineHeight: 1.45, Wrap: true}
+		dd := &ui.Label{Text: value, Size: size, Mono: mono[name], Tone: ui.ToneText, LineHeight: 1.5, Wrap: true}
+		dd.Grow, dd.Shrink = 1, true
+		var val ui.Widget = dd
+		if valueCopyable(name, value) {
+			v := value
+			cp := ui.NewIconButton("copy", "Copy "+strings.ToLower(name), func() { e.copyText(v) })
+			cp.Plain = true
+			row := ui.HBox(4, dd, cp)
+			row.Align = ui.AlignStart
+			val = row
+		}
+		cell := ui.VBox(4, dt, val)
+		cell.Align = ui.AlignStretch
+		g.Children = append(g.Children, cell)
+	}
+	b := ui.VBox(0, g)
+	b.Align = ui.AlignStretch
+	b.Style.Padding = ui.Insets{Top: 4, Bottom: 4}
+	if compact {
+		b.Style.Padding = ui.Insets{}
+	}
+	return b
 }
