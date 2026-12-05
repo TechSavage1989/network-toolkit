@@ -54,6 +54,7 @@ const (
 	CursorResizeEW
 	CursorResizeNS
 	CursorNotAllowed
+	CursorMove
 )
 
 // measureFixed applies a node's fixed and limit sizes to a measured size.
