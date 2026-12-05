@@ -117,6 +117,20 @@ type graphDock struct {
 	caption  *ui.Label
 	note     *ui.Label
 	divider  *graphDivider
+
+	// The time window shown (nil: the whole capture), Follow latest, and
+	// the navigator's full-capture overview (graph-overview).
+	window    *[2]time.Time
+	follow    bool
+	nav       *capture.Navigator
+	navKey    string
+	navBusy   bool
+	span      *ui.Label
+	zoomIn    *ui.Button
+	zoomOut   *ui.Button
+	followBtn *ui.Button
+	navigator *graphNavigator
+	zoomGroup *ui.Box
 }
 
 func newGraphDock(v *packetsView) *graphDock {
@@ -134,8 +148,25 @@ func newGraphDock(v *packetsView) *graphDock {
 		g.render()
 		v.p.layout()
 	})
+	g.follow = true
+	g.zoomOut = smallBtn("−", "", ui.BtnGhost, func() { g.zoom(0.5, 0.5) })
+	g.zoomOut.Label, g.zoomOut.Tooltip = "Zoom packet graph out", "Zoom out"
+	g.zoomIn = smallBtn("+", "", ui.BtnGhost, func() { g.zoom(2, 0.5) })
+	g.zoomIn.Label, g.zoomIn.Tooltip = "Zoom packet graph in", "Zoom in"
+	fit := smallBtn("Fit", "", ui.BtnGhost, func() { g.fit() })
+	fit.Label, fit.Tooltip = "Fit all retained packet history", "Fit all retained history"
+	g.span = ui.Text("—", 10, ui.WeightNormal, ui.ToneMuted)
+	g.zoomGroup = ui.HBox(2, g.zoomOut, g.span, g.zoomIn, fit)
+	g.zoomGroup.Label = "Packet graph zoom"
+	g.followBtn = smallBtn("Follow latest", "", ui.BtnGhost, func() { g.setFollow(!g.follow) })
+	g.followBtn.Label = "Follow latest"
+	g.followBtn.Tooltip = "Follow the newest matching packet in graph and list without opening Details"
 	head := styled(ui.AxisRow, 6, func(t ui.Theme) ui.Style { return ui.Style{Padding: ui.Sym(2, 9)} },
-		ui.Text("Traffic graph", 11, ui.WeightBold, ui.ToneText), ui.Spacer(), g.collapse)
+		ui.Text("Traffic graph", 11, ui.WeightBold, ui.ToneText), ui.Spacer(), g.zoomGroup, g.followBtn, g.collapse)
+	g.navigator = &graphNavigator{g: g}
+	g.navigator.Focusable = true
+	g.navigator.Label = "Full capture. Drag the outlined window to move through time."
+	g.navigator.Cursor = ui.CursorHand
 	g.chart = &trafficChart{g: g}
 	g.chart.Focusable, g.chart.Cursor = true, ui.CursorHand
 	g.chart.Label = "Packet graph"
@@ -148,7 +179,7 @@ func newGraphDock(v *packetsView) *graphDock {
 	g.divider.Label = "Resize packet graph and packet list"
 	g.divider.Tooltip = "Drag to resize graph area. Arrow keys resize; Home resets."
 	g.divider.Cursor = ui.CursorArrow
-	g.Children = []ui.Widget{g.tiles, head, g.chart, capBox, g.divider}
+	g.Children = []ui.Widget{g.tiles, head, g.chart, g.navigator, capBox, g.divider}
 	g.render()
 	return g
 }
@@ -158,7 +189,15 @@ func (g *graphDock) refresh(force bool) {
 	if p.selected == "" || p.view != "packets" {
 		return
 	}
-	graphQ := p.parameters(true).Encode()
+	g.refreshNavigator()
+	g.applyFollow()
+	gq := p.parameters(true)
+	if g.window != nil {
+		gq.Set("graph_mode", "linear")
+		gq.Set("graph_start", g.window[0].UTC().Format(time.RFC3339Nano))
+		gq.Set("graph_end", g.window[1].UTC().Format(time.RFC3339Nano))
+	}
+	graphQ := gq.Encode()
 	sumQ := p.parameters(false).Encode()
 	key := p.stamp() + "|" + graphQ
 	if !force && g.key == key || g.busy {
@@ -205,7 +244,20 @@ func (g *graphDock) render() {
 		g.collapse.Text = "Collapse graph"
 	}
 	g.collapse.Label = g.collapse.Text
-	g.chart.Hidden, g.divider.Hidden = collapsed, collapsed
+	g.chart.Hidden, g.divider.Hidden, g.navigator.Hidden, g.zoomGroup.Hidden, g.followBtn.Hidden = collapsed, collapsed, collapsed, collapsed, collapsed
+	g.followBtn.Selected = g.follow
+	if start, end, ok := g.full(); ok {
+		s := end.Sub(start)
+		if g.window != nil {
+			s = g.window[1].Sub(g.window[0])
+		}
+		g.span.Text = packetDurationLabel(s.Seconds())
+		g.zoomOut.Disabled = g.window == nil
+		g.zoomIn.Disabled = s <= time.Millisecond
+	} else {
+		g.span.Text = "—"
+		g.zoomOut.Disabled, g.zoomIn.Disabled = true, true
+	}
 	g.caption.Hidden, g.note.Hidden = collapsed, true
 	s := g.summary
 	if s == nil {
@@ -247,6 +299,127 @@ func medianSpan(rows []capture.Bucket) float64 {
 		}
 	}
 	return spans[len(spans)/2]
+}
+
+// full is the whole capture's time range (the navigator's extent).
+func (g *graphDock) full() (time.Time, time.Time, bool) {
+	var a, b *time.Time
+	if g.nav != nil {
+		a, b = g.nav.Start, g.nav.End
+	}
+	if (a == nil || b == nil) && g.stats != nil {
+		a, b = g.stats.Started, g.stats.Finished
+	}
+	if a == nil || b == nil || !b.After(*a) {
+		return time.Time{}, time.Time{}, false
+	}
+	return *a, *b, true
+}
+
+func (g *graphDock) refreshNavigator() {
+	p := g.v.p
+	q := p.parameters(true).Encode()
+	key := p.stamp() + "|" + q
+	if g.navKey == key || g.navBusy {
+		return
+	}
+	g.navBusy = true
+	id := p.selected
+	Go(p.shell, func() (*capture.Navigator, error) {
+		var n capture.Navigator
+		return &n, p.get("/"+id+"/graph-overview?"+q, &n)
+	}, func(n *capture.Navigator, err error) {
+		g.navBusy = false
+		if err != nil || id != p.selected {
+			return
+		}
+		g.nav, g.navKey = n, key
+		g.render()
+		p.layout()
+	})
+}
+
+// applyFollow keeps a zoomed window at the newest packets while following.
+func (g *graphDock) applyFollow() {
+	if !g.follow || g.window == nil {
+		return
+	}
+	_, end, ok := g.full()
+	if !ok {
+		return
+	}
+	span := g.window[1].Sub(g.window[0])
+	g.window = &[2]time.Time{end.Add(-span), end}
+}
+
+// setWindow shows [a, b], clamped to the capture; the whole capture clears it.
+func (g *graphDock) setWindow(a, b time.Time, follow bool) {
+	start, end, ok := g.full()
+	if !ok {
+		return
+	}
+	span := b.Sub(a)
+	if span >= end.Sub(start) {
+		g.window = nil
+	} else {
+		if span < time.Millisecond {
+			span = time.Millisecond
+			b = a.Add(span)
+		}
+		if a.Before(start) {
+			a, b = start, start.Add(span)
+		}
+		if b.After(end) {
+			a, b = end.Add(-span), end
+		}
+		g.window = &[2]time.Time{a, b}
+		follow = follow || !b.Before(end)
+	}
+	g.follow = follow
+	g.render()
+	g.refresh(false)
+	g.v.p.layout()
+}
+
+// zoom scales the window by factor around the share of its width.
+func (g *graphDock) zoom(factor, share float64) {
+	start, end, ok := g.full()
+	if !ok {
+		return
+	}
+	a, b := start, end
+	if g.window != nil {
+		a, b = g.window[0], g.window[1]
+	}
+	span := float64(b.Sub(a))
+	anchor := a.Add(time.Duration(share * span))
+	next := span / factor
+	na := anchor.Add(-time.Duration(share * next))
+	g.setWindow(na, na.Add(time.Duration(next)), g.follow)
+}
+
+func (g *graphDock) fit() {
+	g.window = nil
+	g.render()
+	g.refresh(false)
+	g.v.p.layout()
+}
+
+// setFollow turns Follow latest on (the window and the list go to the
+// newest packets) or off.
+func (g *graphDock) setFollow(on bool) {
+	g.follow = on
+	if on {
+		g.applyFollow()
+		v := g.v
+		if v.total > 0 {
+			v.table.reveal(v.total - 1)
+			v.load(max(0, v.total-packetWindowSize), false, func() {})
+		}
+		g.refresh(false)
+	}
+	g.render()
+	g.v.p.layout()
 }
 
 // Layout gives the chart the saved graph height less the rest of the dock.
@@ -377,7 +550,7 @@ func (c *trafficChart) Paint(x *ui.Ctx, cv ui.Canvas) {
 	}
 }
 
-func clockOnly(t time.Time) string { return t.Local().Format("03:04:05.000 PM") }
+func clockOnly(t time.Time) string { return resultTime(t, false, false) }
 
 func (c *trafficChart) indexAt(p ui.Point) int {
 	rows := c.rows()
@@ -424,6 +597,15 @@ func (c *trafficChart) Event(x *ui.Ctx, e *ui.Event) bool {
 	case ui.MouseDown:
 		x.Focus(c)
 		c.choose(c.indexAt(e.Pos))
+		return true
+	case ui.MouseWheel:
+		pl := c.plot()
+		share := math.Max(0, math.Min(1, (e.Pos.X-pl.X)/pl.W))
+		if e.Wheel > 0 {
+			c.g.zoom(2, share)
+		} else if e.Wheel < 0 {
+			c.g.zoom(0.5, share)
+		}
 		return true
 	case ui.KeyDown:
 		n := len(c.rows())
@@ -509,4 +691,169 @@ func (c *trafficChart) String() string {
 		parts = append(parts, strconv.Itoa(b.Packets))
 	}
 	return fmt.Sprint(strings.Join(parts, ","))
+}
+
+// graphNavigator is the full-capture strip under the graph with the shown
+// window outlined (NetworkToolkitGraphNavigator).
+type graphNavigator struct {
+	ui.Node
+	g       *graphDock
+	drag    bool
+	grab    float64
+	preview *[2]time.Time
+}
+
+func (n *graphNavigator) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 200, H: 34} }
+func (n *graphNavigator) Layout(_ *ui.Ctx, r ui.Rect)      { n.Bounds = r }
+
+func (n *graphNavigator) track() ui.Rect {
+	r := n.Bounds
+	return ui.Rect{X: r.X + chartAxisW, Y: r.Y + 4, W: math.Max(10, r.W-chartAxisW-12), H: math.Max(8, r.H-8)}
+}
+
+func (n *graphNavigator) shown() (time.Time, time.Time, bool) {
+	start, end, ok := n.g.full()
+	if !ok {
+		return start, end, false
+	}
+	if n.preview != nil {
+		return n.preview[0], n.preview[1], true
+	}
+	if n.g.window != nil {
+		return n.g.window[0], n.g.window[1], true
+	}
+	return start, end, true
+}
+
+func (n *graphNavigator) xOf(t time.Time) float64 {
+	start, end, _ := n.g.full()
+	tr := n.track()
+	return tr.X + float64(t.Sub(start))/float64(end.Sub(start))*tr.W
+}
+
+func (n *graphNavigator) timeAt(x float64) time.Time {
+	start, end, _ := n.g.full()
+	tr := n.track()
+	share := math.Max(0, math.Min(1, (x-tr.X)/tr.W))
+	return start.Add(time.Duration(share * float64(end.Sub(start))))
+}
+
+func (n *graphNavigator) Paint(x *ui.Ctx, c ui.Canvas) {
+	th := x.Theme
+	tr := n.track()
+	c.FillRect(tr, th.Panel2)
+	c.StrokeRoundRect(tr, 2, 1, th.Line)
+	f := th.SansFont(9, ui.WeightNormal)
+	c.Text(f, th.Muted, n.Bounds.X+2, tr.Y+tr.H/2-6, "Full")
+	start, end, ok := n.g.full()
+	if !ok {
+		return
+	}
+	if n.g.nav != nil {
+		peak := 0
+		for _, b := range n.g.nav.Bins {
+			peak = max(peak, b.Packets)
+		}
+		if peak > 0 {
+			for _, b := range n.g.nav.Bins {
+				if b.Time == nil || b.EndTime == nil {
+					continue
+				}
+				x0, x1 := n.xOf(*b.Time), n.xOf(*b.EndTime)
+				h := float64(b.Packets) / float64(peak) * (tr.H - 2)
+				color := th.Accent.WithAlpha(150)
+				if level := bucketSeverity(b, "any"); level != "normal" {
+					color = n.g.v.p.prefs.color(level)
+				}
+				c.FillRect(ui.Rect{X: x0, Y: tr.Bottom() - 1 - h, W: math.Max(1, x1-x0), H: h}, color)
+			}
+		}
+	}
+	a, b, _ := n.shown()
+	if a.Equal(start) && b.Equal(end) && !n.drag {
+		return
+	}
+	box := ui.Rect{X: n.xOf(a), Y: tr.Y, W: math.Max(4, n.xOf(b)-n.xOf(a)), H: tr.H}
+	c.FillRect(box, th.Accent.WithAlpha(40))
+	c.StrokeRoundRect(box, 2, 1.5, th.Accent)
+	if x.Focused(n) {
+		c.StrokeRoundRect(n.Bounds, 3, 2, th.Accent)
+	}
+}
+
+func (n *graphNavigator) move(a time.Time, span time.Duration) {
+	start, end, _ := n.g.full()
+	if a.Before(start) {
+		a = start
+	}
+	if a.Add(span).After(end) {
+		a = end.Add(-span)
+	}
+	n.preview = &[2]time.Time{a, a.Add(span)}
+}
+
+func (n *graphNavigator) commit() {
+	if n.preview == nil {
+		return
+	}
+	w := *n.preview
+	n.preview = nil
+	_, end, _ := n.g.full()
+	n.g.setWindow(w[0], w[1], !w[1].Before(end))
+}
+
+func (n *graphNavigator) Event(x *ui.Ctx, e *ui.Event) bool {
+	if _, _, ok := n.g.full(); !ok {
+		return false
+	}
+	switch e.Kind {
+	case ui.MouseDown:
+		x.Focus(n)
+		a, b, _ := n.shown()
+		span := b.Sub(a)
+		x0, x1 := n.xOf(a), n.xOf(b)
+		if e.Pos.X < x0 || e.Pos.X > x1 {
+			// A press outside the window centres it there.
+			n.move(n.timeAt(e.Pos.X).Add(-span/2), span)
+			a, _, _ = n.shown()
+			x0 = n.xOf(a)
+		}
+		n.drag, n.grab = true, e.Pos.X-x0
+		x.Capture(n)
+		x.Invalidate()
+		return true
+	case ui.MouseMove:
+		if n.drag {
+			a, b, _ := n.shown()
+			n.move(n.timeAt(e.Pos.X-n.grab), b.Sub(a))
+			x.Invalidate()
+		}
+		return true
+	case ui.MouseUp:
+		if n.drag {
+			n.drag = false
+			n.commit()
+		}
+		return true
+	case ui.KeyDown:
+		a, b, _ := n.shown()
+		span := b.Sub(a)
+		switch e.Key {
+		case ui.KeyArrowLeft:
+			n.move(a.Add(-span/4), span)
+		case ui.KeyArrowRight:
+			n.move(a.Add(span/4), span)
+		case ui.KeyHome:
+			start, _, _ := n.g.full()
+			n.move(start, span)
+		case ui.KeyEnd:
+			_, end, _ := n.g.full()
+			n.move(end.Add(-span), span)
+		default:
+			return false
+		}
+		n.commit()
+		return true
+	}
+	return false
 }

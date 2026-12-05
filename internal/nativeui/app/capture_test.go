@@ -46,7 +46,7 @@ func (h *testHost) Measurer() ui.Canvas                    { return h.c }
 func (h *testHost) Close()                                 {}
 
 // fakeCaptureEngine answers the packet capture routes with one finished capture.
-func fakeCaptureEngine(t *testing.T) (*httptest.Server, *[]string) {
+func fakeCaptureEngine(t *testing.T) (*httptest.Server, func() []string) {
 	var mu sync.Mutex
 	var seen []string
 	started := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
@@ -95,6 +95,9 @@ func fakeCaptureEngine(t *testing.T) (*httptest.Server, *[]string) {
 			write(w, map[string]any{"capture": info, "total": len(shown), "offset": 0, "packets": shown, "locateIndex": locate})
 		case strings.HasPrefix(path, "/c1/packet/"):
 			write(w, map[string]any{"packet": packets[2], "layers": []capture.Layer{{Name: "Ethernet II", Length: 14, Fields: []capture.Field{{Name: "Source", Value: "02:00:00:00:00:01", Offset: 6, Length: 6}}}}, "data": []byte{0x02, 0, 0, 0, 0, 1, 0x41, 0x42}})
+		case strings.HasPrefix(path, "/c1/graph-overview"):
+			end2 := started.Add(2 * time.Millisecond)
+			write(w, map[string]any{"start": started, "end": end2, "timed": 3, "bins": []map[string]any{{"time": started, "endTime": end2, "packets": 3}}})
 		case strings.HasPrefix(path, "/c1/overview"):
 			write(w, map[string]any{"packetMarks": "!!R", "interesting": 1, "counts": map[string]int{"note": 1},
 				"signals": []map[string]any{{"id": "reset", "severity": "note", "title": "TCP reset", "explanation": "The device refused the connection.", "count": 1, "number": 3, "index": 2}}})
@@ -112,7 +115,7 @@ func fakeCaptureEngine(t *testing.T) (*httptest.Server, *[]string) {
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return srv, &seen
+	return srv, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), seen...) }
 }
 
 // pageHarness runs posted functions on the test goroutine, as the window
@@ -124,11 +127,12 @@ type pageHarness struct {
 	ui    *ui.UI
 	host  *testHost
 	queue chan func()
+	seen  func() []string
 }
 
 func newPageHarness(t *testing.T) *pageHarness {
-	srv, _ := fakeCaptureEngine(t)
-	h := &pageHarness{t: t, queue: make(chan func(), 256)}
+	srv, seen := fakeCaptureEngine(t)
+	h := &pageHarness{t: t, queue: make(chan func(), 256), seen: seen}
 	h.shell = NewShell(engine.New(srv.URL, "token"), "0.0.0")
 	h.shell.SetPost(func(fn func()) { h.queue <- fn })
 	h.shell.Active = "capture"
@@ -301,5 +305,60 @@ func TestCapturePreferenceLimits(t *testing.T) {
 	}
 	if packetDurationLabel(.001) != "1 ms" || packetDurationLabel(90) != "1.5 min" {
 		t.Errorf("duration labels %q %q", packetDurationLabel(.001), packetDurationLabel(90))
+	}
+}
+
+func TestCaptureGraphZoomNavigatorAndFollow(t *testing.T) {
+	h := newPageHarness(t)
+	h.settle("the review", func() bool { return h.page.report != nil })
+	h.page.setView("packets")
+	g := h.page.packets.graph
+	h.settle("navigator", func() bool { return g.nav != nil && g.stats != nil })
+	if g.window != nil || !g.zoomOut.Disabled || g.span.Text != "2 ms" {
+		t.Fatalf("whole capture: window %v span %q", g.window, g.span.Text)
+	}
+	g.zoomIn.OnClick()
+	if g.window == nil || g.window[1].Sub(g.window[0]) != time.Millisecond || g.span.Text != "1 ms" {
+		t.Fatalf("zoom in: %v %q", g.window, g.span.Text)
+	}
+	// Following keeps the window at the newest packets.
+	_, end, _ := g.full()
+	if !g.window[1].Equal(end) || !g.followBtn.Selected {
+		t.Error("a zoomed, following window is not at the newest packets")
+	}
+	h.settle("windowed graph", func() bool { return !g.busy })
+	// Moving the navigator to the start stops following.
+	g.navigator.Event(nil, &ui.Event{Kind: ui.KeyDown, Key: ui.KeyHome})
+	start, _, _ := g.full()
+	if !g.window[0].Equal(start) || g.follow || g.followBtn.Selected {
+		t.Errorf("Home in the navigator: window %v follow %v", g.window, g.follow)
+	}
+	if !strings.Contains(strings.Join(h.seen(), "\n"), "graph_start=") {
+		t.Error("the windowed graph was not requested with its range")
+	}
+	g.followBtn.OnClick()
+	if !g.follow || !g.window[1].Equal(end) {
+		t.Error("Follow latest did not return to the newest packets")
+	}
+	g.zoomOut.OnClick()
+	if g.window != nil {
+		t.Error("zooming out to the whole capture keeps a window")
+	}
+}
+
+func TestResultTimePreferences(t *testing.T) {
+	defer setResultTimePreferences(nil)
+	at := time.Date(2026, 12, 5, 13, 4, 5, 6e6, time.UTC)
+	setResultTimePreferences([]byte(`{"hourFormat":"24","zoneMode":"utc"}`))
+	if got := packetClock(at); got != "12/05/2026, 13:04:05.006" || zoneLabel() != "UTC" {
+		t.Errorf("24-hour UTC: %q %q", got, zoneLabel())
+	}
+	setResultTimePreferences([]byte(`{"zoneMode":"named","timeZone":"Asia/Tokyo"}`))
+	if got := packetClock(at); got != "12/05/2026, 10:04:05.006 PM" || zoneLabel() != "Asia/Tokyo" {
+		t.Errorf("named zone: %q %q", got, zoneLabel())
+	}
+	setResultTimePreferences([]byte(`{"zoneMode":"named","timeZone":"Not/AZone"}`))
+	if zoneLabel() != "local" {
+		t.Errorf("an unknown zone is %q, want local", zoneLabel())
 	}
 }
