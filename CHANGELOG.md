@@ -1,7 +1,13 @@
-## 1.21.110 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+## 1.21.111 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
 
 - Owner report on v1.21.109 (TOBDC1): **Open in its own window** still stopped with 0x800B0109. The installer's time stamp chains to Microsoft Root Certificate Authority 2010 (Microsoft Time-Stamp PCA 2010), and 1.21.109 looked only at the signer's chain. The installer the program carries is now recognised by its exact bytes on the held file (`webViewIsCarried`) and started without asking this computer's out-of-date certificate list: this program's own signature covers those bytes and the release workflow checked Microsoft's signature on them. A file the user placed, or a download, is still checked by `WinVerifyTrust`; its 0x800B0109 is accepted only when the signer chain and every time stamp chain is trusted or ends in a pinned Microsoft root (Root CA 2010 added), and a refusal now names each chain's status.
 - Checks: `TestWebViewIsCarried`, `TestWebViewChainAcceptable`, `TestWebViewTimeStampChainEndsAtAPinnedRoot`, `TestWebViewPinnedRoots`.
+
+## 1.21.110 Beta 1 - Captured packets appear right after Stop
+
+- Owner report on v1.21.108 (Windows Server 2016, 20,410 packets in about 55 s): "it took a long time to load the packets on screen". The engine loads and decodes that many packets in under half a second; the wait was `netsh trace stop`, which post-processes the ETL file before it returns. `packetNetshQuickStop` now lists the trace sessions with `QueryAllTracesW`, stops the one whose log file is our ETL file with `ControlTraceW` (`packetSameFile`: same path or `os.SameFile`), reads and sends the packets, and only then runs `netsh trace stop` while `netsh trace show status` still names our file, so netsh ends its own record of the trace. Otherwise it stops with netsh as before.
+- The capture's note no longer stays at "Stopping Windows network tracing…": it says "Reading the recorded packets.", then "Read N packets from the Windows network trace."
+- Checks: `TestETWLayouts` (EVENT_TRACE_PROPERTIES layout), `TestPacketNetshTraceCapture` (hosted, now two captures in a row: both must stop directly, and the second start proves netsh was left ready).
 
 ## 1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 

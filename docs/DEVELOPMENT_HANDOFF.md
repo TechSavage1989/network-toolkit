@@ -1,10 +1,18 @@
-# v1.21.110 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+# v1.21.111 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
 
 Owner report on v1.21.109: TOBDC1 still refused the installer's signature (0x800B0109). Its time stamp chains to Microsoft Root Certificate Authority 2010, which 1.21.109 did not consider. The installer the program carries is now recognised by its exact bytes and started without the computer's certificate check; other installer files keep the check, now over the signer and time stamp chains with pinned Microsoft roots.
 
 Release channel: `beta` (unchanged).
 
 Known limits: not yet confirmed on TOBDC1. Microsoft's installer then downloads the runtime itself and could still be refused on a server missing these roots; Setup run as administrator or the offline standalone installer is then the way.
+
+# v1.21.110 Beta 1 - Captured packets appear right after Stop
+
+Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends the trace session that writes our file directly through the event trace API, shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.109 (open PR 239).
+
+Known limits: not yet timed by hand on Windows Server 2016; the hosted check runs on Windows Server 2022. If the session cannot be stopped directly, the slower netsh stop is used as before.
 
 # v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
 

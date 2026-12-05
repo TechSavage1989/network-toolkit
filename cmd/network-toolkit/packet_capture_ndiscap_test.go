@@ -32,6 +32,17 @@ func TestETWLayouts(t *testing.T) {
 	if unsafe.Offsetof(l.ProcessTraceMode) != 28 || unsafe.Offsetof(l.BufferCallback) != 400 || unsafe.Offsetof(l.EventRecordCallback) != 424 || unsafe.Offsetof(l.Context) != 440 {
 		t.Fatal("EVENT_TRACE_LOGFILEW field offsets changed")
 	}
+	var p etwTraceProperties
+	if got := unsafe.Sizeof(p); got != 120 {
+		t.Fatalf("EVENT_TRACE_PROPERTIES is %d bytes, want 120", got)
+	}
+	if unsafe.Offsetof(p.BufferSize) != 48 || unsafe.Offsetof(p.LoggerThreadID) != 104 || unsafe.Offsetof(p.LogFileNameOffset) != 112 || unsafe.Offsetof(p.LoggerNameOffset) != 116 {
+		t.Fatal("EVENT_TRACE_PROPERTIES field offsets changed")
+	}
+	q := newETWTraceQuery()
+	if q.Properties.WnodeBufferSize != 120+4*etwNameChars || q.Properties.LoggerNameOffset != 120 || q.Properties.LogFileNameOffset != 120+2*etwNameChars {
+		t.Fatal("trace query buffer layout changed")
+	}
 }
 
 func ndisFragment(miniport, lower uint32, data []byte) []byte {
