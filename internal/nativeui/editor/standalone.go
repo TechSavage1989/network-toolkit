@@ -7,6 +7,7 @@ import (
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
+	"networktoolkit/internal/nativeui/peersend"
 	"networktoolkit/internal/nativeui/terminal"
 )
 
@@ -40,7 +41,8 @@ func init() {
 		e.win = newWindowSync(e, s, "")
 		e.win.start()
 		e.pollLaunches(s.Engine.Post, nil)
-		e.pollPeer(s.Engine.Get, s.Engine.Post, nil)
+		peersend.Register(s, peersend.Editor, e.peerProvider(peerOwnName))
+		peersend.Start(s, peersend.Editor)
 		return e
 	})
 }

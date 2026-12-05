@@ -9,6 +9,5 @@ Network Toolkit 1.21.115
 
 - The new interface covers the whole main window: every tool, the Terminal, the Text Editor, packet capture, file transfers, settings and updates. Popped-out Terminal and Text Editor windows use it too.
 - The separate Terminal and Text Editor programs open in the new interface too.
-- Send to Text Editor from the separate Terminal program is not in the new interface yet; choose Classic if you need it.
 - If the new window cannot open, the previous screen opens instead.
 - Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

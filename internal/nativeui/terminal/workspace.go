@@ -141,6 +141,7 @@ func NewWorkspace(s *app.Shell) *Workspace {
 		w.dv.view = &vi
 	}
 	w.build()
+	w.registerPeer()
 	if s.Engine != nil {
 		w.feed = NewFeed(s.Engine, s.Post)
 		w.feed.OnBatch = w.apply

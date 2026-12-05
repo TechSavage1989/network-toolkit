@@ -2,6 +2,7 @@ package editor
 
 import (
 	"context"
+	"networktoolkit/internal/nativeui/peersend"
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
@@ -17,6 +18,7 @@ func init() {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
+			peersend.Register(s, peersend.Editor, e.peerProvider("Network Toolkit"))
 			e.attachFiles(s, false)
 			// The session keeps its documents before the close question.
 			e.StartSession(s)

@@ -166,18 +166,21 @@ func (w *Workspace) openEditorSend(req EditorSend) error {
 }
 
 // deliver is deliver(): show the Terminal on the session and paste the text
-// as pasteText does (never an added Enter).
-func (w *Workspace) deliver(s *session, text string) {
+// as pasteText does (never an added Enter). It returns "review" when the
+// paste review shows the text and "sent" otherwise (the report:true
+// outcomes of editor-send-terminal.js).
+func (w *Workspace) deliver(s *session, text string) string {
 	w.shell.Show("terminal")
 	w.showInPane(s.info.ID)
 	w.sync()
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\r"), "\n", "\r")
 	if w.prefs(s).pasteReview && strings.Contains(text, "\r") || len(pasteWarnings(text, w.interaction().PasteWarnings)) > 0 {
 		w.reviewPasteFrom(s, text, false)
-		return
+		return "review"
 	}
 	w.sendPaste(s, text, false)
 	if w.x != nil {
 		w.x.Focus(s.view)
 	}
+	return "sent"
 }
