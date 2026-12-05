@@ -1,3 +1,9 @@
+## 1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
+
+- Owner report on v1.21.108 (Windows Server): **Open in its own window** stopped with "Windows did not accept the signature of MicrosoftEdgeWebview2Setup.exe (code 0x800B0109)". CERT_E_UNTRUSTEDROOT: the installer's chain (Microsoft Code Signing PCA 2024 → Microsoft Root Certificate Authority 2011) ends in a root the server never received, because it cannot reach Windows Update's root list. `webViewSigner` now accepts exactly that answer when the chain Windows built (the signer's `pChainContext`) has one simple chain whose only error is `CERT_TRUST_IS_UNTRUSTED_ROOT` and whose root is one of Microsoft's code signing roots pinned by SHA-256 (`webViewMicrosoftRoots`: Root CA 2011, Identity Verification Root CA 2020); the signer must still be Microsoft Corporation. Every other WinVerifyTrust answer still refuses. Nothing is added to the computer's certificate stores.
+- The notice kept saying the app downloads the installer after a failure; it now names the installer the program carries.
+- Checks: `TestWebViewPinnedRoots` (pins against copies of the roots in testdata/webview-roots and the installer's real chain), `TestWebViewOnlyUntrustedRoot`, and `TestWebViewSignerReadsMicrosoftsSignature`, which now reads the chain context of Microsoft Edge on the hosted runner.
+
 ## 1.21.108 Beta 1 - Own window on Windows Server
 
 - Owner report on v1.21.105: "toolkit should not have to open as edge on server 2016 or 2019". Windows Server never receives the Evergreen WebView2 Runtime (Edge on Windows cannot host WebView2), so `decideBrowserWindow` opened an Edge app window. Setup now carries Microsoft's online installer and runs it silently when neither registration of the runtime exists (`-WebView2Runtime` section, never fatal). The release workflow downloads it from Microsoft's fixed link and refuses it unless Windows reports a valid signature by Microsoft Corporation.

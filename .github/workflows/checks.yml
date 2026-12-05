@@ -794,6 +794,10 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(EditorLaunch(CLI|ReusesRegisteredWorkspace)|StandaloneEditorActivationAndPreferenceIsolation|MainEditorCloseApprovalOptIn)$' -count=1 -v
+      - name: Verify the WebView2 installer signature check against Windows' own answers
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWebView' -count=1 -v
       - name: Verify the DPAPI-protected Terminal instance record and peer send between the standalone apps
         env:
           GOTOOLCHAIN: local
