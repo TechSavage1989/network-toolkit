@@ -58,11 +58,15 @@ type rbView struct {
 	pwLabel     *ui.Label
 	connectBtn  *ui.Button
 	connBox     *ui.Box
+	profilesB   *ui.Button
 
 	// Library (Saved and Recent).
 	libSearch *ui.TextField
 	libList   *ui.Box
 	libFilter string
+
+	// onUpdate follows every update (the Text Editor's panels).
+	onUpdate func()
 }
 
 type clientLayout struct {
@@ -131,7 +135,8 @@ func (v *rbView) key() string {
 
 func newRBView(c *rbClient) *rbView {
 	v := &rbView{c: c, fields: map[string]*ui.TextField{}, sessBtns: map[string]*ui.Button{}, railBtns: map[string]*railButton{}}
-	c.view = v
+	c.views = append(c.views, v)
+	first := len(c.views) == 1
 	v.buildRail()
 	v.buildSidebar()
 	v.buildExplorer()
@@ -170,10 +175,12 @@ func newRBView(c *rbClient) *rbView {
 	v.main = ui.VBox(0, v.explorer, v.actDiv, v.activity)
 	v.Children = []ui.Widget{v.rail, v.sidebar, v.sideDiv, v.main}
 	v.update()
-	c.refreshCredentials()
-	c.refreshSessions()
-	c.load("local", c.local.path, false)
-	c.remote.message = "Connect to a server to browse its files."
+	if first {
+		c.refreshCredentials()
+		c.refreshSessions()
+		c.load("local", c.local.path, false)
+		c.remote.message = "Connect to a server to browse its files."
+	}
 	return v
 }
 
@@ -326,6 +333,7 @@ func (v *rbView) buildConnection() {
 	saveProfile := ui.NewButton("Save profile", "", ui.BtnGhost, func() { v.saveProfile() })
 	saveProfile.Tooltip = "Save this login as a reusable profile"
 	profiles := ui.NewButton("Profiles", "", ui.BtnGhost, func() { v.selectTab("saved", false) })
+	v.profilesB = profiles
 	profiles.Tooltip = "Browse saved profiles"
 	srcRow := ui.HBox(8, v.sourceBtn, saveProfile)
 	for _, w := range srcRow.Children {
@@ -908,7 +916,7 @@ func (v *rbView) buildExplorer() {
 		b.Small = true
 		return b
 	}
-	v.overwrite = ui.NewCheckbox("Overwrite", false, nil)
+	v.overwrite = ui.NewCheckbox("Overwrite", c.overwrite, func(on bool) { c.overwrite = on; c.refreshView() })
 	divider := ui.Separator(true)
 	v.toolbar = ui.HBox(6,
 		btn("Upload", "arrowRight", ui.BtnPrimary, func() { v.transfer("upload") }),
@@ -917,11 +925,21 @@ func (v *rbView) buildExplorer() {
 		btn("New folder", "plus", ui.BtnGhost, func() { v.mkdirDialog() }),
 		btn("Rename / move", "edit", ui.BtnGhost, func() { v.renameDialog() }),
 		btn("Delete", "trash", ui.BtnGhost, func() { v.deleteDialog() }),
+		v.editorBtn(btn("Edit", "edit", ui.BtnGhost, func() {
+			items := c.pane(c.active).chosen()
+			if len(items) == 1 && items[0].Directory {
+				c.load(c.active, items[0].Path, false)
+				return
+			}
+			c.edit(v, c.active, false)
+		})),
+		v.editorBtn(btn("Text Editor", "fileEdit", ui.BtnGhost, func() { c.page.shell.Show("editor") })),
 		btn("Preview", "file", ui.BtnGhost, func() { c.preview() }),
 		btn("Copy path", "copy", ui.BtnGhost, func() { v.copyPaths() }),
 		btn("Copy location", "", ui.BtnGhost, func() { v.copyLocation() }),
 		btn("Copy", "", ui.BtnGhost, func() { v.copyFiles() }),
 		btn("Paste", "", ui.BtnGhost, func() { c.paste() }),
+		v.editorBtn(btn("+ File", "", ui.BtnGhost, func() { c.edit(v, c.active, true) })),
 		btn("Upload files", "", ui.BtnGhost, func() { v.uploadOS() }),
 		v.overwrite,
 	)
@@ -943,6 +961,16 @@ func (v *rbView) buildExplorer() {
 	v.explorer = ui.VBox(6, headPanel, body)
 	v.explorer.Align = ui.AlignStretch
 	v.explorer.Grow = 1
+}
+
+// editorBtn hides a Text Editor button where no editor registered
+// OpenInEditor (nothing visible that does nothing).
+func (v *rbView) editorBtn(b *ui.Button) *ui.Button {
+	b.Hidden = OpenInEditor == nil
+	if b.Text == "Text Editor" {
+		b.Tooltip = "Open the Text Editor in Tools"
+	}
+	return b
 }
 
 func (v *rbView) buildSessionTools() *ui.Box {
@@ -1078,8 +1106,12 @@ func (v *rbView) update() {
 		rows = append(rows, para("No file operations yet.", 11, ui.ToneMuted))
 	}
 	v.actList.Children = rows
+	v.overwrite.Checked = c.overwrite
 	v.panes.update()
 	v.renderSidebar()
+	if v.onUpdate != nil {
+		v.onUpdate()
+	}
 }
 
 // Layout places the rail, the sidebar (either side), the divider and the

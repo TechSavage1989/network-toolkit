@@ -67,8 +67,8 @@ type rbPane struct {
 	loaded   bool
 	request  int
 	message  string
-	list     *fileList
-	pathBox  *ui.TextField
+	lists    []*fileList
+	paths    []*ui.TextField
 	crumbs   *ui.Box
 	count    *ui.Label
 	selNote  *ui.Label
@@ -143,8 +143,10 @@ type rbClient struct {
 	sessions    []rbSession
 	creds       []rbCredential
 	clip        *rbClip
+	overwrite   bool
 
-	view       *rbView
+	view       *rbView   // the File Transfer page's view
+	views      []*rbView // every view showing this client (page, editor panels)
 	settingsUI *ui.Box
 }
 
@@ -253,8 +255,8 @@ func (c *rbClient) setNote(text, kind string) {
 }
 
 func (c *rbClient) refreshView() {
-	if c.view != nil {
-		c.view.update()
+	for _, v := range c.views {
+		v.update()
 	}
 	c.page.layout()
 }
@@ -437,11 +439,11 @@ func (c *rbClient) accept(side string, l rbListing, replace bool) {
 	}
 	p.selected = map[string]bool{}
 	p.anchor, p.cursor = -1, -1
-	if p.list != nil {
-		p.list.offset = 0
+	for _, list := range p.lists {
+		list.offset = 0
 	}
-	if p.pathBox != nil {
-		p.pathBox.SetValue(l.Path)
+	for _, f := range p.paths {
+		f.SetValue(l.Path)
 	}
 	c.remember()
 	c.refreshView()
@@ -547,8 +549,8 @@ func (c *rbClient) connect() {
 		} else {
 			c.setNote("Server verified. File browsing is available.", "success")
 		}
-		if c.view != nil {
-			c.view.syncFields()
+		for _, v := range c.views {
+			v.syncFields()
 		}
 	})
 }
@@ -796,7 +798,7 @@ func (c *rbClient) perform(op rbOp) {
 	if c.busy {
 		return
 	}
-	overwrite := c.view != nil && c.view.overwrite.Checked
+	overwrite := c.overwrite
 	c.busy, c.cancel = true, false
 	c.refreshView()
 	type outcome struct{ completed, failed int }
@@ -1059,8 +1061,8 @@ func (c *rbClient) refreshCredentials() {
 			return
 		}
 		c.creds = list
-		if c.view != nil {
-			c.view.syncCredentials()
+		for _, v := range c.views {
+			v.syncCredentials()
 		}
 	})
 }
@@ -1082,8 +1084,10 @@ func (c *rbClient) refreshSessions() {
 			return
 		}
 		c.sessions = list
+		for _, v := range c.views {
+			v.syncSource()
+		}
 		if c.view != nil {
-			c.view.syncSource()
 			if id := c.autoSession; id != "" {
 				c.autoSession = ""
 				c.view.sourceSel.Value = "session:" + id
