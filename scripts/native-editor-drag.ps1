@@ -55,9 +55,11 @@ function Client-Point($handle,[double]$x,[double]$y,[double]$width,[double]$heig
 # On a desktop that other programs share (the owner's self-hosted runner runs in
 # a signed-in session), another window can cover the drag path. Keep the
 # fixture windows above the rest until the gesture ends (Clear-Raised), and
-# give a covered point a few seconds before failing.
+# give a covered point a few seconds before failing. GitHub's runners keep
+# their own desktop to themselves, so the windows are raised only on a
+# self-hosted runner (RUNNER_ENVIRONMENT).
 $raised=New-Object System.Collections.Generic.List[IntPtr]
-function Raise-Fixture($handle){[void][EditorDragInput]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0053);$raised.Add($handle)}
+function Raise-Fixture($handle){if($env:RUNNER_ENVIRONMENT -ne 'self-hosted'){return};[void][EditorDragInput]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0053);$raised.Add($handle)}
 function Clear-Raised{foreach($handle in $raised){[void][EditorDragInput]::SetWindowPos($handle,[IntPtr](-2),0,0,0,0,0x0013)};$raised.Clear()}
 function Visible-Point($handle,$point){$until=[DateTime]::UtcNow.AddSeconds(3);while([EditorDragInput]::GetAncestor([EditorDragInput]::WindowFromPoint($point),2) -ne $handle){if([DateTime]::UtcNow -ge $until){throw 'Expected fixture point is covered by another HWND'};Start-Sleep -Milliseconds 100}}
 $owner=Fixture-Window $OwnerProcessID $ExecutablePath

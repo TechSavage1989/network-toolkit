@@ -204,14 +204,25 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	if !quick || !strings.HasPrefix(notes[len(notes)-1], "Read ") {
 		t.Fatalf("round %d notes %q", round, notes)
 	}
+	// A broadcast can also come back in (GitHub's Azure runners echo it), so
+	// the check needs one outgoing copy and ignores incoming ones.
 	sawTest := false
+	echoes := 0
 	for _, r := range packets {
-		if strings.Contains(string(r.Data), "network toolkit netsh capture check") {
-			sawTest = true
-			if r.Direction != "out" || r.LinkType != 1 || r.Time.IsZero() {
-				t.Fatalf("test packet %+v", r)
-			}
+		if !strings.Contains(string(r.Data), "network toolkit netsh capture check") {
+			continue
 		}
+		if r.Direction != "out" {
+			echoes++
+			continue
+		}
+		if r.LinkType != 1 || r.Time.IsZero() {
+			t.Fatalf("test packet %+v", r)
+		}
+		sawTest = true
+	}
+	if echoes > 0 {
+		t.Logf("round %d: %d incoming copies of the test packet ignored", round, echoes)
 	}
 	t.Logf("round %d: netsh trace captured %d packets (test packet seen: %v)", round, len(packets), sawTest)
 	if !sawTest {
