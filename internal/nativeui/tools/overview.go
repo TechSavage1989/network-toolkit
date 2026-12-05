@@ -958,7 +958,7 @@ func newPublicIPPanel(e *env) *publicIPPanel {
 	content.Responsive = func(g *Grid, w float64) {
 		g.Cols = []GridCol{{Fr: 0, Min: 32}, {Fr: 0.5, Min: 90}, {Fr: 2}}
 	}
-	content.Children = []ui.Widget{iconTile("dns"), heading, fams}
+	content.Children = []ui.Widget{ui.VBox(0, iconTile("dns")), heading, fams}
 	p.refresh = ui.NewButton("Refresh", "refresh", ui.BtnGhost, func() { p.load(true) })
 	p.refresh.Small = true
 	p.refresh.Tooltip = "Check public IPv4 and IPv6 through ipify again"

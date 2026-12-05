@@ -43,9 +43,9 @@ type utilitiesPage struct {
 
 func newUtilitiesPage(e *env) ui.Widget {
 	p := &utilitiesPage{e: e}
-	p.Axis, p.Align, p.Gap = ui.AxisColumn, ui.AlignStretch, 8
+	p.Axis, p.Align, p.Gap = ui.AxisColumn, ui.AlignStretch, 6
 	p.Grow = 1
-	reset := newXbtn("Reset layout", "refresh", "ghost", 12, 10, 32, func() { (&diagPage{e: e, tool: "subnet"}).resetLayout() })
+	reset := newXbtn("Reset layout", "refresh", "ghost", 12, 10, 30, func() { (&diagPage{e: e, tool: "subnet"}).resetLayout() })
 	reset.Gap = 6
 	p.tabs = ui.HBox(4)
 	p.tabs.StyleFn = func(x *ui.Ctx) ui.Style {

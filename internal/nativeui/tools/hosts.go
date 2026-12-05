@@ -217,10 +217,9 @@ func (h *hostsPage) render() {
 	h.review.Disabled = true
 	title := ui.VBox(2, ui.Text("Hosts file editor", 13, ui.WeightBold, ui.ToneText),
 		&ui.Label{Text: "Manage local hostname mappings and review changes before saving.", Size: 10, Tone: ui.ToneMuted})
-	title.Grow = 1
-	bar := ui.HBox(6, title, h.reload, h.review)
+	bar := ui.HBox(8, title, h.reload, h.review)
 	bar.Align = ui.AlignCenter
-	bar.Style.Padding = ui.Sym(10, 12)
+	bar.Style.Padding = ui.Sym(8, 9)
 
 	h.panel = ui.VBox(0)
 	h.panel.Align = ui.AlignStretch

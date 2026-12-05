@@ -21,7 +21,10 @@ type Select struct {
 	// radius, 11 px text at 6 px and a 12 px arrow (set FixedW for the width).
 	Compact bool
 	// Mono shows the chosen value in the monospace font (the subnet prefix).
-	Mono     bool
+	Mono bool
+	// Height, when set, replaces the 38 px height and keeps the 13 px text
+	// (the local network page's 31 px fields).
+	Height   float64
 	OnChange func(string)
 }
 
@@ -59,6 +62,9 @@ func (s *Select) Measure(x *Ctx, avail Size) Size {
 	h := 38.0
 	if s.Small {
 		h = 30
+	}
+	if s.Height > 0 {
+		h = s.Height
 	}
 	if s.Compact {
 		return Size{math.Ceil(w) + 6 + 20, 26}
