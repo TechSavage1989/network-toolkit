@@ -176,7 +176,8 @@ func (p *reportsPage) listConfig() *ListConfig {
 					p.list.Refresh()
 				}
 			}},
-		{ID: "tool", Name: "Tool", Value: func(r any) any { return jobTitle(r.(*appstate.Job)) }},
+		{ID: "tool", Name: "Tool", Value: func(r any) any { return jobTitle(r.(*appstate.Job)) }, Bold: true,
+			Glyph: func(r any) string { return jobIcon(r.(*appstate.Job).Tool) }},
 		{ID: "target", Name: "Target", Type: "ip", Mono: true, Value: func(r any) any { return orText(r.(*appstate.Job).Target, "Local computer") },
 			Copy: func(r any) string { return r.(*appstate.Job).Target }},
 		{ID: "started", Name: "Started", Type: "date", Value: func(r any) any { return r.(*appstate.Job).Started },
@@ -197,8 +198,13 @@ func (p *reportsPage) listConfig() *ListConfig {
 			return "No summary"
 		}},
 		{ID: "actions", Name: "Actions", NoSort: true, Value: func(any) any { return "" },
-			Button: func(r any) (string, func()) { j := r.(*appstate.Job); return "View", func() { p.detail(j) } }},
+			Button: func(r any) (string, func()) { j := r.(*appstate.Job); return "View", func() { p.detail(j) } },
+			Menu: func(r any) (string, string, func(ui.Rect)) {
+				j := r.(*appstate.Job)
+				return "Tools", "settings", func(ui.Rect) { p.e.entryDetails(targetEntry(j.Target, j.Tool)) }
+			}},
 	}
+	cfg.Entry = func(r any) (entry, bool) { j := r.(*appstate.Job); return targetEntry(j.Target, j.Tool), true }
 	return cfg
 }
 
@@ -432,8 +438,21 @@ func (c *exportChoice) Layout(x *ui.Ctx, r ui.Rect) {
 	hs := ui.MeasureOf(x, c.hint, ui.Size{W: r.W, H: r.H})
 	c.hint.Layout(x, ui.Rect{X: r.Right() - 14 - hs.W, Y: r.Y + (r.H-hs.H)/2, W: hs.W, H: hs.H})
 }
+
+// Paint is .btn with the icon and name at the left and the hint pushed
+// right (the hint span is .grow).
 func (c *exportChoice) Paint(x *ui.Ctx, cv ui.Canvas) {
+	text, icon := c.Button.Text, c.Button.Icon
+	c.Button.Text, c.Button.Icon = "", ""
 	c.Button.Paint(x, cv)
+	c.Button.Text, c.Button.Icon = text, icon
+	r := c.Bounds
+	tone := x.Theme.Text
+	if c.Disabled {
+		tone = tone.WithAlpha(0.45)
+	}
+	drawIcon(cv, icon, ui.Rect{X: r.X + 12, Y: r.Y + (r.H-16)/2, W: 16, H: 16}, tone)
+	ui.TextCentered(cv, x.Theme.SansFont(12, ui.WeightSemibold), tone, r.X+12+16+7, r, text)
 	c.hint.Paint(x, cv)
 }
 

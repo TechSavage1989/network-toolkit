@@ -46,6 +46,14 @@ func isLocalTool(t string) bool {
 	return false
 }
 
+// jobIcon is TOOLS[tool]?.icon||'terminal'.
+func jobIcon(tool string) string {
+	if t, ok := toolTable[tool]; ok {
+		return t.Icon
+	}
+	return "terminal"
+}
+
 // titleFor is the tool's name, or the id itself for an unknown tool.
 func titleFor(tool string) string {
 	if t, ok := toolTable[tool]; ok {

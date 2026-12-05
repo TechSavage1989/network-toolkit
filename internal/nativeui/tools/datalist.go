@@ -28,6 +28,9 @@ type ListCol struct {
 	Pill func(row any) (status, text string)
 	// Button shows a .btn.small.ghost.
 	Button func(row any) (text string, onClick func())
+	// Menu adds a second .btn.small.ghost with an icon after Button (the
+	// row's entryToolsButton); open gets the button's rectangle.
+	Menu   func(row any) (text, icon string, open func(anchor ui.Rect))
 	NoSort bool
 	// Check shows a checkbox cell; HeadCheck a checkbox as the header.
 	Check     func(row any) (checked bool, toggle func())
@@ -48,7 +51,13 @@ type ListCol struct {
 	// CopyAtEnd puts that button at the cell's right edge (value-copy.js on
 	// a td: 22 px, top 6, right 3, the text 28 px short of the edge).
 	CopyAtEnd bool
+	// Glyph draws a plain 18 px icon 6 px before the text (.row.gap6 with
+	// an icon); Bold shows the text as <strong>.
+	Glyph func(row any) string
+	Bold  bool
 }
+
+const listGlyphW = 18.0 + 6
 
 const listCopyW = 24.0 + 6
 
@@ -89,7 +98,10 @@ type ListConfig struct {
 	CardGrid func(g *Grid, contentW float64)
 	// OnRow runs when a row is clicked outside its controls; Selected
 	// marks the chosen row (a tinted row with an accent edge).
-	OnRow    func(row any)
+	OnRow func(row any)
+	// Entry is the row's device entry: a right-click opens its Tools menu
+	// at the pointer (data-entry-key and the contextmenu listener).
+	Entry    func(row any) (entry, bool)
 	Selected func(row any) bool
 	// Filter replaces the text and status filters (a tool's own filter).
 	Filter func(row any, p listPref) bool
@@ -744,6 +756,9 @@ func cellFont(x *ui.Ctx, c ListCol) ui.Font {
 	if c.Mono {
 		return x.Theme.MonoFont(12, ui.WeightNormal)
 	}
+	if c.Bold {
+		return x.Theme.SansFont(11, ui.WeightBold)
+	}
 	return x.Theme.SansFont(11, ui.WeightNormal)
 }
 
@@ -824,11 +839,20 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		return pillWidth(x, st, tx)
 	case c.Button != nil:
 		tx, _ := c.Button(row)
-		return x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), tx).W + 18 + 2
+		w := x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), tx).W + 18 + 2
+		if c.Menu != nil {
+			if mt, _, _ := c.Menu(row); mt != "" {
+				w += 6 + menuBtnW(x, mt)
+			}
+		}
+		return w
 	}
 	w := x.Measure(cellFont(x, c), c.text(row)).W
 	if c.Icon != nil {
 		w += listIconW
+	}
+	if c.Glyph != nil {
+		w += listGlyphW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
 		w += copyW(c)
@@ -928,6 +952,9 @@ func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 	w := t.widths[ci] - 2*t.pad()
 	if c.Icon != nil {
 		w -= listIconW
+	}
+	if c.Glyph != nil {
+		w -= listGlyphW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
 		w -= copyW(c)
@@ -1170,18 +1197,31 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 			case col.Button != nil:
 				tx, _ := col.Button(row)
 				br := t.buttonRect(x, ri, i)
-				bg, bd := ui.Transparent, ui.Transparent
-				if t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t) {
+				bg, bd := ui.Transparent, th.Border
+				if t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t) && br.Contains(ptr) {
 					bg, bd = th.Hover, th.Faint
 				}
 				c.FillRoundRect(br, 7, bg)
 				c.StrokeRoundRect(br, 7, 1, bd)
 				bf := th.SansFont(11, ui.WeightSemibold)
 				ui.TextCentered(c, bf, th.Text, br.X+(br.W-c.MeasureText(bf, tx).W)/2, br, tx)
+				if mr, ok := t.menuRect(x, ri, i); ok {
+					mt, mi, _ := col.Menu(row)
+					bg, bd := ui.Transparent, th.Border
+					if x.Hovered(t) && mr.Contains(ptr) {
+						bg, bd = th.Hover, th.Faint
+					}
+					c.FillRoundRect(mr, 7, bg)
+					c.StrokeRoundRect(mr, 7, 1, bd)
+					drawIcon(c, mi, ui.Rect{X: mr.X + 10, Y: mr.Y + (mr.H-16)/2, W: 16, H: 16}, th.Text)
+					ui.TextCentered(c, bf, th.Text, mr.X+10+16+7, mr, mt)
+				}
 			default:
 				font := f
 				if col.Mono {
 					font = mf
+				} else if col.Bold {
+					font = cellFont(x, col)
 				}
 				tone := th.Text
 				if col.Muted {
@@ -1202,6 +1242,10 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					drawIcon(c, name, ui.Rect{X: box.X + 6, Y: box.Y + 6, W: 14, H: 14}, ic)
 					tx += listIconW
 					pad += (26 - lh) / 2
+				}
+				if col.Glyph != nil {
+					drawIcon(c, col.Glyph(row), ui.Rect{X: cell.X, Y: cell.Y + (lh-18)/2, W: 18, H: 18}, th.Text)
+					tx += listGlyphW
 				}
 				for li, s := range t.cellLines(x, i, row) {
 					c.Text(font, tone, tx, cell.Y+pad+float64(li)*lh, s)
@@ -1307,6 +1351,26 @@ func (t *listTable) buttonRect(x *ui.Ctx, ri, ci int) ui.Rect {
 	return ui.Rect{X: t.colX(ci) + t.pad(), Y: t.rowY[ri] + t.vpad(), W: w, H: 29}
 }
 
+// menuBtnW is a small ghost button with a 16 px icon: 1+9 padding, icon,
+// gap 7, text, 9+1.
+func menuBtnW(x *ui.Ctx, text string) float64 {
+	return x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), text).W + 16 + 7 + 20
+}
+
+// menuRect is the Menu button 6 px after the row's Button.
+func (t *listTable) menuRect(x *ui.Ctx, ri, ci int) (ui.Rect, bool) {
+	col := t.cols()[ci]
+	if col.Menu == nil || col.Button == nil {
+		return ui.Rect{}, false
+	}
+	mt, _, open := col.Menu(t.rows[ri])
+	if mt == "" || open == nil {
+		return ui.Rect{}, false
+	}
+	b := t.buttonRect(x, ri, ci)
+	return ui.Rect{X: b.Right() + 6, Y: b.Y, W: menuBtnW(x, mt), H: b.H}, true
+}
+
 func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 	if p.Y < t.headY()+t.thH() {
 		for i := range t.cols() {
@@ -1320,6 +1384,9 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 		if p.Y >= t.rowY[ri] && p.Y < t.rowY[ri]+t.rowH[ri]+1 {
 			for i, c := range t.cols() {
 				if c.Button != nil && t.buttonRect(x, ri, i).Contains(p) {
+					return ri, i, false
+				}
+				if mr, ok := t.menuRect(x, ri, i); ok && mr.Contains(p) {
 					return ri, i, false
 				}
 				if c.Copy != nil && c.Copy(t.rows[ri]) != "" && t.copyRect(x, ri, i).Contains(p) {
@@ -1385,6 +1452,12 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.MouseDown:
 		r, c, head := t.hit(x, e.Pos)
+		if e.Button == ui.ButtonRight && !head && r >= 0 && t.list.cfg.Entry != nil {
+			if en, ok := t.list.cfg.Entry(t.rows[r]); ok {
+				t.list.e.openEntryTools(x, ui.Rect{X: e.Pos.X, Y: e.Pos.Y, W: 1, H: 1}, en)
+				return true
+			}
+		}
 		t.press = [2]int{r + 1, c}
 		_ = head
 		return e.Button == ui.ButtonLeft
@@ -1429,6 +1502,12 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		if col.Check != nil {
 			if _, toggle := col.Check(t.rows[r]); toggle != nil {
 				toggle()
+			}
+			return true
+		}
+		if mr, ok := t.menuRect(x, r, c); ok && mr.Contains(e.Pos) {
+			if _, _, open := col.Menu(t.rows[r]); open != nil {
+				open(mr)
 			}
 			return true
 		}

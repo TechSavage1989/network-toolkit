@@ -985,6 +985,7 @@ func (r *discoverRow) entry(sourceTool string) entry {
 	en := targetEntry(r.address(), sourceTool)
 	en.MAC = r.mac()
 	en.OpenPorts = r.openPorts()
+	en.rec, en.probes = r.o, r
 	return en
 }
 
@@ -1245,7 +1246,7 @@ func (w *discoverWorkspace) build() {
 		row := r.(*discoverRow)
 		return "Tools", func() {
 			if lastCtx != nil {
-				e.openEntryTools(lastCtx, ui.Rect{X: lastCtx.Pointer().X, Y: lastCtx.Pointer().Y, W: 1, H: 1}, row.entry(j.Tool))
+				e.entryDetails(row.entry(j.Tool))
 			}
 		}
 	}})
@@ -1282,6 +1283,7 @@ func (w *discoverWorkspace) build() {
 			w.refresh()
 		},
 		Selected: func(r any) bool { return discoverSelected[w.run] == r.(*discoverRow).key },
+		Entry:    func(r any) (entry, bool) { return r.(*discoverRow).entry(j.Tool), true },
 	}
 	cfg.Filtered = empty
 	w.list = e.dataList(cfg)
@@ -1530,6 +1532,56 @@ func (e *env) discoverColumns() map[string]bool {
 	return out
 }
 
+// networkColumnsDialog is networkColumnsDialog: Visible columns for
+// network scan results. Each change is saved at once; Done only closes.
+func (e *env) networkColumnsDialog(changed func()) {
+	if lastCtx == nil {
+		return
+	}
+	defs := [][3]string{{"address", "IP address", "Always shown to identify the device."}, {"hostname", "Hostname", ""}, {"response", "Response", ""},
+		{"mac", "MAC address", ""}, {"vendor", "Vendor", ""}, {"model", "Model", "Shown only when the device reports it."},
+		{"ports", "Open TCP ports", ""}, {"latency", "Latency", ""}, {"time", "Recorded (local)", "Always shown to identify when this observation was recorded."}}
+	cur := e.discoverColumns()
+	grid := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 1}}, Gap: 12, RowGap: 20, Start: true}
+	for _, d := range defs {
+		d := d
+		fixed := d[0] == "address" || d[0] == "time"
+		cb := ui.NewCheckbox(d[1], fixed || cur[d[0]], func(on bool) {
+			e.setDiscoverColumn(d[0], on)
+			if changed != nil {
+				changed()
+			}
+		})
+		cb.Disabled = fixed
+		cell := ui.VBox(3, cb)
+		if d[2] != "" {
+			n := &ui.Label{Text: d[2], Size: 10, Tone: ui.ToneMuted, Wrap: true}
+			pad := ui.VBox(0, n)
+			pad.Style.Padding = ui.Insets{Left: 25}
+			cell.Children = append(cell.Children, pad)
+		}
+		cell.Align = ui.AlignStretch
+		grid.Children = append(grid.Children, cell)
+	}
+	body := stack(14, &ui.Label{Text: "Choose the columns shown in network scan results. These choices are saved. All recorded fields remain available in device details and exports.", Size: 12, Tone: ui.ToneMuted, Wrap: true}, grid)
+	var dlg *ui.Dialog
+	reset := ui.NewButton("Restore defaults", "", ui.BtnGhost, func() {
+		var cols map[string]any
+		e.app.State.Get("tableColumns", &cols)
+		if cols != nil {
+			delete(cols, "scan")
+			e.app.State.Set("tableColumns", cols)
+		}
+		if changed != nil {
+			changed()
+		}
+		dlg.Close()
+	})
+	done := ui.NewButton("Done", "", ui.BtnPrimary, func() { dlg.Close() })
+	dlg = ui.NewDialog("Visible columns", body, reset, done)
+	dlg.Show(lastCtx)
+}
+
 func (e *env) setDiscoverColumn(id string, on bool) {
 	var cols map[string]any
 	e.app.State.Get("tableColumns", &cols)
@@ -1610,21 +1662,11 @@ func (w *discoverWorkspace) toolbar(f listPref) ui.Widget {
 	seg.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(3, 3), Background: x.Theme.Input, Border: x.Theme.Border, BorderW: 1, Radius: 7}
 	}
-	var colBtn *xbtn
-	colBtn = newXbtn("Columns", "grid", "ghost", 10, 9, 33, func() {
+	colBtn := newXbtn("Columns", "grid", "ghost", 10, 9, 33, func() {
 		if lastCtx == nil {
 			return
 		}
-		cur := e.discoverColumns()
-		var items []ui.MenuItem
-		for _, c := range [][2]string{{"hostname", "Hostname"}, {"response", "Response"}, {"mac", "MAC address"}, {"vendor", "Vendor"}, {"model", "Model"}, {"ports", "Open TCP ports"}, {"latency", "Latency"}} {
-			c := c
-			items = append(items, ui.MenuItem{Text: c[1], Checked: cur[c[0]], Action: func() {
-				e.setDiscoverColumn(c[0], !e.discoverColumns()[c[0]])
-				w.refresh()
-			}})
-		}
-		ui.OpenMenu(lastCtx, colBtn.Bounds, items, 200)
+		e.networkColumnsDialog(w.refresh)
 	})
 	colBtn.Gap = 6
 	reset := newXbtn("Reset filters", "", "ghost", 10, 9, 33, func() {
@@ -2022,10 +2064,6 @@ func paneSection(title string, content ...ui.Widget) ui.Widget {
 	return b
 }
 
-// TerminalConnect opens the Terminal's connection form for a device
-// (data-device-connect); the Terminal page sets it. It never connects.
-var TerminalConnect func(s *app.Shell, protocol, host string)
-
 func (p *discoverPane) detail() []ui.Widget {
 	w := p.w
 	e, j := w.e, w.jd.j
@@ -2083,11 +2121,7 @@ func (p *discoverPane) detail() []ui.Widget {
 	connect := func(proto, icon, title string) *xbtn {
 		ok, reason := en.applicable(proto)
 		b := newXbtn(title, icon, "default", 10, 7, 27, func() {
-			if TerminalConnect != nil {
-				TerminalConnect(e.shell, proto, address)
-				return
-			}
-			e.navigate("terminal")
+			e.connectTerminal(en, proto)
 		})
 		b.Gap, b.IconSz = 5, 13
 		b.Disabled = !ok || !online
@@ -2097,12 +2131,7 @@ func (p *discoverPane) detail() []ui.Widget {
 		}
 		return b
 	}
-	var all *xbtn
-	all = detailButton("All tools", "settings", func() {
-		if lastCtx != nil {
-			e.openEntryTools(lastCtx, all.Bounds, en)
-		}
-	})
+	all := detailButton("All tools", "settings", func() { e.entryDetails(en) })
 	conn := ui.HBox(6, connect("ssh", "lock", "SSH"), connect("telnet", "terminal", "Telnet"), all)
 	conn.Wrap = true
 	var diags []ui.Widget

@@ -20,3 +20,14 @@ func TestThemeTakesTheSavedThemeAndAccent(t *testing.T) {
 		t.Fatalf("fallback theme %s accent %v", th.Name, th.Accent)
 	}
 }
+func TestDiagnosticColorsCleanSavedValues(t *testing.T) {
+	c := DiagnosticColors(nil)
+	if c["bad"] != "#e23e50" || c["latency"] != "#438ef5" {
+		t.Fatalf("defaults: %v", c)
+	}
+	for v, ok := range map[string]bool{"#A1b2C3": true, "#abc": false, "red": false, "#12345g": false} {
+		if IsHexColor(v) != ok {
+			t.Errorf("IsHexColor(%q) != %v", v, ok)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"networktoolkit/internal/nativeui/appstate"
 	"os"
 	"regexp"
 	"strings"
@@ -362,6 +363,7 @@ func (e *env) applyAccent(preview string) {
 		return
 	}
 	t := ui.ThemeNamed(e.themeName())
+	appstate.ApplyDiagnosticColors(&t, e.diagColors())
 	color := preview
 	if color == "" {
 		color = e.app.State.String("accentColor", "")

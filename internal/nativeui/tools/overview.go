@@ -743,6 +743,7 @@ func (o *overview) buildActivity() ui.Widget {
 			return jobTitle(j) + " " + j.Target + " " + j.Status
 		},
 		DefaultSort: "started", DefaultDesc: true, PageSize: 6,
+		Entry: func(r any) (entry, bool) { j := r.(*appstate.Job); return targetEntry(j.Target, j.Tool), true },
 	})
 	o.activityEmpty = emptyState("clock", "No diagnostics yet", "Start with a device check or choose a diagnostic tool.", true)
 	o.activityHost = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}

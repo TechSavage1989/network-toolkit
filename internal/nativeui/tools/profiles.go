@@ -219,6 +219,7 @@ func (e *env) profileDialogFor(id, curTarget, curTool string) {
 	nameF.SetValue(name)
 	targetF := ui.NewTextField("192.168.10.1", nil)
 	targetF.SetValue(target)
+	targetF.Clear = true
 	var opts []ui.Option
 	for _, t := range profileTools {
 		opts = append(opts, ui.Option{Value: t, Text: toolTable[t].Name})

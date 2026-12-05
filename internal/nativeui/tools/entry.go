@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	ui "networktoolkit/internal/nativeui"
 )
 
 // Entry tools (registerTargetEntry, entryContextHTML and followupDevice in
@@ -19,6 +17,11 @@ type entry struct {
 	Host, Raw, Role, Protocol, Scheme, URL, MAC, Unavailable, SourceTool string
 	Port                                                                 int
 	OpenPorts                                                            []int
+	// rec is the recorded row (deviceRecords' value) when the entry came
+	// from a result: its hostname, vendor and model show in the details.
+	rec *jobj
+	// probes is a discovery row whose recorded probes can be shown.
+	probes *discoverRow
 }
 
 // endpointHost is the host part of a value, or "" when it names no single
@@ -190,12 +193,17 @@ func (e *env) setForm(tool, key string, v any) {
 
 // followup is followupDevice then runDeviceTool: it fills the tool's form
 // for the entry, opens the tool and starts it.
-func (e *env) followup(en entry, tool string) {
+func (e *env) followup(en entry, tool string) { e.prepareFollowup(en, tool, true) }
+
+// prepareFollowup is followupDevice: it fills the tool's form for the
+// entry and opens the tool; start also starts it (runDeviceTool), while
+// Configure leaves the settings for review.
+func (e *env) prepareFollowup(en entry, tool string, start bool) {
 	if ok, reason := en.applicable(tool); !ok {
 		e.toast(reason, "error")
 		return
 	}
-	if !e.app.Jobs.Online() {
+	if start && !e.app.Jobs.Online() {
 		e.toast("Open the portable executable to run diagnostics.", "error")
 		return
 	}
@@ -270,69 +278,11 @@ func (e *env) followup(en entry, tool string) {
 		e.setForm(tool, "scope", "single")
 	}
 	e.app.State.Set("target", target)
+	if e.closeEntryDialog != nil {
+		e.closeEntryDialog()
+	}
 	e.navigate(tool)
-	if fn := startHooks[tool]; fn != nil {
+	if fn := startHooks[tool]; fn != nil && start {
 		fn(e)
 	}
-}
-
-// openEntryTools shows the entry's Tools menu under anchor.
-func (e *env) openEntryTools(x *ui.Ctx, anchor ui.Rect, en entry) {
-	online := e.app.Jobs.Online()
-	run := func(tool, title string) ui.MenuItem {
-		ok, reason := en.applicable(tool)
-		it := ui.MenuItem{Text: title, Disabled: !ok || !online, Action: func() { e.followup(en, tool) }}
-		if !ok {
-			it.Hint = reason
-		} else if !online {
-			it.Hint = "Open the executable to run live tools."
-		}
-		return it
-	}
-	ip := usableDeviceAddress(en.Host)
-	dns := "Look up DNS"
-	if ip != "" {
-		dns = "Look up reverse DNS"
-	}
-	tcp := "Test TCP ports"
-	if en.Port != 0 {
-		tcp = "Test TCP port " + itoa(en.Port)
-	}
-	endpoint := en.Host
-	if strings.Contains(endpoint, ":") {
-		endpoint = "[" + endpoint + "]"
-	}
-	if en.Port != 0 && endpoint != "" {
-		endpoint += ":" + itoa(en.Port)
-	}
-	copyItem := func(title, value string) ui.MenuItem {
-		return ui.MenuItem{Text: title, Disabled: value == "", Action: func() { e.copyText(value) }}
-	}
-	items := []ui.MenuItem{
-		run("quick", "Run device check"),
-		run("ping", "Run ping"),
-		run("trace", "Run traceroute"),
-		run("dns", dns),
-		run("tcp", tcp),
-		run("http", "HTTP check"),
-		run("tls", "TLS check"),
-		{Divider: true},
-		copyItem("Copy IP address", ip),
-		copyItem("Copy MAC address", en.MAC),
-		copyItem("Copy endpoint", orText(endpoint, en.Raw)),
-	}
-	ui.OpenMenu(x, anchor, items, 220)
-}
-
-// entryToolsButton is the "Tools" button that opens the entry's menu.
-func (e *env) entryToolsButton(en entry) *ui.Button {
-	var b *ui.Button
-	b = ui.NewButton("Tools", "settings", ui.BtnGhost, func() {
-		if lastCtx != nil {
-			e.openEntryTools(lastCtx, b.Bounds, en)
-		}
-	})
-	b.Small = true
-	b.Label = "Open entry tools"
-	return b
 }

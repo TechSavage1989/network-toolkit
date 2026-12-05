@@ -21,6 +21,11 @@ import (
 type env struct {
 	shell *app.Shell
 	app   *appstate.App
+	// diagPreview is the Status colors picker's unsaved colour (onPreview).
+	diagPreview map[string]string
+	// closeEntryDialog closes an open Entry tools or Recorded probes
+	// dialog (closeModal in followupDevice and connectDeviceTerminal).
+	closeEntryDialog func()
 }
 
 var envs = map[*app.Shell]*env{}

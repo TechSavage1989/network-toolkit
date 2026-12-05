@@ -16,7 +16,27 @@ type MenuItem struct {
 	// Header is a group label (<optgroup label>): 10 px uppercase muted
 	// text that cannot be chosen.
 	Header bool
+	// Sub is a second, muted mono line under Text (the entry menu's
+	// .connection-destination); Title makes the item the menu's heading
+	// (.context-heading: bold Text over muted Sub), which cannot be chosen.
+	Sub    string
+	Title  bool
 	Action func()
+}
+
+// menuItemH is an item's row height.
+func menuItemH(it MenuItem) float64 {
+	switch {
+	case it.Divider:
+		return 9
+	case it.Header:
+		return menuHeaderH
+	case it.Title:
+		return 44
+	case it.Sub != "":
+		return 46
+	}
+	return menuRowH
 }
 
 // Menu is a popup list (.ntk-picker, context and toolbar menus).
@@ -49,6 +69,9 @@ func (m *Menu) Measure(x *Ctx, _ Size) Size {
 			continue
 		}
 		iw := 24 + x.Measure(f, it.Text).W + 24
+		if it.Sub != "" {
+			iw = math.Max(iw, 24+x.Measure(x.Theme.MonoFont(10, WeightNormal), it.Sub).W+24)
+		}
 		if it.Icon != "" || it.Checked {
 			iw += 24
 		}
@@ -56,7 +79,7 @@ func (m *Menu) Measure(x *Ctx, _ Size) Size {
 			iw += 24 + x.Measure(x.Theme.SansFont(11, WeightNormal), it.Hint).W
 		}
 		w = math.Max(w, iw)
-		h += menuRowH
+		h += menuItemH(it)
 	}
 	return Size{math.Ceil(w), h}
 }
@@ -67,12 +90,7 @@ func (m *Menu) rows() []Rect {
 	out := make([]Rect, len(m.Items))
 	y := m.Bounds.Y + 4 - m.scroll
 	for i, it := range m.Items {
-		h := float64(menuRowH)
-		if it.Divider {
-			h = 9
-		} else if it.Header {
-			h = menuHeaderH
-		}
+		h := menuItemH(it)
 		out[i] = Rect{m.Bounds.X + 4, y, m.Bounds.W - 8, h}
 		y += h
 	}
@@ -99,6 +117,11 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 			paintMenuHeader(c, t, row, it.Text)
 			continue
 		}
+		if it.Title {
+			c.Text(t.SansFont(12, WeightBold), t.Text, row.X+10, row.Y+8, it.Text)
+			c.Text(t.SansFont(10, WeightNormal), t.Muted, row.X+10, row.Y+26, it.Sub)
+			continue
+		}
 		fg := t.Text
 		if i == m.Active && !it.Disabled {
 			c.FillRoundRect(row, 6, t.Hover)
@@ -114,7 +137,16 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 			Icon(c, it.Icon, Rect{px, row.Y + 7, 16, 16}, t.Muted)
 			px += 24
 		}
-		TextCentered(c, f, fg, px, row, it.Text)
+		if it.Sub != "" {
+			c.Text(f, fg, px, row.Y+7, it.Text)
+			sub := t.Muted
+			if it.Disabled {
+				sub = sub.WithAlpha(0.45)
+			}
+			c.Text(t.MonoFont(10, WeightNormal), sub, px, row.Y+25, it.Sub)
+		} else {
+			TextCentered(c, f, fg, px, row, it.Text)
+		}
 		if it.Hint != "" {
 			hw := c.MeasureText(hf, it.Hint).W
 			TextCentered(c, hf, t.Faint, row.Right()-10-hw, row, it.Hint)
@@ -124,7 +156,7 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 
 func (m *Menu) indexAt(p Point) int {
 	for i, r := range m.rows() {
-		if r.Contains(p) && !m.Items[i].Divider && !m.Items[i].Header {
+		if r.Contains(p) && !m.Items[i].Divider && !m.Items[i].Header && !m.Items[i].Title {
 			return i
 		}
 	}
@@ -135,14 +167,14 @@ func (m *Menu) step(d int) {
 	n := len(m.Items)
 	for k := 0; k < n; k++ {
 		m.Active = (m.Active + d + n) % n
-		if it := m.Items[m.Active]; !it.Divider && !it.Header && !it.Disabled {
+		if it := m.Items[m.Active]; !it.Divider && !it.Header && !it.Title && !it.Disabled {
 			return
 		}
 	}
 }
 
 func (m *Menu) choose(i int) {
-	if i < 0 || i >= len(m.Items) || m.Items[i].Disabled || m.Items[i].Divider || m.Items[i].Header {
+	if i < 0 || i >= len(m.Items) || m.Items[i].Disabled || m.Items[i].Divider || m.Items[i].Header || m.Items[i].Title {
 		return
 	}
 	if m.onClose != nil {

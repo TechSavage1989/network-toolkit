@@ -127,6 +127,7 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			state = appstate.Of(shell.Engine, shell.Post).State
 			state.Subscribe("theme", applyTheme)
 			state.Subscribe("accentColor", applyTheme)
+			state.Subscribe("diagnosticColors", applyTheme)
 			if state.Loaded() {
 				applyTheme()
 			}
