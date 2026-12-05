@@ -1,0 +1,119 @@
+[
+ {
+  "id": "standard",
+  "name": "Standard keywords (OK/warning/error/…)",
+  "regex": true,
+  "caseSensitive": false,
+  "notes": {
+   "red": "Errors and failures",
+   "green": "Success",
+   "yellow": "Warnings",
+   "magenta": "Addresses and empty values",
+   "cyan": "Information",
+   "underline": "Web addresses"
+  },
+  "rules": {
+   "red": "(?<=[^A-Za-z0-9_&-])((?:access |permission |authentication |connection |operation )?(?:denied|refused|rejected|failed|failure)|fatal|critical|errors?|crash(?:ed)?|core dumped|segmentation fault|seg ?fault|panic|abort(?:ed)?|invalid|unsupported|not supported|not permitted|not allowed|not implemented|no such (?:file|directory|host|device|user)|unreachable|corrupt(?:ed|ion)?|overflow|bad (?:file|address|argument|parameter|request|gateway|password)|permission problem|not ok)(?=[^A-Za-z0-9_-])|[=:>\"'(\\[] *(false|no|ko|fail)(?= *[]=:<\"')},;. ]|¨)",
+   "green": "(?<=[^A-Za-z0-9_&-])(success(?:ful(?:ly)?)?|succeeded|accepted|allowed|enabled|connected|established|authenticated|completed?|passed|ready|online)(?=[^A-Za-z0-9_-])|[=:>\"'(\\[] *(true|yes|ok)(?= *[]=:<\"')},;. ]|¨)",
+   "yellow": "(?<=[^A-Za-z0-9_&-])(warn(?:ing)?s?|deprecated|caution|attention|alert|unknown|unexpected|retry(?:ing)?|cannot|could not|unable to|not found|no more|disabled|disconnected|closed|terminated|stopped|exited|timed out|time ?out|not responding|out of (?:memory|space)|low (?:memory|disk))(?=[^A-Za-z0-9_-])",
+   "blue": "",
+   "magenta": "(?<=[^0-9A-Za-z_&.:-])((?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(?:/[0-9]{1,2})?|[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}|localhost|null|none)(?=[^0-9A-Za-z_-])",
+   "cyan": "(?<=[^A-Za-z0-9_&-])(info(?:rmation(?:al)?)?|notice|note|debug|hint|starting|started|loading|checking|creating|building|booting|launching|connecting|last (?:failed )?login:?)(?=[^A-Za-z0-9_-]|:)",
+   "underline": "(?<=[^A-Za-z0-9_&-])((?:https?|ftps?|sftp|ssh|telnet)://[A-Za-z0-9_.&?=%~#{}()@+:/!$*,;'-]*[A-Za-z0-9_/=#~)-])"
+  }
+ },
+ {
+  "id": "shell",
+  "name": "Unix shell script",
+  "regex": true,
+  "caseSensitive": true,
+  "notes": {
+   "red": "Command substitution",
+   "green": "Comments",
+   "yellow": "Variables",
+   "blue": "Redirections, operators and color codes",
+   "magenta": "Keywords",
+   "cyan": "Built-in commands",
+   "underline": "Web addresses"
+  },
+  "rules": {
+   "red": "(\\$\\([^()¨]*\\)|`[^`¨]+`)",
+   "green": "(?<=[¨ \\t;])(#[^¨]*)",
+   "yellow": "(\\$(?:[A-Za-z_][A-Za-z0-9_]*|\\{[^}¨]+\\}|[0-9?@#$!*-]))",
+   "blue": "(\\\\(?:033|e|x1[bB])\\[[0-9;]*m|/dev/null|&&|\\|\\||[0-9]?>>?|<<-?)",
+   "magenta": "(?<=[¨\\s;(){}&|])(if|then|else|elif|fi|for|foreach|while|until|do|done|case|esac|in|select|function|return|break|continue|time)(?=[¨\\s;(){}&|])",
+   "cyan": "(?<=[¨\\s;(|&`])(echo|printf|export|unset|setenv|local|readonly|declare|typeset|alias|unalias|source|set|shift|read|exit|cd|pwd|test|trap|eval|exec|ulimit|umask|shopt|builtin|command|type|which|wait|kill|sudo)(?=[¨\\s;)|&`])",
+   "underline": "(?<=[^A-Za-z0-9_&-])((?:https?|ftps?|sftp|ssh|telnet)://[A-Za-z0-9_.&?=%~#{}()@+:/!$*,;'-]*[A-Za-z0-9_/=#~)-])"
+  }
+ },
+ {
+  "id": "network",
+  "name": "Network configuration (Cisco and others)",
+  "regex": true,
+  "caseSensitive": false,
+  "notes": {
+   "red": "Down, disabled, denied and \"no\" commands",
+   "green": "Up, permitted, names and descriptions",
+   "yellow": "Addresses, VLANs and interfaces",
+   "blue": "Comment lines",
+   "magenta": "Configuration sections",
+   "cyan": "Commands and settings",
+   "underline": "Web addresses"
+  },
+  "rules": {
+   "red": "(?<=¨ *)(no)(?= )|(?<=[^A-Za-z0-9_&-])(administratively down|down|err-?disabled|disabled|shutdown|notconnect|not ?connected|inactive|blocking|discarding|deny|denied|refused|failed|failure|errors?|unreachable|fault)(?=[^A-Za-z0-9_-])",
+   "green": "(?<=¨ *)((?:description|hostname|host-name|name|alias|version|set alias|set description) [^¨]+)|(?<=[^A-Za-z0-9_&-])(up|connected|enabled|active|established|forwarding|full|permit|yes|ok|success(?:ful)?)(?=[^A-Za-z0-9_-])",
+   "yellow": "(?<=[^0-9A-Za-z_&.:/-])((?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(?:/[0-9]{1,2})?|[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}|vlan ?[0-9]+|(?:gigabitethernet|tengigabitethernet|fastethernet|ethernet|hundredgige|fortygigabitethernet|twentyfivegige|port-channel|loopback|tunnel|gi|te|fa|eth|et|po|lo|tu)[0-9]+(?:/[0-9]+)*(?:\\.[0-9]+)?|(?:ge|xe|et|fe)-[0-9]+/[0-9]+/[0-9]+(?:\\.[0-9]+)?|ae[0-9]+|wan[0-9]+|port[0-9]+)(?=[^0-9A-Za-z_-])",
+   "blue": "(?<=¨ *)([!#][^¨]*)",
+   "magenta": "(?<=¨ *)(interface|router|vlan|line|ip access-list|ipv6 access-list|access-list|policy-map|class-map|class|route-map|crypto map|crypto isakmp|aaa|vrf definition|vrf|object-group|object|config|edit|next|end|zone|security-zone|firewall)(?=[\\s¨])",
+   "cyan": "(?<=[^A-Za-z0-9_&-])(show|ip address|ipv6 address|ip route|ipv6 route|switchport|spanning-tree|snmp-server|logging|ntp server|ip helper-address|access-group|access-class|mtu|speed|duplex|encapsulation|channel-group|standby|vrrp|monitor session|media-type|negotiation|transport input|username|password|secret|set|unset|commit|write memory|copy|reload|ping|traceroute)(?=[^A-Za-z0-9_-])",
+   "underline": "(?<=[^A-Za-z0-9_&-])((?:https?|ftps?|sftp|ssh|telnet)://[A-Za-z0-9_.&?=%~#{}()@+:/!$*,;'-]*[A-Za-z0-9_/=#~)-])"
+  }
+ },
+ {
+  "id": "perl",
+  "name": "Perl syntax",
+  "regex": true,
+  "caseSensitive": true,
+  "notes": {
+   "red": "Exits, file changes and modules",
+   "green": "Comments",
+   "yellow": "Operators and functions",
+   "blue": "Pragmas",
+   "magenta": "Control flow",
+   "cyan": "Variables",
+   "underline": "Web addresses"
+  },
+  "rules": {
+   "red": "(?<=[^A-Za-z0-9_&-])(die|exit|unlink|warn|croak|confess|rmdir|use [A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*|require)(?=[^A-Za-z0-9_-])",
+   "green": "(?<=[¨ \\t;])(#[^¨]*)",
+   "yellow": "(=>|(?<=[^A-Za-z0-9_&-])(?:eq|ne|lt|gt|le|ge|cmp|not|and|or|xor|defined|undef|ref|bless|my|our|local|print|printf|sprintf|open|close|binmode|push|pop|shift|unshift|splice|split|join|grep|map|sort|keys|values|each|exists|delete|chomp|chop|lc|uc|lcfirst|ucfirst|length|substr|index|rindex|reverse|wantarray)(?=[^A-Za-z0-9_-]))",
+   "blue": "(?<=[^A-Za-z0-9_&-])(strict|warnings|utf8|vars|constant|lib|base|parent|fields|integer|overload)(?=[^A-Za-z0-9_-])",
+   "magenta": "(?<=[^A-Za-z0-9_&-])(if|elsif|else|unless|while|until|for|foreach|do|last|next|redo|return|goto|sub|package|BEGIN|END)(?=[^A-Za-z0-9_-])",
+   "cyan": "([$@%](?:[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z0-9_]+)*|\\{[^}¨]+\\})|\\$[0-9_&!@/\\\\])",
+   "underline": "(?<=[^A-Za-z0-9_&-])((?:https?|ftps?|sftp|ssh|telnet)://[A-Za-z0-9_.&?=%~#{}()@+:/!$*,;'-]*[A-Za-z0-9_/=#~)-])"
+  }
+ },
+ {
+  "id": "sql",
+  "name": "SQL syntax",
+  "regex": false,
+  "caseSensitive": false,
+  "notes": {
+   "red": "Destructive commands and errors",
+   "green": "Success and database names",
+   "yellow": "Settings and constraints",
+   "magenta": "Database objects",
+   "cyan": "Query keywords"
+  },
+  "rules": {
+   "red": "drop,delete,truncate,abort,rollback,cascade,revoke,kill,shutdown,error,warning,fail,failed,denied",
+   "green": "ok,success,successful,mysql,mariadb,postgresql,postgres,sqlite,oracle,sql server",
+   "yellow": "lock,unlock,show,describe,desc,explain,use,set,grant,help,null,not null,default,auto_increment,unique,check,timeout,quit,exit",
+   "blue": "",
+   "magenta": "table,tables,database,databases,schema,index,indexes,view,trigger,procedure,function,sequence,column,engine,charset,collation,rowid",
+   "cyan": "select,from,where,insert,into,values,update,create,alter,join,inner join,left join,right join,full join,outer,cross join,on,group by,order by,having,limit,offset,union,distinct,as,and,or,not,in,between,like,is,case,when,then,else,end,begin,commit,transaction,primary key,foreign key,references,exists,with,returning",
+   "underline": ""
+  }
+ }
+]
