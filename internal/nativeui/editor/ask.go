@@ -12,6 +12,10 @@ type askOptions struct {
 	input                         bool
 	danger                        bool
 	validate                      func(string) string
+	// check is a checkbox under the field (.nt-editor-dialog-check); checked
+	// gets its state when the dialog is accepted.
+	check   string
+	checked func(bool)
 }
 
 // askCard is .nt-editor-dialog-card: 460 px wide, 16 px padding, 9 px
@@ -21,6 +25,7 @@ type askCard struct {
 	ui.Box
 	opts   askOptions
 	field  *ui.TextField
+	box    *ui.Checkbox
 	errMsg *ui.Label
 	done   func(string)
 	close  func()
@@ -49,6 +54,10 @@ func (e *Editor) ask(o askOptions, done func(string)) {
 		card.field.Label = o.title
 		label := ui.Text(o.title, 12, ui.WeightNormal, ui.ToneText)
 		card.Children = append(card.Children, &ui.Box{Node: ui.Node{Children: []ui.Widget{label, card.field}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Gap: 7})
+	}
+	if o.check != "" {
+		card.box = ui.NewCheckbox(o.check, false, nil)
+		card.Children = append(card.Children, card.box)
 	}
 	card.errMsg = &ui.Label{Size: 12, Tone: ui.ToneBad, Wrap: true}
 	cancel := ui.NewButton("Cancel", "", ui.BtnGhost, func() { card.answer(false) })
@@ -88,6 +97,9 @@ func (c *askCard) answer(ok bool) {
 		}
 	}
 	c.close()
+	if c.box != nil && c.opts.checked != nil {
+		c.opts.checked(c.box.Checked)
+	}
 	if c.done != nil {
 		c.done(v)
 	}

@@ -10,6 +10,15 @@ type toolButton struct {
 	icon string
 	// TextOnly buttons (More) never show an icon.
 	TextOnly bool
+	// expanded is aria-expanded: the Tools button while its menu is open.
+	expanded bool
+}
+
+func (b *toolButton) Paint(x *ui.Ctx, c ui.Canvas) {
+	if b.expanded {
+		c.FillRoundRect(b.Bounds, 6, x.Theme.AccentBg)
+	}
+	b.Button.Paint(x, c)
 }
 
 func newToolButton(icon, label, text, tooltip string, onClick func()) *toolButton {
