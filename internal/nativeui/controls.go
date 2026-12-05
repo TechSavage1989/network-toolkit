@@ -193,6 +193,9 @@ const (
 	BtnPrimary
 	BtnGhost
 	BtnDanger
+	// BtnInverse is the colour picker's Apply: text-coloured background
+	// with panel-coloured text and no hover change.
+	BtnInverse
 )
 
 // Button is .btn (with .small, .primary, .ghost, .danger and .selected).
@@ -289,6 +292,8 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 			border = border.Brightness(1.08)
 		}
 		return
+	case BtnInverse:
+		return t.Text, t.Text, t.Panel
 	case BtnGhost:
 		bg = Transparent
 		if b.MutedText {

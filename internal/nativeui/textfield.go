@@ -29,6 +29,10 @@ type TextField struct {
 	// Trailing keeps room at the right for a control drawn over the field
 	// (a combobox's Show all choices button).
 	Trailing float64
+	// Invalid draws the border in the bad colour (aria-invalid=true).
+	Invalid bool
+	// Pad overrides the 12 px side padding (the colour picker's 7 px).
+	Pad      float64
 	OnChange func(string)
 	OnEnter  func()
 
@@ -118,6 +122,9 @@ func (f *TextField) inner() Rect {
 	if f.Compact {
 		pad = 6
 	}
+	if f.Pad > 0 {
+		pad = f.Pad
+	}
 	r := f.Bounds.Inset(Sym(0, pad))
 	r.W -= f.Trailing
 	if f.Clear && len(f.runes) > 0 {
@@ -145,6 +152,9 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 		if !f.Compact {
 			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
 		}
+	}
+	if f.Invalid {
+		border = t.Bad
 	}
 	c.FillRoundRect(r, rad, t.Input)
 	c.StrokeRoundRect(r, rad, 1, border)

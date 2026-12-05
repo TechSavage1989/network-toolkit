@@ -10,11 +10,15 @@ type Dialog struct {
 	Body  Widget
 	Foot  []Widget
 	Wide  bool
-	close *IconButton
-	body  *Scroll
-	foot  *Box
-	ov    *Overlay
-	ui    *UI
+	// Width, HeadH, TitleSize and PadX override the .modal look (540 or
+	// 780 px wide, a 61 px header, a 16 px bold title, 20 px sides) for
+	// dialogs with their own CSS, such as the colour picker.
+	Width, HeadH, TitleSize, PadX float64
+	close                         *IconButton
+	body                          *Scroll
+	foot                          *Box
+	ov                            *Overlay
+	ui                            *UI
 	// OnClose runs when the dialog is dismissed (Escape, Close or a footer action that calls Close).
 	OnClose func()
 }
@@ -30,7 +34,36 @@ func NewDialog(title string, body Widget, foot ...Widget) *Dialog {
 	return d
 }
 
+// SetPadding replaces the body's and the footer's padding.
+func (d *Dialog) SetPadding(body, foot Insets) {
+	d.body.Content.(*Box).Style.Padding = body
+	d.foot.Style.Padding = foot
+}
+
+// SetFootStart puts widgets before the footer's flexible space (a Reset
+// button at the left, as .ntk-color-dialog footer has).
+func (d *Dialog) SetFootStart(ws ...Widget) {
+	d.foot.Children = append(append(append([]Widget(nil), ws...), Spacer()), d.Foot...)
+}
+
+func (d *Dialog) headH() float64 {
+	if d.HeadH > 0 {
+		return d.HeadH
+	}
+	return dialogHeadH
+}
+
+func (d *Dialog) padX() float64 {
+	if d.PadX > 0 {
+		return d.PadX
+	}
+	return 20
+}
+
 func (d *Dialog) width() float64 {
+	if d.Width > 0 {
+		return d.Width
+	}
 	if d.Wide {
 		return 780
 	}
@@ -42,7 +75,7 @@ const dialogHeadH = 61
 func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 	w := math.Min(d.width(), avail.W)
 	b := MeasureOf(x, d.body, Size{w, math.Inf(1)})
-	h := dialogHeadH + b.H
+	h := d.headH() + b.H
 	if len(d.Foot) > 0 {
 		h += 1 + MeasureOf(x, d.foot, Size{w, math.Inf(1)}).H
 	}
@@ -51,14 +84,14 @@ func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 
 func (d *Dialog) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
-	d.close.Layout(x, Rect{r.Right() - 20 - 30, r.Y + (dialogHeadH-30)/2, 30, 30})
+	d.close.Layout(x, Rect{r.Right() - d.padX() - 30, r.Y + (d.headH()-30)/2, 30, 30})
 	footH := 0.0
 	if len(d.Foot) > 0 {
 		footH = MeasureOf(x, d.foot, Size{r.W, math.Inf(1)}).H
 		d.foot.Layout(x, Rect{r.X, r.Bottom() - footH, r.W, footH})
 	}
 	d.foot.Hidden = len(d.Foot) == 0
-	d.body.Layout(x, Rect{r.X, r.Y + dialogHeadH, r.W, r.H - dialogHeadH - footH})
+	d.body.Layout(x, Rect{r.X, r.Y + d.headH(), r.W, r.H - d.headH() - footH})
 }
 
 func (d *Dialog) Paint(x *Ctx, c Canvas) {
@@ -67,12 +100,16 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 	c.FillRoundRect(Rect{r.X, r.Y + 12, r.W, r.H}, 14, Hex("#00000033"))
 	c.FillRoundRect(r, 14, t.Panel)
 	c.StrokeRoundRect(r, 14, 1, t.Border)
-	c.FillRect(Rect{r.X, r.Y + dialogHeadH - 1, r.W, 1}, t.Line)
+	c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, t.Line)
 	if !d.foot.Hidden {
 		c.FillRect(Rect{r.X, d.foot.Bounds.Y, r.W, 1}, t.Line)
 	}
-	f := t.SansFont(16, WeightBold)
-	TextCentered(c, f, t.Text, r.X+20, Rect{r.X, r.Y, r.W, dialogHeadH}, TextFits(c, f, d.Title, r.W-90))
+	ts := 16.0
+	if d.TitleSize > 0 {
+		ts = d.TitleSize
+	}
+	f := t.SansFont(ts, WeightBold)
+	TextCentered(c, f, t.Text, r.X+d.padX(), Rect{r.X, r.Y, r.W, d.headH()}, TextFits(c, f, d.Title, r.W-90))
 	c.PushClip(r)
 	PaintChildren(x, c, &d.Node)
 	c.PopClip()
