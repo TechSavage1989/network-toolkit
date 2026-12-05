@@ -116,6 +116,11 @@ func (v *View) topLine() (int64, float64) {
 		f := math.Max(0, d.wrapPx-padTop) / lh
 		return d.wrapLine, math.Min(0.999, f-math.Floor(f))
 	}
+	if v.aligned() {
+		if line, f, ok := v.alignedTop(); ok {
+			return line, f
+		}
+	}
 	t := math.Max(0, (d.ScrollY-padTop)/lh)
 	return int64(t), t - math.Floor(t)
 }
@@ -130,6 +135,17 @@ func (v *View) goLine(n int64, f float64) {
 	lh := v.lineH()
 	if v.Wrap {
 		d.wrapLine, d.wrapPx = n, padTop+f*lh
+	} else if v.aligned() {
+		a := v.Align
+		a.rowFor(n, v.linesInView(), func(r int64) {
+			if v.Align == a && v.Doc == d {
+				d.ScrollY = padTop + (float64(r)+f)*lh
+				if r == 0 && f == 0 {
+					d.ScrollY = 0
+				}
+				v.clampScroll()
+			}
+		})
 	} else {
 		d.ScrollY = padTop + (float64(n)+f)*lh
 		if n == 0 && f == 0 {

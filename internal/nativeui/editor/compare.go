@@ -541,6 +541,11 @@ func (c *comparison) clearJob() {
 	c.ranges = [2][]Diff{}
 	c.mapping, c.pending, c.want = [2]*cmpMapping{}, [2]*cmpMapping{}, [2]*cmpMapping{}
 	c.cmap.data = nil
+	for side := 0; side < 2; side++ {
+		if p := c.e.panes[side]; p != nil && p.view.Align != nil {
+			p.view.setAlign(nil)
+		}
+	}
 	c.buttons()
 	c.e.invalidate()
 }
@@ -619,6 +624,7 @@ func (c *comparison) apply(job *cmpJob, st *CompareStatus) {
 		if c.prefs.sync && c.gesture < 0 {
 			c.gesture = c.e.side
 		}
+		c.align(job, st.Rows)
 	}
 	for side := 0; side < 2; side++ {
 		c.queueLocate(side, finished && c.gesture == side)
@@ -646,6 +652,31 @@ func (c *comparison) apply(job *cmpJob, st *CompareStatus) {
 type errorText string
 
 func (e errorText) Error() string { return string(e) }
+
+// align lays both panes out on the finished comparison's display rows.
+func (c *comparison) align(job *cmpJob, rows int64) {
+	if rows <= 0 {
+		return
+	}
+	for side := 0; side < 2; side++ {
+		v := c.view(side)
+		if v.Doc == nil {
+			continue
+		}
+		name := sideNames[side]
+		a := newAlignment(rows)
+		a.layout = func(line, end int64, done func(alignLayout, error)) {
+			var out alignLayout
+			c.request(job, CompareRequest{Action: "alignment", Side: name, Line: line, End: end}, &out, func(err error) { done(out, err) })
+		}
+		a.source = func(row int64, done func(alignRow, error)) {
+			var out alignRow
+			c.request(job, CompareRequest{Action: "alignment-row", Side: name, Line: row}, &out, func(err error) { done(out, err) })
+		}
+		a.ready = c.e.invalidate
+		v.setAlign(a)
+	}
+}
 
 // ---- Differences in view ----
 
@@ -885,7 +916,21 @@ func (c *comparison) tick() {
 // syncFrom moves the other pane to the line that matches side's top
 // (syncFromCache): from the locate's mapping and the differences above.
 func (c *comparison) syncFrom(side int) {
-	if !c.prefs.sync || !c.coversViewport(side) {
+	if !c.prefs.sync {
+		return
+	}
+	// Aligned panes have the same rows: the other side takes the same offset.
+	if own, peer := c.view(side), c.view(1-side); own.aligned() && peer.aligned() && own.Doc != nil && peer.Doc != nil {
+		if peer.Doc.ScrollY != own.Doc.ScrollY {
+			peer.Doc.ScrollY = own.Doc.ScrollY
+			peer.clampScroll()
+			l, f := peer.topLine()
+			c.expect[1-side] = float64(l) + f
+			c.e.invalidate()
+		}
+		return
+	}
+	if !c.coversViewport(side) {
 		return
 	}
 	j := c.job

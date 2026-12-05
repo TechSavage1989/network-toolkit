@@ -86,6 +86,8 @@ func (f *fakeBackend) Compare(ctx context.Context, req CompareRequest, out any) 
 		}
 		st.LeftLines, st.RightLines, st.Done = st.LeftTotal, st.RightTotal, true
 		c.st = st
+		c.st.Rows = int64(len(c.display(0)))
+		st = c.st
 		return roundTrip(st, out)
 	}
 	if req.ID != c.id {
@@ -147,6 +149,37 @@ func (f *fakeBackend) Compare(ctx context.Context, req CompareRequest, out any) 
 			row += n
 		}
 		return roundTrip(runs, out)
+	case "alignment":
+		disp := c.display(side)
+		row, found := int64(0), false
+		var gaps []alignGap
+		for r, v := range disp {
+			if v == req.Line && !found {
+				row, found = int64(r), true
+			}
+			if v < 0 && -v-1 >= req.Line && -v-1 <= req.End && (len(gaps) == 0 || gaps[len(gaps)-1].Line != -v-1) {
+				gaps = append(gaps, alignGap{Line: -v - 1})
+			}
+			if v < 0 && len(gaps) > 0 && gaps[len(gaps)-1].Line == -v-1 {
+				gaps[len(gaps)-1].Count++
+			}
+		}
+		for _, g := range gaps {
+			if g.Line == req.Line {
+				row -= g.Count
+			}
+		}
+		if gaps == nil {
+			gaps = []alignGap{}
+		}
+		return roundTrip(alignLayout{Row: row, Gaps: gaps}, out)
+	case "alignment-row":
+		disp := c.display(side)
+		v := disp[min(req.Line, int64(len(disp)-1))]
+		if v < 0 {
+			return roundTrip(alignRow{Line: -v - 1, Gap: 1}, out)
+		}
+		return roundTrip(alignRow{Line: v}, out)
 	case "map":
 		marks := func(right int) []int {
 			m := make([]int, req.End-req.Start)
@@ -164,4 +197,27 @@ func (f *fakeBackend) Compare(ctx context.Context, req CompareRequest, out any) 
 		return roundTrip(map[string]any{"left": marks(0), "right": marks(1)}, out)
 	}
 	return errors.New("Unsupported comparison action.")
+}
+
+// display lists side's display rows: a line, or -(1+line) for a gap row
+// before line.
+func (c *fakeCompare) display(side int) []int64 {
+	var out []int64
+	total := c.st.LeftTotal
+	if side == 1 {
+		total = c.st.RightTotal
+	}
+	line := int64(0)
+	for _, d := range c.diffs {
+		for ; line < d.at(side)+d.count(side); line++ {
+			out = append(out, line)
+		}
+		for k := d.count(side); k < d.count(1-side); k++ {
+			out = append(out, -(line + 1))
+		}
+	}
+	for ; line < total; line++ {
+		out = append(out, line)
+	}
+	return out
 }

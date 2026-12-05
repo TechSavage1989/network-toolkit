@@ -60,7 +60,9 @@ type View struct {
 	caretOff    int64
 	anchorOff   int64
 	// Wrap is word wrap (rows in wrap.go).
-	Wrap    bool
+	Wrap bool
+	// Align lays lines out on a comparison's display rows (align.go).
+	Align   *alignment
 	wraps   map[int64]*wrapEntry
 	wrapFor wrapKey
 }
@@ -125,6 +127,9 @@ func (v *View) hbarH(x *ui.Ctx) float64 {
 func (v *View) contentH() float64 {
 	if v.Doc == nil {
 		return 0
+	}
+	if v.aligned() {
+		return padTop + float64(v.Align.rows)*v.lineH() + padBottom
 	}
 	return padTop + float64(v.Doc.Lines())*v.lineH() + padBottom
 }
@@ -210,6 +215,13 @@ func (v *View) lineAtY(x *ui.Ctx, y float64) int64 {
 	}
 	t := v.textRect(x)
 	n := int64(math.Floor((y - t.Y + v.Doc.ScrollY - padTop) / v.lineH()))
+	if v.aligned() {
+		line, _, ok := v.Align.lineAt(max(0, min(n, v.Align.rows-1)))
+		if !ok {
+			return v.Doc.Caret.Line
+		}
+		n = line
+	}
 	if n < 0 {
 		return 0
 	}
@@ -293,6 +305,19 @@ func (v *View) reveal(x *ui.Ctx) {
 	t := v.textRect(x)
 	lh := v.lineH()
 	top := padTop + float64(d.Caret.Line)*lh
+	if v.aligned() {
+		r, ok := v.Align.rowOf(d.Caret.Line)
+		if !ok {
+			a, caret := v.Align, d.Caret
+			a.rowFor(caret.Line, v.linesInView(), func(int64) {
+				if v.Align == a && v.Doc == d && d.Caret == caret {
+					v.reveal(x)
+				}
+			})
+			return
+		}
+		top = padTop + float64(r)*lh
+	}
 	if top < d.ScrollY {
 		d.ScrollY = top - padTop
 	} else if top+lh > d.ScrollY+t.H-padBottom/2 {
@@ -381,7 +406,15 @@ func (v *View) selectionRect(x *ui.Ctx) (ui.Rect, bool) {
 	if b.Line == a.Line {
 		x1 = v.xOf(x, s, b.Col)
 	}
-	return ui.Rect{X: left + x0, Y: tr.Y + padTop + float64(a.Line)*lh - d.ScrollY, W: math.Max(2, x1-x0), H: lh}, true
+	row := a.Line
+	if v.aligned() {
+		r, ok := v.Align.rowOf(a.Line)
+		if !ok {
+			return ui.Rect{}, false
+		}
+		row = r
+	}
+	return ui.Rect{X: left + x0, Y: tr.Y + padTop + float64(row)*lh - d.ScrollY, W: math.Max(2, x1-x0), H: lh}, true
 }
 
 func (v *View) restartBlink(x *ui.Ctx) {
@@ -425,13 +458,17 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	if v.Wrap {
 		first = d.wrapLine
 	}
+	aligned := v.aligned()
+	if aligned {
+		first, _, _ = v.alignedTop()
+	}
 	if first < 0 {
 		first = 0
 	}
 	d.Ensure(first, visible)
 	last := min(d.Lines()-1, first+visible)
 	rows := v.rows(x)
-	if v.Wrap && len(rows) > 0 {
+	if (v.Wrap || aligned) && len(rows) > 0 {
 		last = rows[len(rows)-1].line
 	}
 	selA, selB := v.Selection()
@@ -450,8 +487,17 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	if v.Decorate != nil {
 		v.paintDecorations(x, c, d, rows, g, tr)
 	}
+	if aligned {
+		// Gap rows: the other side has more lines here.
+		_, gaps := v.alignedRows(x)
+		gapCol := t.Muted.WithAlpha(0.17)
+		for _, y := range gaps {
+			c.FillRect(ui.Rect{X: r.X, Y: y, W: g - 1, H: lh}, gapCol)
+			c.FillRect(ui.Rect{X: tr.X, Y: y, W: tr.W, H: lh}, gapCol)
+		}
+	}
 	c.PushClip(ui.Rect{X: r.X, Y: r.Y, W: g - 1, H: tr.H})
-	if v.Wrap {
+	if v.Wrap || aligned {
 		for _, row := range rows {
 			if row.first {
 				number(row.line, row.y)

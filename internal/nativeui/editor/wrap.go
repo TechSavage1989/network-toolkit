@@ -210,6 +210,10 @@ func (v *View) rows(x *ui.Ctx) []vrow {
 	tr := v.textRect(x)
 	lh := v.lineH()
 	var out []vrow
+	if v.aligned() {
+		out, _ = v.alignedRows(x)
+		return out
+	}
 	if !v.Wrap {
 		first := int64(math.Floor((d.ScrollY - padTop) / lh))
 		if first < 0 {
