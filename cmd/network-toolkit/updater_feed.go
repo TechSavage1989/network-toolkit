@@ -15,6 +15,23 @@ import (
 )
 
 const updateRepository = "TechSavage1989/network-toolkit"
+
+// The repository moves to the TechSavageWorks organization. GitHub then
+// redirects the feed URLs above (kept on the old owner until the move is done)
+// and its release metadata names the new owner in browser_download_url, so a
+// release asset may sit under either owner of this same repository. Nothing
+// else is accepted: the host, owner, name, tag and file must all match exactly.
+const updateRepositoryMoved = "TechSavageWorks/network-toolkit"
+
+func updateTrustedAssetURL(raw, tag, name string) bool {
+	for _, repository := range []string{updateRepository, updateRepositoryMoved} {
+		if raw == "https://github.com/"+repository+"/releases/download/"+tag+"/"+name {
+			return true
+		}
+	}
+	return false
+}
+
 const updateAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases/latest"
 const updateBetaAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases?per_page=30"
 
@@ -311,12 +328,11 @@ func updateParseReleaseCandidate(data []byte, acceptBeta bool) (*updateRelease, 
 	if len(result.Notes) > 16000 {
 		result.Notes = result.Notes[:16000]
 	}
-	base := "https://github.com/" + updateRepository + "/releases/download/" + item.Tag + "/"
 	for _, asset := range item.Assets {
 		if asset.Name != result.packageName && asset.Name != "SHA256SUMS" {
 			continue
 		}
-		if asset.URL != base+asset.Name || asset.Size <= 0 {
+		if !updateTrustedAssetURL(asset.URL, item.Tag, asset.Name) || asset.Size <= 0 {
 			return nil, errors.New("Release asset URL or size does not match the trusted update repository")
 		}
 		if asset.Name == result.packageName {

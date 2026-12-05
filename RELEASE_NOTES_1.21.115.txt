@@ -1,0 +1,10 @@
+Network Toolkit 1.21.115
+
+## What's New
+
+- Updates keep working now that the repository has moved to the TechSavageWorks organization.
+
+## Additional Details
+
+- The update check, the update download and Install the full version now also accept releases published under TechSavageWorks/network-toolkit, the same repository after its move. Releases from any other account are still refused, and every download is still checked against the release's SHA256SUMS.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

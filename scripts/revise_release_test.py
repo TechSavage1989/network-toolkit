@@ -11,6 +11,7 @@ OLD = 'a' * 40
 NEW = 'b' * 40
 MANIFEST = 'c' * 64
 REPO = 'TechSavage1989/network-toolkit'
+MOVED_REPO = 'TechSavageWorks/network-toolkit'
 TAG = 'v1.17.63'
 
 
@@ -70,6 +71,24 @@ class RevisionGuards(unittest.TestCase):
     def test_request_selects_exact_source_and_records_request_commit(self):
         self.check_request('.github/revision-request.json', False)
 
+    def test_request_accepts_the_repository_after_its_move(self):
+        self.check_request('.github/revision-request.json', False, repo=MOVED_REPO)
+
+    def test_request_rejects_another_owner(self):
+        with mock.patch.dict(release.os.environ, {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/release-revision-v1.17.63', 'GITHUB_REPOSITORY': 'evil/network-toolkit'}):
+            with self.assertRaisesRegex(ValueError, 'main repository'):
+                release.prepare_request('not-read.json', 'main')
+
+    def test_publish_accepts_either_owner_only(self):
+        for repo in (REPO, MOVED_REPO):
+            with mock.patch.object(release, 'verify', side_effect=ValueError('reached verify')):
+                with self.assertRaisesRegex(ValueError, 'reached verify'):
+                    revision.publish(Path('.'), Path('.'), repo, TAG, OLD, MANIFEST, NEW)
+        with mock.patch.object(release, 'verify') as verify:
+            with self.assertRaisesRegex(ValueError, 'main source repository'):
+                revision.publish(Path('.'), Path('.'), 'evil/network-toolkit', TAG, OLD, MANIFEST, NEW)
+            verify.assert_not_called()
+
     def test_request_rejects_extra_code_changes(self):
         self.check_request('.github/revision-request.json\nupdater.go', True)
 
@@ -79,7 +98,7 @@ class RevisionGuards(unittest.TestCase):
     def test_request_rejects_altered_original(self):
         self.check_request('.github/revision-request.json', True, altered=True)
 
-    def check_request(self, changed, reject, stale=False, altered=False):
+    def check_request(self, changed, reject, stale=False, altered=False, repo=REPO):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             request = root / 'request.json'
@@ -89,8 +108,8 @@ class RevisionGuards(unittest.TestCase):
                 'new_commit': NEW}))
             request_commit = 'f' * 40
             env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/release-revision-v1.17.63',
-                   'GITHUB_REPOSITORY': REPO, 'GITHUB_SHA': request_commit, 'GITHUB_OUTPUT': str(root / 'out')}
-            with mock.patch.dict(release.os.environ, env), mock.patch.object(release, 'git', side_effect=[request_commit, changed]), mock.patch.object(release, 'gh_json', return_value={'object': {'sha': OLD if stale else NEW}}), mock.patch.object(release.subprocess, 'run') as run, mock.patch.object(release, 'prepare') as prepare:
+                   'GITHUB_REPOSITORY': repo, 'GITHUB_SHA': request_commit, 'GITHUB_OUTPUT': str(root / 'out')}
+            with mock.patch.dict(release.os.environ, env), mock.patch.object(release, 'git', side_effect=[request_commit, changed]), mock.patch.object(release, 'gh_json', return_value={'object': {'sha': OLD if stale else NEW}}) as gh_json, mock.patch.object(release.subprocess, 'run') as run, mock.patch.object(release, 'prepare') as prepare:
                 if reject:
                     with self.assertRaisesRegex(ValueError, 'authorized original' if altered else 'no longer main' if stale else 'only its request file'):
                         release.prepare_request(request, 'main')
@@ -100,6 +119,7 @@ class RevisionGuards(unittest.TestCase):
                     self.assertIn('request_commit=' + request_commit, (root / 'out').read_text())
                     self.assertTrue(prepare.call_args.kwargs['request_branch'])
                     self.assertEqual(run.call_args.args[0], ['git', 'checkout', '--detach', NEW])
+                    gh_json.assert_called_once_with(f'repos/{repo}/git/ref/heads/main')
 
     def test_changed_backup_blocks_all_mutation(self):
         with tempfile.TemporaryDirectory() as tmp:

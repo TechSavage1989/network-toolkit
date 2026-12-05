@@ -1,3 +1,9 @@
+## 1.21.115 Beta 1 - Updates keep working after the move to the TechSavageWorks organization
+
+- The owner transferred this repository from TechSavage1989 to the TechSavageWorks organization. GitHub then redirects the old owner's API and download URLs (the API to `/repositories/<id>/...`) and its release metadata names the new owner in `browser_download_url`. The update feed, the beta feed, the companion install and Install the full version compared asset URLs with the old owner only and refused every release after the move. `updateTrustedAssetURL` now accepts `https://github.com/<owner>/network-toolkit/releases/download/<tag>/<name>` for `TechSavage1989` and `TechSavageWorks` only (exact match, as before); the feed URLs stay on the old owner and the redirect check stays host-only. Checksums, sizes, tags and hosts are checked as before.
+- Release tooling: `github_release.py` (one-time revision request) and `revise_release.py` accept either owner through `MAIN_REPOSITORIES`, and read main from the running repository. checks.yml's self-hosted runner condition accepts either owner.
+- Checks: `TestOrgMove*` (old owner, new owner, the `/repositories/<id>` redirect, and another owner refused), `revise_release_test.py`.
+
 ## 1.21.114 Beta 1 - Speed test for the Internet and the local network
 
 - Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
