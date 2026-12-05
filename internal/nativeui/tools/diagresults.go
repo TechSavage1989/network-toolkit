@@ -29,6 +29,7 @@ type diagResults struct {
 	runs    *ui.Select
 	body    *ui.Box
 	scroll  *ui.Scroll
+	fill    *ui.Box
 	empty   ui.Widget
 	sig     string
 	shownID string
@@ -75,7 +76,14 @@ func newDiagResults(p *diagPage) *diagResults {
 	r.body.Style.Padding = ui.Sym(12, 13)
 	r.scroll = ui.NewScroll(r.body)
 	r.scroll.Grow = 1
-	r.Children = []ui.Widget{r.head, r.scroll}
+	// A graph workspace fills the panel instead of scrolling in it
+	// (#toolResultsScroll:has(>.graph-workspace)).
+	r.fill = ui.VBox(6)
+	r.fill.Align = ui.AlignStretch
+	r.fill.Style.Padding = ui.Sym(12, 13)
+	r.fill.Grow = 1
+	r.fill.Hidden = true
+	r.Children = []ui.Widget{r.head, r.scroll, r.fill}
 	return r
 }
 
@@ -92,7 +100,7 @@ func (r *diagResults) update() {
 		r.sig = sig
 		g := guidance(p.tool, p.e.app.Jobs.Online())
 		r.head.Hidden = true
-		r.body.Children = []ui.Widget{withMinH(emptyState(p.def.Icon, g[0], g[1], false), 360)}
+		r.setContent([]ui.Widget{withMinH(emptyState(p.def.Icon, g[0], g[1], false), 360)})
 		r.scroll.Offset = 0
 		return
 	}
@@ -109,7 +117,24 @@ func (r *diagResults) update() {
 		r.scroll.Offset = 0
 		r.shownID = j.ID + "|" + j.Started
 	}
-	r.body.Children = r.content(j)
+	r.setContent(r.content(j))
+}
+
+// setContent shows the result: scrolling, or filling the panel when it
+// holds a graph workspace.
+func (r *diagResults) setContent(ws []ui.Widget) {
+	graph := false
+	for _, w := range ws {
+		if _, ok := w.(*graphWS); ok {
+			graph = true
+		}
+	}
+	r.scroll.Hidden, r.fill.Hidden = graph, !graph
+	if graph {
+		r.fill.Children, r.body.Children = ws, nil
+		return
+	}
+	r.body.Children, r.fill.Children = ws, nil
 }
 
 func boolInt(b bool) int {
@@ -1190,7 +1215,18 @@ func (e *env) renderStatic(obj jv, depth int, skip map[string]bool) []ui.Widget 
 // resultTable is resultTable(j, name, columns, rows, options): a data list
 // of a result's rows, with the recorded time column when rows carry times.
 func (e *env) resultTable(jd *jobData, name string, cols []ListCol, rows []jv, defSort string, desc, noToolbar bool) *DataList {
+	cfg, rf := e.resultListConfig(jd, name, cols, func() []jv { return rows }, defSort, desc, noToolbar)
+	d := e.dataList(cfg)
+	rf.list = d
+	return d
+}
+
+// resultListConfig is the data list of a result table, with the result
+// filters' status select (result-filters.js controls) among its tools.
+// The caller sets the filters' list once it is made.
+func (e *env) resultListConfig(jd *jobData, name string, cols []ListCol, rowsOf func() []jv, defSort string, desc, noToolbar bool) (*ListConfig, *resultFilters) {
 	j := jd.j
+	rows := rowsOf()
 	hasTime := false
 	for _, c := range cols {
 		if isTimeKey(c.ID) {
@@ -1216,17 +1252,136 @@ func (e *env) resultTable(jd *jobData, name string, cols []ListCol, rows []jv, d
 				Text:  func(r any) string { return timeCell(recordedTime(r), !compactTime) }})
 		}
 	}
-	all := make([]any, len(rows))
-	for i, r := range rows {
-		all[i] = r
-	}
 	cols = valueCopyColumns(cols)
 	tool := j.Tool
-	cfg := &ListConfig{ID: "job:" + j.ID + ":" + j.Started + ":" + name, View: "result:" + j.Tool + ":" + name, Name: label(name),
-		Columns: cols, Rows: func() []any { return all }, DefaultSort: defSort, DefaultDesc: desc, NoTools: noToolbar,
+	view := "result:" + j.Tool + ":" + name
+	rf := &resultFilters{e: e, view: view, tool: tool, stats: field(jd.d, "statistics"), rowsOf: rowsOf}
+	cfg := &ListConfig{ID: "job:" + j.ID + ":" + j.Started + ":" + name, View: view, Name: label(name),
+		Columns: cols, Rows: rf.rows, DefaultSort: defSort, DefaultDesc: desc, NoTools: noToolbar,
 		Search:  func(r any) string { b, _ := json.Marshal(r); return string(b) },
-		Results: true, Tone: func(r any) string { return rowSeverity(r, tool) }}
-	return e.dataList(cfg)
+		Results: true, Tone: func(r any) string { return rowSeverity(r, tool) },
+		Extra: rf.matches, OnReset: rf.clear}
+	if !noToolbar {
+		rf.sel = ui.NewSelect(nil, "all", func(v string) {
+			p := e.resultFilter(view)
+			if v == p.Status && p.Statistic == "" {
+				v = "all"
+			}
+			e.setResultFilter(view, rfPref{Status: v, Type: p.Type})
+			rf.changed()
+		})
+		rf.sel.Small = true
+		rf.sel.Label = "Filter " + label(name) + " by detailed status"
+		cfg.Tools = append(cfg.Tools, rf.sel)
+	}
+	rf.sync()
+	return cfg, rf
+}
+
+// resultFilters holds a result table's status and statistic filters.
+type resultFilters struct {
+	e      *env
+	view   string
+	tool   string
+	stats  jv
+	rowsOf func() []jv
+	sel    *ui.Select
+	list   *DataList
+	// onChange runs after a filter changed (the graph repaints).
+	onChange func()
+	cacheOf  []jv
+	ctx      *rfContext
+	index    map[*jobj]int
+	all      []any
+}
+
+func (rf *resultFilters) data() {
+	rows := rf.rowsOf()
+	if rf.ctx != nil && len(rows) == len(rf.cacheOf) && (len(rows) == 0 || &rows[0] == &rf.cacheOf[0]) {
+		return
+	}
+	rf.cacheOf = rows
+	rf.ctx = newRFContext(rows, rf.tool, rf.stats)
+	rf.index = make(map[*jobj]int, len(rows))
+	rf.all = make([]any, len(rows))
+	for i, r := range rows {
+		if o, ok := r.(*jobj); ok {
+			rf.index[o] = i
+		}
+		rf.all[i] = r
+	}
+}
+
+func (rf *resultFilters) rows() []any {
+	rf.data()
+	return rf.all
+}
+
+func (rf *resultFilters) pref() rfPref { return rf.e.resultFilter(rf.view) }
+
+func (rf *resultFilters) matches(r any) bool {
+	rf.data()
+	p := rf.pref()
+	if p.Status == "all" && p.Statistic == "" {
+		return true
+	}
+	i := -1
+	if o, ok := r.(*jobj); ok {
+		if n, ok := rf.index[o]; ok {
+			i = n
+		}
+	}
+	return rfMatches(p, r, i, rf.tool, rf.ctx)
+}
+
+// active is current().active: any filter, the list's query included.
+func (rf *resultFilters) active() bool {
+	p := rf.pref()
+	if p.Status != "all" || p.Type != "all" || p.Statistic != "" {
+		return true
+	}
+	lp := rf.e.listPref(rf.view, "", false)
+	return strings.TrimSpace(lp.Query) != ""
+}
+
+func (rf *resultFilters) clear() {
+	rf.e.setResultFilter(rf.view, rfPref{})
+	rf.sync()
+	if rf.onChange != nil {
+		rf.onChange()
+	}
+}
+
+func (rf *resultFilters) changed() {
+	rf.sync()
+	if rf.list != nil {
+		rf.list.page = 0
+		rf.list.Refresh()
+	}
+	if rf.onChange != nil {
+		rf.onChange()
+	}
+}
+
+// sync fills the status select: the statuses present plus a chosen one
+// that is not ("(not in current results)").
+func (rf *resultFilters) sync() {
+	if rf.sel == nil {
+		return
+	}
+	p := rf.pref()
+	statuses := rfStatuses(rf.rowsOf(), rf.tool)
+	opts := []ui.Option{{Value: "all", Text: "All statuses"}}
+	present := false
+	for _, s := range statuses {
+		opts = append(opts, ui.Option{Value: s, Text: statusLabel(s)})
+		present = present || s == p.Status
+	}
+	if p.Status != "all" && !present {
+		opts = append(opts, ui.Option{Value: p.Status, Text: statusLabel(p.Status) + " (not in current results)"})
+	}
+	rf.sel.Options, rf.sel.Value = opts, p.Status
+	rf.sel.Hidden = len(statuses) == 0 && p.Status == "all" && p.Statistic == ""
 }
 
 // valueCopyColumns gives each text column of a result table value-copy.js's
@@ -1300,35 +1455,11 @@ func (e *env) renderSamples(jd *jobData) []ui.Widget {
 	samples := jd.list("samples", "sample")
 	stats := sampleStatistics(field(d, "statistics"), samples)
 	var out []ui.Widget
-	out = append(out, newSampleStats(j, stats))
-	out = append(out, newLatencyGraph(e, j, samples))
 	if len(samples) == 0 {
+		out = append(out, newSampleStats(j, stats))
 		out = append(out, &ui.Label{Text: "Waiting for the first sample.", Size: 13, Tone: ui.ToneMuted})
 	} else {
-		cols := []ListCol{
-			{ID: "sequence", Name: "#", Type: "number", Value: func(r any) any { return field(r, "sequence") }, Text: func(r any) string { return jvString(field(r, "sequence")) }},
-			{ID: "address", Name: "Address", Type: "ip", Mono: true, Value: func(r any) any { return orText(fieldStr(r, "address"), j.Target) }},
-			{ID: "status", Name: "Result", Value: func(r any) any { return sampleStatus(r) }, Pill: func(r any) (string, string) {
-				if field(r, "success") == true {
-					return "ok", sampleStatus(r)
-				}
-				return "timeout", sampleStatus(r)
-			}},
-			{ID: "rttMs", Name: "RTT", Type: "number", Value: func(r any) any {
-				if field(r, "success") == true {
-					if f, ok := numberOf(field(r, "rttMs")); ok {
-						return f
-					}
-				}
-				return nil
-			}, Text: func(r any) string {
-				if field(r, "success") == true {
-					return msText(field(r, "rttMs"))
-				}
-				return "Not measured"
-			}},
-		}
-		out = append(out, e.resultTable(jd, "samples", cols, samples, "sequence", true, false))
+		out = append(out, e.graphFor(jd, samples))
 	}
 	var notes []ui.Widget
 	if n, _ := toNumber(j.Options["count"]); j.Options["count"] != nil && n == 0 {
