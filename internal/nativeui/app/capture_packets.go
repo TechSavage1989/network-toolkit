@@ -101,6 +101,19 @@ type packetsView struct {
 	layerOpen         map[string]bool
 	explainOpen       bool
 	hexOpen, asciiOpn bool
+
+	overview                             *packetOverview
+	overviewKey                          string
+	overviewBusy                         bool
+	insights                             *ui.Box
+	dmap                                 *detailMap
+	omap                                 *overviewMap
+	float                                ui.Widget
+	guideOpen, appearanceOpen            bool
+	guideBtn, appearanceBtn, insightsBtn *ui.Button
+	dock                                 *ui.Select
+	area                                 *detailsArea
+	graph                                *graphDock
 }
 
 func newPacketsView(p *capturePage) *packetsView {
@@ -135,27 +148,54 @@ func newPacketsView(p *capturePage) *packetsView {
 	scope := styled(ui.AxisRow, 8, func(t ui.Theme) ui.Style {
 		return ui.Style{Background: t.Panel2, Padding: ui.Sym(4, 9), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}, v.scope, v.showAll)
+	v.insightsBtn = smallBtn("Hide insights", "", ui.BtnGhost, func() {
+		p.prefs.insights = !p.prefs.insights
+		p.prefs.saveDetails()
+		v.applyPrefs()
+		v.requestOverview()
+		p.layout()
+	})
+	v.guideBtn = v.toggleButton("What to look for", &v.guideOpen)
+	v.appearanceBtn = v.toggleButton("Colors & maps", &v.appearanceOpen)
+	for _, b := range []*ui.Button{v.insightsBtn, v.guideBtn, v.appearanceBtn} {
+		b.Label = b.Text
+	}
+	scope.Children = append(scope.Children, v.insightsBtn, v.guideBtn, v.appearanceBtn)
+	scope.Wrap = true
 
 	v.table = &packetTable{v: v}
 	v.table.Focusable, v.table.Grow = true, 1
 	v.table.Label = "Captured packets, continuous scroll"
 	v.empty = &ui.Box{Axis: ui.AxisColumn, Gap: 6, Style: ui.Style{Padding: ui.Sym(22, 16)}}
 	v.empty.Hidden = true
-	listCol := ui.VBox(0, v.table, v.empty)
-	listCol.Grow, listCol.Align = 1.8, ui.AlignStretch
+	tableCol := ui.VBox(0, v.table, v.empty)
+	tableCol.Grow, tableCol.Align = 1, ui.AlignStretch
+	v.omap = &overviewMap{v: v}
+	v.omap.Label = "Full-capture traffic map"
+	v.omap.Tooltip = "Whole-capture map, top to bottom. The outlined window is the packets on screen. Drag the window to scroll; click to jump."
+	v.omap.Cursor = ui.CursorHand
+	v.dmap = &detailMap{v: v}
+	v.dmap.Focusable = true
+	v.dmap.Label = "Packet-level traffic map, one line per packet"
+	v.dmap.Tooltip = "Close-up map: one line per packet around the ones shown. The outlined window is exactly the packets on screen, in the same colors as their rows. Scroll the wheel here to look around without moving the list; drag the window to move the list (hold it at the top or bottom edge to keep going); click a line to select that packet."
+	v.insights = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	v.insights.FixedW = 215
+	v.insights.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(false, false, false, true)}
+	}
+	v.renderInsights()
+	listCol := &ui.Box{Axis: ui.AxisRow, Align: ui.AlignStretch}
+	listCol.Children = []ui.Widget{tableCol, v.omap, v.dmap, v.insights}
 
 	v.inspector = &ui.Box{Axis: ui.AxisColumn, Gap: 4, Align: ui.AlignStretch}
 	v.inspector.Style.Padding = ui.Uniform(7)
 	v.inspectScroll = ui.NewScroll(v.inspector)
 	insWrap := &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	insWrap.Children = []ui.Widget{v.inspectScroll}
-	insWrap.Grow, insWrap.MinW = 1, 270
-	insWrap.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(false, false, false, true)}
-	}
-	body := &splitBox{left: listCol, right: insWrap}
-	body.Children = []ui.Widget{listCol, insWrap}
+	v.dock = v.dockSelect()
+	body := v.buildDetailsArea(listCol, insWrap)
 	body.Grow = 1
+	v.area = body
 
 	v.footer = para("", 10, ui.ToneMuted)
 	v.footer.Grow = 1
@@ -163,27 +203,40 @@ func newPacketsView(p *capturePage) *packetsView {
 	footer := styled(ui.AxisRow, 5, func(t ui.Theme) ui.Style {
 		return ui.Style{Padding: ui.Sym(5, 7), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}, v.footer, top)
-	v.Children = []ui.Widget{filters, scope, body, footer}
+	v.graph = newGraphDock(v)
+	v.Children = []ui.Widget{v.graph, filters, scope, body, footer}
 	v.renderDetail()
+	v.applyPrefs()
 	return v
 }
 
-// splitBox is .packet-list-body + inspector: the list takes 1.8 parts, the
-// inspector one, at least 270 px and at most 48%.
-type splitBox struct {
-	ui.Node
-	left, right ui.Widget
+// Layout places the floating What to look for or Colors & maps panel under
+// the list scope bar, at the right, over the list (anchorPacketPopovers).
+func (v *packetsView) Layout(x *ui.Ctx, r ui.Rect) {
+	if len(v.Children) > 5 {
+		v.Children = v.Children[:5]
+	}
+	v.Box.Layout(x, r)
+	if v.float != nil {
+		scope := v.Children[2].Base().Bounds
+		top := scope.Bottom() + 3
+		w := math.Min(460, r.W-12)
+		if v.appearanceOpen {
+			w = math.Min(440, r.W-12)
+		}
+		maxH := math.Min((r.Bottom()-top)*0.95, 650)
+		h := math.Min(maxH, ui.MeasureOf(x, v.float, ui.Size{W: w, H: math.Inf(1)}).H)
+		v.float.Layout(x, ui.Rect{X: r.Right() - 5 - w, Y: top, W: w, H: h})
+		v.Children = append(v.Children, v.float)
+	}
 }
 
-func (s *splitBox) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 200} }
-func (s *splitBox) Layout(x *ui.Ctx, r ui.Rect) {
-	s.Bounds = r
-	rw := math.Min(math.Max(270, r.W/2.8), r.W*0.48)
-	s.left.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W - rw, H: r.H})
-	s.right.Layout(x, ui.Rect{X: r.Right() - rw, Y: r.Y, W: rw, H: r.H})
+func (v *packetsView) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if len(v.Children) > 5 {
+		v.Children = v.Children[:5]
+	}
+	return v.Box.Measure(x, avail)
 }
-func (s *splitBox) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &s.Node) }
-func (s *splitBox) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 func (v *packetsView) reset() {
 	v.rows = map[int]capture.Packet{}
@@ -287,6 +340,8 @@ func (v *packetsView) load(offset int, force bool, done func()) {
 			}
 		}
 		v.update()
+		v.requestOverview()
+		v.graph.refresh(force)
 		p.layout()
 	})
 }
@@ -425,12 +480,12 @@ func (v *packetsView) renderDetail() {
 	in := v.inspector
 	d := v.detail
 	if d == nil {
-		in.Children = []ui.Widget{ui.Text("Packet details", 11, ui.WeightBold, ui.ToneText),
+		in.Children = []ui.Widget{ui.HBox(4, v.hideButton(), ui.Text("Packet details", 11, ui.WeightBold, ui.ToneText), ui.Spacer(), v.dock),
 			para("Select a packet to inspect its protocol fields, hexadecimal bytes and ASCII payload.", 11, ui.ToneMuted)}
 		return
 	}
 	pk := d.Packet
-	head := ui.HBox(4, ui.Text("Packet "+strconv.FormatUint(pk.Number, 10), 11, ui.WeightBold, ui.ToneText), ui.Spacer(),
+	head := ui.HBox(4, v.hideButton(), ui.Text("Packet "+strconv.FormatUint(pk.Number, 10), 11, ui.WeightBold, ui.ToneText), ui.Spacer(), v.dock,
 		smallBtn("Copy details", "copy", ui.BtnGhost, v.copyDetails),
 		smallBtn("Save bytes", "", ui.BtnGhost, v.saveBytes))
 	var actions *ui.Button
@@ -947,6 +1002,8 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	first := int(t.offset / packetRowH)
 	last := min(t.v.total, first+int(body.H/packetRowH)+2)
 	selNum := t.v.selectedNumber()
+	prefs := t.v.p.prefs
+	style := prefs.maps.RowStyle
 	for i := first; i < last; i++ {
 		y := body.Y + float64(i)*packetRowH - t.offset
 		row := ui.Rect{X: body.X, Y: y, W: body.W, H: packetRowH}
@@ -956,14 +1013,27 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		selected := pk.Number == selNum && selNum != 0
 		hover := x.Hovered(t) && row.Contains(x.Pointer()) && x.Pointer().Y >= body.Y
-		if selected || hover {
+		level := packetLevel(pk)
+		rowColor := prefs.color(rowColorKey(level, pk.Protocol))
+		fg := th.Text
+		muted := th.Muted
+		switch {
+		case selected || hover:
 			c.FillRect(row, th.AccentBg)
+		case style == "subtle":
+			c.FillRect(row, ui.Mix(rowColor, 0.11, th.Panel))
+		case style == "strong":
+			c.FillRect(row, ui.Mix(rowColor, 0.25, th.Panel))
+			c.FillRect(ui.Rect{X: row.X, Y: row.Y, W: 3, H: row.H}, rowColor)
+		case style == "full":
+			c.FillRect(row, rowColor)
+			fg = contrastText(rowColor)
+			muted = fg
 		}
 		c.FillRect(ui.Rect{X: row.X, Y: row.Bottom() - 1, W: row.W, H: 1}, th.Line)
 		if selected {
 			c.StrokeRoundRect(row.Inset(ui.Uniform(0.5)), 0, 1, th.Accent)
 		}
-		level := packetLevel(pk)
 		texts := t.cells(pk)
 		cx := body.X - t.hx
 		for ci := range cols {
@@ -973,42 +1043,39 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 			switch cols[ci].key {
 			case "time":
 				clock := packetClock(pk.Time)
-				c.Text(font, th.Text, tx, y+(packetRowH-c.MeasureText(font, clock).H)/2, clock)
+				c.Text(font, fg, tx, y+(packetRowH-c.MeasureText(font, clock).H)/2, clock)
 				ew := c.MeasureText(font, clock).W
 				ef := th.MonoFont(10, ui.WeightNormal)
 				el := " +" + strconv.FormatFloat(pk.Relative, 'f', 6, 64) + " s"
-				ui.TextCentered(c, ef, th.Muted, tx+ew+8, cell, el)
+				ui.TextCentered(c, ef, muted, tx+ew+8, cell, el)
 			case "protocol":
-				color := packetProtocolColor(pk.Protocol)
-				if level != "" {
-					color = ui.Hex(packetPalette[level])
+				pfg := fg
+				if style != "off" {
+					sq := ui.Rect{X: tx, Y: y + (packetRowH-8)/2, W: 8, H: 8}
+					c.FillRoundRect(sq, 2, rowColor)
+					c.StrokeRoundRect(sq, 2, 1, th.Text.WithAlpha(0.18))
+					tx += 14
 				}
-				sq := ui.Rect{X: tx, Y: y + (packetRowH-8)/2, W: 8, H: 8}
-				c.FillRoundRect(sq, 2, color)
-				fg := th.Text
-				if pk.Protocol == "DNS" || pk.Protocol == "ARP" {
-					fg = th.Accent
+				if (pk.Protocol == "DNS" || pk.Protocol == "ARP") && style != "full" {
+					pfg = th.Accent
 				}
-				ui.TextCentered(c, font, fg, tx+14, cell, pk.Protocol)
+				ui.TextCentered(c, font, pfg, tx, cell, pk.Protocol)
 			case "severity":
 				if level != "" {
 					dot := ui.Rect{X: cx + 6, Y: y + (packetRowH-14)/2, W: 14, H: 14}
-					c.FillRoundRect(dot, 7, ui.Hex(packetPalette[level]))
+					dc := prefs.color(level)
+					c.FillRoundRect(dot, 7, dc)
 					mark := "·"
 					if level == "error" || level == "warn" {
 						mark = "!"
 					}
-					fg := ui.Hex("#ffffff")
-					if level == "warn" {
-						fg = ui.Hex("#000000")
-					}
 					mf := th.SansFont(10, ui.WeightBold)
 					mw := c.MeasureText(mf, mark).W
-					ui.TextCentered(c, mf, fg, dot.X+(dot.W-mw)/2, dot, mark)
+					ui.TextCentered(c, mf, contrastText(dc), dot.X+(dot.W-mw)/2, dot, mark)
 				}
 			default:
 				s := texts[ci]
-				ui.TextCentered(c, font, th.Text, tx, cell, ellipsize(c, font, s, ws[ci]-10))
+				ui.TextCentered(c, font, fg, tx, cell, ellipsize(c, font, s, ws[ci]-10))
 			}
 			c.PopClip()
 			cx += ws[ci]
@@ -1184,4 +1251,9 @@ func (t *packetTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	}
 	return false
+}
+
+func (v *packetsView) hideButton() *ui.IconButton {
+	b := ui.NewIconButton("chevron", "Hide packet details", v.toggleDetails)
+	return b
 }

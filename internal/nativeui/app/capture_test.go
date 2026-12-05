@@ -95,8 +95,15 @@ func fakeCaptureEngine(t *testing.T) (*httptest.Server, *[]string) {
 			write(w, map[string]any{"capture": info, "total": len(shown), "offset": 0, "packets": shown, "locateIndex": locate})
 		case strings.HasPrefix(path, "/c1/packet/"):
 			write(w, map[string]any{"packet": packets[2], "layers": []capture.Layer{{Name: "Ethernet II", Length: 14, Fields: []capture.Field{{Name: "Source", Value: "02:00:00:00:00:01", Offset: 6, Length: 6}}}}, "data": []byte{0x02, 0, 0, 0, 0, 1, 0x41, 0x42}})
+		case strings.HasPrefix(path, "/c1/overview"):
+			write(w, map[string]any{"packetMarks": "!!R", "interesting": 1, "counts": map[string]int{"note": 1},
+				"signals": []map[string]any{{"id": "reset", "severity": "note", "title": "TCP reset", "explanation": "The device refused the connection.", "count": 1, "number": 3, "index": 2}}})
 		case strings.HasPrefix(path, "/c1/statistics"):
-			write(w, capture.Statistics{Protocols: map[string]int{"TCP": 2, "DNS": 1}, Bytes: 200, Duration: 0.002,
+			end := started.Add(time.Millisecond)
+			end2 := started.Add(2 * time.Millisecond)
+			write(w, capture.Statistics{Started: &started, Finished: &end2,
+				Timeline:  []capture.Bucket{{PacketNumber: 1, Time: &started, EndTime: &end, Packets: 2, Bytes: 140, IntervalSeconds: .001}, {PacketNumber: 3, Time: &end, EndTime: &end2, Packets: 1, Bytes: 60, IntervalSeconds: .001, Severities: map[string]int{"note": 1}}},
+				Protocols: map[string]int{"TCP": 2, "DNS": 1}, Bytes: 200, Duration: 0.002,
 				Conversations: []capture.Conversation{{ID: "tcp-1", Protocol: "TCP", A: "192.0.2.10", B: "198.51.100.7", Packets: 2, Outcome: "refused", Service: "HTTPS", ServicePort: 443, Start: started}},
 				Endpoints:     []capture.Endpoint{{Address: "192.0.2.10", Packets: 3}}})
 		default:
@@ -228,5 +235,71 @@ func TestCaptureStartChecksTheSetup(t *testing.T) {
 	o, err := h.page.optionRequest()
 	if err != nil || len(o.Filter.Ports) != 2 || o.Duration != 60 || o.MaxPackets != 50000 {
 		t.Fatalf("options %+v %v", o, err)
+	}
+}
+
+func TestCapturePacketsShowInsightsMapsAndGraph(t *testing.T) {
+	h := newPageHarness(t)
+	h.settle("the review", func() bool { return h.page.report != nil })
+	h.page.setView("packets")
+	v := h.page.packets
+	h.settle("overview and graph", func() bool { return v.overview != nil && v.graph.stats != nil })
+	text := h.paintText()
+	for _, want := range []string{"Interesting traffic", "TCP reset", "Traffic graph", "Collapse graph", "Each bar shows the packets recorded in 1 ms", "Hide insights", "What to look for", "Colors & maps"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("packets view does not show %q", want)
+		}
+	}
+	if got := v.graph.chart.String(); got != "2,1" {
+		t.Errorf("graph bars %q", got)
+	}
+	if got := bucketSeverity(v.graph.stats.Timeline[1], "any"); got != "note" {
+		t.Errorf("bucket severity %q", got)
+	}
+	if !strings.Contains(bucketText(v.graph.stats.Timeline[0]), "2,000 packets/s") {
+		t.Errorf("bucket text %q", bucketText(v.graph.stats.Timeline[0]))
+	}
+	// The toggles: one floating panel at a time, a second press closes it.
+	v.guideBtn.OnClick()
+	if !v.guideOpen || !v.guideBtn.Selected {
+		t.Fatal("What to look for did not open")
+	}
+	v.appearanceBtn.OnClick()
+	if v.guideOpen || !v.appearanceOpen {
+		t.Fatal("Colors & maps did not replace What to look for")
+	}
+	if text := h.paintText(); !strings.Contains(text, "Restore default colors & maps") {
+		t.Error("Colors & maps does not show its restore button")
+	}
+	v.appearanceBtn.OnClick()
+	if v.appearanceOpen || v.appearanceBtn.Selected {
+		t.Error("Colors & maps did not close on its second press")
+	}
+	v.insightsBtn.OnClick()
+	if h.page.prefs.insights || !strings.Contains(h.paintText(), "Show insights") {
+		t.Error("Hide insights did not hide the panel")
+	}
+	// Collapse graph keeps its preference and hides the chart.
+	v.graph.collapse.OnClick()
+	if !h.page.prefs.graph().Collapsed || !v.graph.chart.Hidden || v.graph.collapse.Text != "Expand graph" {
+		t.Error("Collapse graph did not collapse")
+	}
+}
+
+func TestCapturePreferenceLimits(t *testing.T) {
+	m := normalizeMapPrefs([]byte(`{"overviewWidth":5,"detailWidth":9999,"rowStyle":"bogus","colors":{"error":"#123456","x":"nope"}}`))
+	d := defaultMapPrefs()
+	if m.OverviewWidth < 4 || m.DetailWidth > 400 || m.RowStyle != d.RowStyle {
+		t.Errorf("map preferences not clamped: %+v", m)
+	}
+	p := normalizeDetailPrefs([]byte(`{"width":10,"height":9000,"dock":"top"}`))
+	if p.Width != 260 || p.Height != 650 || p.Dock != "auto" {
+		t.Errorf("detail preferences not clamped: %+v", p)
+	}
+	if packetNiceCeiling(7) != 8 || packetNiceCeiling(0) != 1 || packetNiceCeiling(101) != 120 {
+		t.Error("nice ceiling")
+	}
+	if packetDurationLabel(.001) != "1 ms" || packetDurationLabel(90) != "1.5 min" {
+		t.Errorf("duration labels %q %q", packetDurationLabel(.001), packetDurationLabel(90))
 	}
 }
