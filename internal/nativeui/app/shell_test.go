@@ -43,43 +43,52 @@ func TestShellSwitchesPages(t *testing.T) {
 	}
 }
 
-func TestHeadingActionsSitRightAndWrapWhenNarrow(t *testing.T) {
+// The app chrome has no page title: the heading is the page's actions,
+// from the left, hidden when there are none.
+func TestHeadingIsTheActionsRow(t *testing.T) {
 	var act *nativeui.Fixed
 	Register("actions-page", Page{Title: "Actions", Description: "d", Actions: func(*Shell) nativeui.Widget {
-		act = &nativeui.Fixed{Node: nativeui.Node{FixedW: 200, FixedH: 36}}
+		act = &nativeui.Fixed{Node: nativeui.Node{FixedW: 200, FixedH: 32}}
 		return act
 	}})
 	s := NewShell(nil, "0.0.0")
 	s.Show("actions-page")
 	x := &nativeui.Ctx{Theme: nativeui.Dark}
-	s.heading.Layout(x, nativeui.Rect{W: 800, H: 80})
-	if act.Bounds.Right() != 800 || act.Bounds.Y != 0 {
+	if s.heading.Hidden || !s.titles.Hidden {
+		t.Fatal("heading shows titles or hides actions")
+	}
+	if m := s.heading.Measure(x, nativeui.Size{W: 800}); m.H != 32+headingBottom {
+		t.Fatalf("heading height %v", m.H)
+	}
+	s.heading.Layout(x, nativeui.Rect{W: 800, H: 37})
+	if act.Bounds.X != 0 || act.Bounds.W != 200 {
 		t.Fatalf("actions at %v", act.Bounds)
 	}
-	s.heading.Layout(x, nativeui.Rect{W: 400, H: 200})
-	if act.Bounds.X != 0 || act.Bounds.Y <= 0 {
-		t.Fatalf("narrow actions at %v", act.Bounds)
-	}
 	s.SetHeading("", "SFTP", "")
-	if s.title.Text != "SFTP" || !s.eyebrow.Hidden {
+	if s.title.Text != "SFTP" {
 		t.Fatal("SetHeading")
 	}
 	s.Show("overview")
-	if s.heading.actions != nil {
-		t.Fatal("actions kept on another page")
+	if s.heading.actions != nil || !s.heading.Hidden {
+		t.Fatal("actions kept, or an empty heading shown, on another page")
 	}
 }
 
-func TestFullBleedPagesUseWorkspacePadding(t *testing.T) {
+func TestEveryPageUsesWorkspacePadding(t *testing.T) {
 	Register("bleed-page", Page{Title: "Bleed", FullBleed: true})
 	s := NewShell(nil, "0.0.0")
-	s.Show("bleed-page")
-	if p := s.content.Style.Padding; p.Top != 8 || p.Left != 10 || p.Right != 10 || p.Bottom != 8 {
-		t.Fatalf("padding %+v", p)
+	for _, id := range []string{"bleed-page", "overview"} {
+		s.Show(id)
+		if p := s.content.Style.Padding; p.Top != 8 || p.Left != 10 || p.Right != 10 || p.Bottom != 8 {
+			t.Fatalf("%s padding %+v", id, p)
+		}
 	}
-	s.Show("overview")
-	if p := s.content.Style.Padding; p.Top != 26 || p.Left != 38 {
-		t.Fatalf("padding %+v", p)
+	if s.footWrap.Hidden {
+		t.Fatal("overview hides the footer")
+	}
+	s.Show("bleed-page")
+	if !s.footWrap.Hidden {
+		t.Fatal("a full-bleed page shows the footer")
 	}
 }
 
@@ -88,21 +97,54 @@ func TestFullBleedFooterAndPaddingOverride(t *testing.T) {
 	Register("bleed-foot", Page{Title: "F", FullBleed: true, Footer: true, Padding: &pad})
 	s := NewShell(nil, "0.0.0")
 	s.Show("bleed-foot")
-	if s.foot.Hidden || s.content.Style.Padding != pad {
-		t.Fatalf("footer hidden %v padding %+v", s.foot.Hidden, s.content.Style.Padding)
+	if s.footWrap.Hidden || s.content.Style.Padding != pad {
+		t.Fatalf("footer hidden %v padding %+v", s.footWrap.Hidden, s.content.Style.Padding)
 	}
 }
 
-func TestDiagnosticHeading(t *testing.T) {
-	Register("diag-page", Page{Eyebrow: "E", Title: "Capture", Description: "d", Diagnostic: true})
+// The navigation: 218 px, 196 px up to 1200 px, the 64 px rail when
+// collapsed, and a drawer from the heading's button at 1100 px or less.
+func TestNavigationFormsFollowTheWindow(t *testing.T) {
 	s := NewShell(nil, "0.0.0")
-	s.Show("diag-page")
-	if !s.eyebrow.Hidden || s.title.Size != 21 || s.desc.Size != 11 || s.heading.bottom != 12 {
-		t.Fatal("diagnostic heading")
+	u := nativeui.NewUI(nativeui.Dark, nil, s)
+	lay := func(w, h float64) {
+		u.Resize(nativeui.Size{W: w, H: h})
+		u.Layout()
+	}
+	lay(1280, 800)
+	if s.side.Bounds.W != 218 || s.content.Bounds.X != 218 || s.footWrap.Hidden || !s.navSlot.Hidden {
+		t.Fatalf("wide: side %v content %v", s.side.Bounds, s.content.Bounds)
+	}
+	lay(1150, 800)
+	if s.side.Bounds.W != 196 {
+		t.Fatalf("mid: side %v", s.side.Bounds)
+	}
+	s.SetNavigationCollapsed(true)
+	lay(1280, 800)
+	if s.side.Bounds.W != 64 || !s.labels[0].Hidden || s.brand.toggle.Label != "Expand navigation" {
+		t.Fatalf("rail: side %v", s.side.Bounds)
+	}
+	s.divider.Event(&u.Ctx, &nativeui.Event{Kind: nativeui.MouseDown, Clicks: 2})
+	lay(1280, 800)
+	if s.collapsed || s.side.Bounds.W != 218 {
+		t.Fatal("a double click on the edge did not expand")
+	}
+	lay(1050, 600)
+	if s.content.Bounds.X != 0 || s.navSlot.Hidden || s.heading.navSlot == nil || !s.footWrap.Hidden {
+		t.Fatalf("narrow: content %v slot hidden %v foot hidden %v", s.content.Bounds, s.navSlot.Hidden, s.footWrap.Hidden)
+	}
+	s.menuBtn.OnClick()
+	lay(1050, 600)
+	if !s.drawer || s.side.Bounds.X != 0 || s.Children[len(s.Children)-1] != nativeui.Widget(s.side) {
+		t.Fatal("the drawer did not open over the page")
 	}
 	s.Show("overview")
-	if s.title.Size != 25 || s.heading.bottom != headingBottom {
-		t.Fatal("heading not restored")
+	if s.drawer {
+		t.Fatal("choosing a page left the drawer open")
+	}
+	lay(1280, 800)
+	if s.narrow || !s.navSlot.Hidden {
+		t.Fatal("wide again")
 	}
 }
 

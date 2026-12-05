@@ -40,7 +40,7 @@ func NewViewShell(e *engine.Client, version string, v ViewInfo) *Shell {
 	s.view = &v
 	s.Active = v.Kind
 	s.heading.Hidden = true
-	s.foot.Hidden = true
+	s.footWrap.Hidden = true
 	s.content.Style.Padding = nativeui.Sym(8, 10)
 	s.Children = []nativeui.Widget{s.content}
 	var w nativeui.Widget

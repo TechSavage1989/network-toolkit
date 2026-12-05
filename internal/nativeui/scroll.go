@@ -9,10 +9,13 @@ type Scroll struct {
 	Content Widget
 	Offset  float64
 	// MaxH caps the measured height (max-height with overflow:auto).
-	MaxH    float64
-	content Size
-	drag    bool
-	grab    float64
+	MaxH float64
+	// HoverBar draws the bar only while the pointer is over the area or the
+	// bar is dragged (the sidebar's overlay scroll bar).
+	HoverBar bool
+	content  Size
+	drag     bool
+	grab     float64
 }
 
 // NewScroll wraps content.
@@ -65,7 +68,7 @@ func (s *Scroll) Paint(x *Ctx, c Canvas) {
 		s.Content.Paint(x, c)
 	}
 	c.PopClip()
-	if t := s.thumb(); !t.Empty() {
+	if t := s.thumb(); !t.Empty() && (!s.HoverBar || s.drag || hoveredWithin(x, s)) {
 		col := x.Theme.Border
 		if s.drag || x.Hovered(s) && t.Contains(Point{}) {
 			col = x.Theme.Faint
@@ -126,4 +129,12 @@ func (s *Scroll) Event(x *Ctx, e *Event) bool {
 		}
 	}
 	return false
+}
+
+// hoveredWithin reports the pointer over w or one of its descendants.
+func hoveredWithin(x *Ctx, w Widget) bool {
+	if x == nil || x.UI == nil {
+		return false
+	}
+	return w.Base().Bounds.Contains(x.UI.pointer())
 }
