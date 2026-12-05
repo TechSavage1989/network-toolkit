@@ -193,10 +193,10 @@ func (w *Workspace) customizeChanged() {
 func (c *customizer) setOptions() []ui.Option {
 	o := []ui.Option{{Value: "smart", Text: universalName}}
 	for _, s := range highlight.BuiltIn {
-		o = append(o, ui.Option{Value: s.ID, Text: s.Name})
+		o = append(o, ui.Option{Value: s.ID, Text: s.Name, Group: "Keyword rule sets"})
 	}
 	for _, s := range c.w.syntaxPrefs().Custom {
-		o = append(o, ui.Option{Value: s.ID, Text: s.Name})
+		o = append(o, ui.Option{Value: s.ID, Text: s.Name, Group: "Your rule sets"})
 	}
 	return o
 }
@@ -242,12 +242,10 @@ func editorHint(text string) *ui.Label {
 
 // ruleCard is .terminal-universal-rule: switch, name and note, colour, extras.
 func ruleCard(toggle *ui.Checkbox, title ui.Widget, color ui.Widget, extras ...ui.Widget) *ui.Box {
-	if b, ok := title.(*ui.Box); ok {
-		b.Grow, b.Shrink = 1, true
-	}
-	head := ui.HBox(8, toggle, title, color)
-	head.Align = ui.AlignCenter
+	head := &cardRow{gap: 8}
+	head.Children = []ui.Widget{toggle, title, color}
 	card := ui.VBox(5, append([]ui.Widget{head}, extras...)...)
+	card.Justify = ui.AlignCenter
 	card.Align = ui.AlignStretch
 	card.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Border: x.Theme.Border, BorderW: 1, Radius: 7, Padding: ui.Sym(6, 8)}
@@ -262,7 +260,9 @@ func cardTitle(name, note string, dim bool) *ui.Box {
 	}
 	small := ui.Text(note, 10.5, ui.WeightNormal, ui.ToneMuted)
 	small.Wrap, small.LineHeight = true, 1.35
-	t := ui.VBox(1, ui.Text(name, 12, ui.WeightBold, tone), small)
+	strong := ui.Text(name, 12, ui.WeightBold, tone)
+	strong.Wrap = true
+	t := ui.VBox(1, strong, small)
 	t.Align = ui.AlignStretch
 	return t
 }
@@ -275,7 +275,7 @@ func (c *customizer) promptRow() ui.Widget {
 	sel := ui.NewSelect(opts(promptModes...), mode, func(v string) {
 		c.w.editAppearance(func(m map[string]any) { m["promptHighlight"] = v })
 	})
-	sel.FixedW = 191
+	sel.FixedW, sel.Shrink = 260, true
 	sel.Label = "Device name in the prompt"
 	row := ui.HBox(8, ui.Text("Device name in the prompt", 11, ui.WeightNormal, ui.ToneText), sel)
 	row.Align = ui.AlignCenter
@@ -355,10 +355,9 @@ func (c *customizer) ruleSetBody() []ui.Widget {
 	cs := ui.NewCheckbox("Case sensitive", set.CaseSensitive, func(v bool) { set.CaseSensitive = v; c.persist(); c.update() })
 	for _, cb := range []*ui.Checkbox{regex, cs} {
 		cb.Disabled = c.builtIn
-		cb.FontSize = 13
+		cb.FontSize = 11
 	}
 	meta := ui.HBox(10, ui.Text("Name", 11, ui.WeightSemibold, ui.ToneText), name, regex, cs)
-	meta.Wrap = true
 
 	grid := &fracGrid{cols: []float64{1, 1}, gapX: 10, gapY: 6, span: map[int]bool{0: true}}
 	// Device prompts: the rule set's own switch, the shared colour and name choice.
@@ -420,29 +419,14 @@ func (c *customizer) ruleSetBody() []ui.Widget {
 
 // patternToggle is the built-in card's <details><summary>Pattern.
 func (c *customizer) patternToggle(color string, pattern ui.Widget) ui.Widget {
-	box := ui.VBox(4)
-	box.Align = ui.AlignStretch
-	var head *btn
-	head = newBtn("Pattern", "chevron-right", kindGhost, func() {
-		c.open[color] = !c.open[color]
-		c.layoutToggle(box, head, pattern, color)
-	})
-	head.Kind = kindSummary
-	head.H, head.PadH, head.Font, head.IconSize = 22, 0, 11, 12
-	c.layoutToggle(box, head, pattern, color)
-	return box
-}
-
-func (c *customizer) layoutToggle(box *ui.Box, head *btn, pattern ui.Widget, color string) {
-	head.Icon = "chevron-right"
-	box.Children = []ui.Widget{ui.HBox(0, head)}
-	if c.open[color] {
-		head.Icon = "chevron-down"
-		box.Children = append(box.Children, pattern)
-	}
-	if c.w.x != nil && c.w.x.UI != nil {
-		c.w.x.UI.Layout()
-	}
+	d := ui.NewDisclosure("Pattern", c.open[color], pattern)
+	d.SummarySize, d.SummaryWeight, d.SummaryTone, d.SummaryPad, d.Gap = 11, 550, ui.ToneMuted, 10, 4
+	d.OnToggle = func(open bool) { c.open[color] = open }
+	b := boxed(ui.AxisColumn, 0, func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Panel2, Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Insets{Left: 12, Right: 12, Bottom: 0}}
+	}, d)
+	b.Align = ui.AlignStretch
+	return b
 }
 
 // tryIt is .terminal-syntax-preview: the sample and its highlighted copy.
@@ -659,7 +643,7 @@ func (c *customizer) resetColors() {
 func (c *customizer) editColor(slot string) {
 	id := c.set.ID
 	label := highlight.SlotLabel(&c.set, slot)
-	c.w.pickColor("Choose the color for "+label+" in "+c.set.Name, c.col.Colors["syn-"+slot].String(), func(v string) {
+	c.w.pickColor("Choose the color for "+label+" in "+c.set.Name, c.col.Colors["syn-"+slot].String(), c.w.baseSyntaxColor(slot), func(v string) {
 		c.w.updatePrefs(func(p *highlight.Preferences) {
 			if p.Colors == nil {
 				p.Colors = map[string]map[string]string{}
@@ -950,3 +934,36 @@ func (g *fracGrid) Layout(x *ui.Ctx, r ui.Rect) {
 }
 func (g *fracGrid) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &g.Node) }
 func (g *fracGrid) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// cardRow is grid-template-columns:auto minmax(0,1fr) auto with
+// align-items:center: the middle cell wraps in the width left over.
+type cardRow struct {
+	ui.Node
+	gap float64
+}
+
+func (r *cardRow) sizes(x *ui.Ctx, width float64) (a, b, c ui.Size) {
+	a = ui.MeasureOf(x, r.Children[0], ui.Size{W: width, H: math.Inf(1)})
+	c = ui.MeasureOf(x, r.Children[2], ui.Size{W: width, H: math.Inf(1)})
+	mid := math.Max(0, width-a.W-c.W-2*r.gap)
+	b = ui.MeasureOf(x, r.Children[1], ui.Size{W: mid, H: math.Inf(1)})
+	b.W = mid
+	return
+}
+
+func (r *cardRow) Measure(x *ui.Ctx, s ui.Size) ui.Size {
+	a, b, c := r.sizes(x, s.W)
+	return ui.Size{W: s.W, H: math.Max(a.H, math.Max(b.H, c.H))}
+}
+
+func (r *cardRow) Layout(x *ui.Ctx, rect ui.Rect) {
+	r.Bounds = rect
+	a, b, c := r.sizes(x, rect.W)
+	px := rect.X
+	for i, sz := range []ui.Size{a, b, c} {
+		r.Children[i].Layout(x, ui.Rect{X: px, Y: rect.Y + (rect.H-sz.H)/2, W: sz.W, H: sz.H})
+		px += sz.W + r.gap
+	}
+}
+func (r *cardRow) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &r.Node) }
+func (r *cardRow) Event(*ui.Ctx, *ui.Event) bool { return false }

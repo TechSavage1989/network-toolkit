@@ -140,6 +140,12 @@ func TestPreview(t *testing.T) {
 		w.toggleSettings()
 		u.Layout()
 		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-settings-"+theme.Name)
+		for _, id := range []string{"smart", "network"} {
+			w.openSyntaxCustomize(id)
+			u.Layout()
+			nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-customize-"+id+"-"+theme.Name)
+			w.custom.d.Close()
+		}
 		w.toggleSettings()
 		w.setLayout(Layout{Kind: "grid", ColumnRatio: .5, RowRatio: .5})
 		u.Layout()

@@ -527,7 +527,7 @@ func (w *Workspace) resized(id string, cols, rows int) {
 	}
 	s.resize = time.AfterFunc(150*time.Millisecond, func() {
 		w.shell.Post(func() {
-			if s.lastSize == [2]int{cols, rows} {
+			if s.lastSize == [2]int{cols, rows} || w.api.E == nil {
 				return
 			}
 			s.lastSize = [2]int{cols, rows}

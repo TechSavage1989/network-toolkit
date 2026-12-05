@@ -109,10 +109,10 @@ func (w *Workspace) syntaxProfiles() []ui.Option {
 	p := highlight.ReadPreferences(raw)
 	o := []ui.Option{{Value: "none", Text: "None"}, {Value: "smart", Text: "Universal (devices, servers and logs)"}}
 	for _, s := range highlight.BuiltIn {
-		o = append(o, ui.Option{Value: s.ID, Text: s.Name})
+		o = append(o, ui.Option{Value: s.ID, Text: s.Name, Group: "Keyword rule sets"})
 	}
 	for _, s := range p.Custom {
-		o = append(o, ui.Option{Value: s.ID, Text: s.Name})
+		o = append(o, ui.Option{Value: s.ID, Text: s.Name, Group: "Your rule sets"})
 	}
 	return o
 }
@@ -261,93 +261,50 @@ func newChip(item legendItem, fn func()) *chip {
 	return c
 }
 
-// colorButton is .ntk-color-trigger: a chip of the colour and its hex code.
+// colorButton is the shared .ntk-color-trigger showing a live value; a
+// click runs fn (which opens the colour picker with the right default).
 type colorButton struct {
-	ui.Node
+	*ui.ColorButton
 	value   func() string
 	onClick func()
 }
 
-func (b *colorButton) Measure(x *ui.Ctx, _ ui.Size) ui.Size { return ui.Size{W: 101.4, H: 34} }
-func (b *colorButton) Layout(_ *ui.Ctx, r ui.Rect)          { b.Bounds = r }
 func (b *colorButton) Paint(x *ui.Ctx, cv ui.Canvas) {
-	r := b.Bounds
-	t := x.Theme
-	bg := t.Input
-	if x.Hovered(b) && !b.Disabled {
-		bg = t.Hover
-	}
-	cv.FillRoundRect(r, 7, bg)
-	cv.StrokeRoundRect(r, 7, 1, t.Border)
-	v := b.value()
-	col, _ := ui.ParseHex(v)
-	sw := ui.Rect{X: r.X + 8, Y: r.Y + 5, W: 30, H: 24}
-	cv.FillRoundRect(sw, 5, col)
-	cv.StrokeRoundRect(sw, 5, 1, t.Border)
-	f := ui.Font{Family: "Consolas", Size: 11}
-	fg := t.Text
-	if b.Disabled {
-		fg = t.Faint
-	}
-	ui.TextCentered(cv, f, fg, sw.Right()+9, r, v)
-	if x.Focused(b) {
-		ring(cv, x, r)
-	}
+	b.SetValue(b.value())
+	b.ColorButton.Paint(x, cv)
 }
 func (b *colorButton) Event(x *ui.Ctx, e *ui.Event) bool {
 	if b.Disabled {
 		return false
 	}
-	return click(x, e, &b.Node, b.onClick)
+	return click(x, e, &b.ColorButton.Node, b.onClick)
 }
 
 func newColorButton(label string, value func() string, fn func()) *colorButton {
-	b := &colorButton{value: value, onClick: fn}
-	b.Focusable, b.Cursor, b.Label = true, ui.CursorHand, "Choose "+label+" color"
-	return b
+	return &colorButton{ColorButton: ui.NewColorButton(value(), label+" color", nil), value: value, onClick: fn}
 }
 
-// pickColor asks for a colour (#rrggbb). Reset, when given, removes the choice.
-func (w *Workspace) pickColor(title, current string, set func(string), reset func()) {
+// pickColor opens the colour picker (color-picker.js). def is the colour
+// Reset returns to; with reset nil there is no Reset.
+func (w *Workspace) pickColor(title, current, def string, set func(string), reset func()) {
 	if w.x == nil {
 		return
 	}
-	field := ui.NewTextField("#rrggbb", nil)
-	field.Mono = true
-	field.SetValue(current)
-	errText := ui.Text("", 11, ui.WeightNormal, ui.ToneBad)
-	swatch := &ui.Fixed{PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
-		col, err := ui.ParseHex(strings.TrimSpace(field.Value))
-		if err == nil {
-			c.FillRoundRect(r, 6, col)
-		}
-		c.StrokeRoundRect(r, 6, 1, x.Theme.Border)
-	}}
-	swatch.FixedW, swatch.FixedH = 38, 38
-	var d *ui.Dialog
-	apply := func() {
-		v := strings.ToLower(strings.TrimSpace(field.Value))
-		if _, err := ui.ParseHex(v); err != nil || len(v) != 7 || !strings.HasPrefix(v, "#") {
-			errText.Text = "Enter a color as #rrggbb."
-			w.x.Invalidate()
+	o := ui.ColorPickerOptions{Title: title, Value: current, Background: themeMap(w.look().Palette)["background"]}
+	if reset != nil {
+		o.DefaultValue = def
+	}
+	o.OnApply = func(v string, isReset bool) {
+		if isReset && reset != nil {
+			reset()
 			return
 		}
-		set(v)
-		d.Close()
+		if len(v) > 7 {
+			v = v[:7]
+		}
+		set(strings.ToLower(v))
 	}
-	field.OnEnter = apply
-	buttons := []ui.Widget{}
-	if reset != nil {
-		buttons = append(buttons, ui.NewButton("Use the default", "", ui.BtnGhost, func() { reset(); d.Close() }))
-	}
-	buttons = append(buttons, ui.NewButton("Cancel", "", ui.BtnDefault, func() { d.Close() }), ui.NewButton("Apply", "", ui.BtnPrimary, apply))
-	row := ui.HBox(10, swatch, field)
-	field.Grow = 1
-	body := ui.VBox(10, row, errText)
-	body.Align = ui.AlignStretch
-	d = ui.NewDialog(title, body, buttons...)
-	d.Show(w.x)
-	w.x.Focus(field)
+	ui.OpenColorPicker(w.x, o)
 }
 
 // editAppearance changes terminalAppearance (members the page saved stay).
@@ -395,7 +352,8 @@ func (w *Workspace) editHighlightColor(kind, label string) {
 	if kind == "prompt-name" {
 		kind = "prompt"
 	}
-	w.pickColor("Choose "+label+" color", cur, func(v string) {
+	light := themeMode(w.look().Palette) == "light"
+	w.pickColor("Choose "+label+" color", cur, highlight.Palette(light, nil)[kind], func(v string) {
 		w.editAppearance(func(m map[string]any) {
 			w.customTheme(m)
 			subMap(m, "highlightColors")[kind] = v
@@ -410,7 +368,7 @@ func (w *Workspace) editSyntaxColor(slot string) {
 	p := w.syntaxPrefs()
 	id := p.Active
 	c := w.coloring("ssh", w.look())
-	w.pickColor("Choose "+highlight.SlotLabel(p.Find(id), slot)+" color", c.Colors["syn-"+slot].String(), func(v string) {
+	w.pickColor("Choose "+highlight.SlotLabel(p.Find(id), slot)+" color", c.Colors["syn-"+slot].String(), w.baseSyntaxColor(slot), func(v string) {
 		w.setSyntax(func(m map[string]json.RawMessage) {
 			colors := map[string]map[string]string{}
 			_ = json.Unmarshal(m["colors"], &colors)
@@ -655,7 +613,7 @@ func (p *settingsPanel) shellSection(look Look) ui.Widget {
 		for _, role := range highlight.ShellRoles {
 			role := role
 			b := newColorButton(name+" "+role[1], func() string { return palette["shell-"+role[0]] }, func() {
-				w.pickColor("Choose "+name+" "+role[1]+" color", palette["shell-"+role[0]], func(v string) {
+				w.pickColor("Choose "+name+" "+role[1]+" color", palette["shell-"+role[0]], highlight.ShellPalette(themeMap(look.Palette), themeMode(look.Palette) == "light", nil)["shell-"+role[0]], func(v string) {
 					w.editAppearance(func(m map[string]any) { subMap(subMap(subMap(m, "shells"), typ), "colors")[role[0]] = v })
 				}, func() {
 					w.editAppearance(func(m map[string]any) { delete(subMap(subMap(subMap(m, "shells"), typ), "colors"), role[0]) })
@@ -698,7 +656,7 @@ func (p *settingsPanel) paletteSection(look Look) ui.Widget {
 	theme := themeMap(look.Palette)
 	field := func(key, name, help string) ui.Widget {
 		b := newColorButton(name, func() string { return theme[key] }, func() {
-			w.pickColor("Choose "+name+" color", theme[key], func(v string) {
+			w.pickColor("Choose "+name+" color", theme[key], "", func(v string) {
 				w.editAppearance(func(m map[string]any) { w.customTheme(m)[key] = v })
 			}, nil)
 		})
@@ -757,41 +715,24 @@ func setGrow(w ui.Widget) {
 	}
 }
 
-// disclosure is <details><summary>: a toggle that shows its body.
-type disclosure struct {
-	ui.Box
-	head  *btn
-	body  ui.Widget
-	state map[string]bool
-	key   string
-}
-
-func newDisclosure(title string, body ui.Widget, state map[string]bool, key string) *disclosure {
-	d := &disclosure{body: body, state: state, key: key}
-	d.Axis, d.Align = ui.AxisColumn, ui.AlignStretch
-	d.head = newBtn(title, "chevron-right", kindGhost, nil)
-	d.head.OnClick = func() {
-		d.state[d.key] = !d.state[d.key]
-		d.update()
-	}
-	d.head.Kind = kindSummary
-	d.head.H, d.head.PadH, d.head.Font, d.head.IconSize, d.head.Weight = 32, 10, 12, 14, ui.WeightSemibold
-	d.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Sym(0, 0)}
-	}
-	d.update()
+// newDisclosure is <details><summary> whose open state lives in state[key]
+// (kept while the settings page is rebuilt).
+func newDisclosure(title string, body ui.Widget, state map[string]bool, key string) *ui.Disclosure {
+	d := ui.NewDisclosure(title, state[key], body)
+	d.OnToggle = func(open bool) { state[key] = open }
 	return d
 }
 
-func (d *disclosure) update() {
-	open := d.state[d.key]
-	d.head.Icon = "chevron-right"
-	if open {
-		d.head.Icon = "chevron-down"
+// baseSyntaxColor is syntaxColors()[slot]: the theme colour of a rule set
+// slot before any override.
+func (w *Workspace) baseSyntaxColor(slot string) string {
+	p := w.look().Palette
+	theme := themeMap(p)
+	if slot == "underline" {
+		return theme["foreground"]
 	}
-	d.Children = []ui.Widget{d.head}
-	if open {
-		inner := &ui.Box{Node: ui.Node{Children: []ui.Widget{d.body}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Left: 10, Right: 10, Bottom: 10}}}
-		d.Children = append(d.Children, inner)
+	if themeMode(p) == "dark" {
+		return theme["bright"+strings.ToUpper(slot[:1])+slot[1:]]
 	}
+	return theme[slot]
 }
