@@ -45,6 +45,9 @@ type Page struct {
 	// FullBleed pages (Terminal, Text Editor) take the whole content area
 	// without the heading and footer, as the web page's workspaces do.
 	FullBleed bool
+	// Diagnostic is the .diagnostic-page heading: 21 px title, no eyebrow,
+	// an 11 px description and 12 px below.
+	Diagnostic bool
 	// Footer keeps the app footer on a FullBleed page (the Text Editor does;
 	// the Terminal hides it, as .terminal-page .app-foot does).
 	Footer bool
@@ -116,7 +119,7 @@ func NewShell(e *engine.Client, version string) *Shell {
 	s.title = &nativeui.Label{Size: 25, Weight: nativeui.WeightBold, Tone: nativeui.ToneText, LineHeight: 1.25}
 	s.desc = &nativeui.Label{Size: 12, Tone: nativeui.ToneMuted, Wrap: true}
 	s.titles = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.eyebrow, s.title, s.desc}}, Axis: nativeui.AxisColumn, Gap: 4}
-	s.heading = &headingRow{titles: s.titles}
+	s.heading = &headingRow{titles: s.titles, bottom: headingBottom}
 	s.actions = map[string]nativeui.Widget{}
 	s.slot = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
 	s.slot.Grow = 1
@@ -191,6 +194,11 @@ func (s *Shell) Show(id string) {
 		p = Page{Title: titleOf(id), Description: "This page is being rebuilt for the native window."}
 	}
 	s.SetHeading(p.Eyebrow, p.Title, p.Description)
+	s.title.Size, s.desc.Size, s.heading.bottom = 25, 12, headingBottom
+	if p.Diagnostic {
+		s.eyebrow.Hidden = true
+		s.title.Size, s.desc.Size, s.heading.bottom = 21, 11, 12
+	}
 	s.heading.Hidden = p.FullBleed
 	if p.FullBleed {
 		// The Terminal and Text Editor workspaces use content padding 8px 10px.
@@ -223,8 +231,17 @@ func (s *Shell) Show(id string) {
 // Transfer's title follows the protocol, Test a target's the chosen test).
 func (s *Shell) SetHeading(eyebrow, title, description string) {
 	s.eyebrow.Text, s.title.Text, s.desc.Text = eyebrow, title, description
-	s.eyebrow.Hidden = eyebrow == ""
+	s.eyebrow.Hidden = eyebrow == "" || pages[s.Active].Diagnostic
 	s.desc.Hidden = description == ""
+}
+
+// Relayout lays the window out again now, for a page whose children changed
+// inside an event handler and that needs their new bounds before the next
+// paint (every paint lays out anyway, so Post alone is enough otherwise).
+func (s *Shell) Relayout(x *nativeui.Ctx) {
+	if x != nil && x.UI != nil {
+		x.UI.Layout()
+	}
 }
 
 // SetStatus sets the footer's status text.
@@ -300,6 +317,7 @@ type headingRow struct {
 	titles  *nativeui.Box
 	actions nativeui.Widget
 	stacked bool
+	bottom  float64
 }
 
 const headingGap, headingBottom, headingTitleMin = 16, 20, 280
@@ -316,15 +334,15 @@ func (h *headingRow) Measure(x *nativeui.Ctx, avail nativeui.Size) nativeui.Size
 	free := nativeui.Size{W: avail.W, H: math.Inf(1)}
 	if h.actions == nil {
 		t := nativeui.MeasureOf(x, h.titles, free)
-		return nativeui.Size{W: avail.W, H: t.H + headingBottom}
+		return nativeui.Size{W: avail.W, H: t.H + h.bottom}
 	}
 	a := nativeui.MeasureOf(x, h.actions, free)
 	if avail.W-a.W-headingGap >= headingTitleMin {
 		t := nativeui.MeasureOf(x, h.titles, nativeui.Size{W: avail.W - a.W - headingGap, H: math.Inf(1)})
-		return nativeui.Size{W: avail.W, H: math.Max(t.H, a.H) + headingBottom}
+		return nativeui.Size{W: avail.W, H: math.Max(t.H, a.H) + h.bottom}
 	}
 	t := nativeui.MeasureOf(x, h.titles, free)
-	return nativeui.Size{W: avail.W, H: t.H + headingGap + a.H + headingBottom}
+	return nativeui.Size{W: avail.W, H: t.H + headingGap + a.H + h.bottom}
 }
 
 func (h *headingRow) Layout(x *nativeui.Ctx, r nativeui.Rect) {
