@@ -1,10 +1,26 @@
-# v1.21.114 Beta 1 - Ready for the move to the TechSavageWorks organization
+# v1.21.115 Beta 1 - Updates keep working after the move to the TechSavageWorks organization
 
-Bridge release before the repository moves from TechSavage1989 to the TechSavageWorks organization. The updater, Install the full version and the release scripts accept release assets under either owner of this repository (exact URLs; any other owner is refused). Feed and release URLs stay on TechSavage1989 until the move is done and redirect afterwards; switch the constants (`updateRepository`, `updateReleasesURL`, `RELEASES` in app-updater.js, `scripts/setup_github.py`) to TechSavageWorks in a later release, keeping the old owner accepted.
+Bridge release for the repository's move from TechSavage1989 to the TechSavageWorks organization. The updater, Install the full version and the release scripts accept release assets under either owner of this repository (exact URLs; any other owner is refused). Feed and release URLs stay on TechSavage1989 until the move is done and redirect afterwards; switch the constants (`updateRepository`, `updateReleasesURL`, `RELEASES` in app-updater.js, `scripts/setup_github.py`) to TechSavageWorks in a later release, keeping the old owner accepted.
 
 Release channel: `beta` (unchanged).
 
-Known limits: copies older than 1.21.114 refuse releases after the move; they need this release (or a manual download) first. After the move the owner's self-hosted runner and `NTK_SERVER2025_JOBS` must still be available to the repository under the organization.
+Known limits: copies older than 1.21.115 refuse releases after the move; they need this release (or a manual download) first. After the move the owner's self-hosted runner and `NTK_SERVER2025_JOBS` must still be available to the repository under the organization.
+
+# v1.21.114 Beta 1 - Speed test for the Internet and the local network
+
+Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
+# v1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+
+Owner report on v1.21.109: TOBDC1 still refused the installer's signature (0x800B0109). Its time stamp chains to Microsoft Root Certificate Authority 2010, which 1.21.109 did not consider. The installer the program carries is now recognised by its exact bytes and started without the computer's certificate check; other installer files keep the check, now over the signer and time stamp chains with pinned Microsoft roots.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on TOBDC1. Microsoft's installer then downloads the runtime itself and could still be refused on a server missing these roots; Setup run as administrator or the offline standalone installer is then the way.
 
 # v1.21.111 Beta 1 - Readable interface on 1280×800 screens
 

@@ -1,8 +1,17 @@
-## 1.21.114 Beta 1 - Ready for the move to the TechSavageWorks organization
+## 1.21.115 Beta 1 - Updates keep working after the move to the TechSavageWorks organization
 
-- The owner will transfer this repository from TechSavage1989 to the TechSavageWorks organization. GitHub then redirects the old owner's API and download URLs (the API to `/repositories/<id>/...`) and its release metadata names the new owner in `browser_download_url`. The update feed, the beta feed, the companion install and Install the full version compared asset URLs with the old owner only and would have refused every release after the move. `updateTrustedAssetURL` now accepts `https://github.com/<owner>/network-toolkit/releases/download/<tag>/<name>` for `TechSavage1989` and `TechSavageWorks` only (exact match, as before); the feed URLs stay on the old owner and the redirect check stays host-only. Checksums, sizes, tags and hosts are checked as before.
+- The owner transferred this repository from TechSavage1989 to the TechSavageWorks organization. GitHub then redirects the old owner's API and download URLs (the API to `/repositories/<id>/...`) and its release metadata names the new owner in `browser_download_url`. The update feed, the beta feed, the companion install and Install the full version compared asset URLs with the old owner only and refused every release after the move. `updateTrustedAssetURL` now accepts `https://github.com/<owner>/network-toolkit/releases/download/<tag>/<name>` for `TechSavage1989` and `TechSavageWorks` only (exact match, as before); the feed URLs stay on the old owner and the redirect check stays host-only. Checksums, sizes, tags and hosts are checked as before.
 - Release tooling: `github_release.py` (one-time revision request) and `revise_release.py` accept either owner through `MAIN_REPOSITORIES`, and read main from the running repository. checks.yml's self-hosted runner condition accepts either owner.
 - Checks: `TestOrgMove*` (old owner, new owner, the `/repositories/<id>` redirect, and another owner refused), `revise_release_test.py`.
+
+## 1.21.114 Beta 1 - Speed test for the Internet and the local network
+
+- Owner request (2026-12-01): "i'd like to have a Speed Test tool added to the app", then "LAN speed test functionality and Internet Speed test".
+- New **Diagnose → Speed test** (`web/assets/speed-test.js`, `internal/speedtest`, `cmd/network-toolkit/speed_test_tool.go`): download, upload, latency (median of 20), jitter (mean difference of consecutive samples) and latency under load, with live progress, throughput charts, Copy result and a 20-entry session history kept in the engine's memory only.
+- **Internet**: Cloudflare's public speed test service (`speed.cloudflare.com` `__down`, `__up`, `/cdn-cgi/trace`), 4 parallel HTTP/1.1 connections for 10 s each way by default (1 to 16, 3 to 30 s); the first fifth of each direction (at most 2 s) is left out.
+- **LAN**: the app's own protocol between two copies (`NTKSPEED/1`, default port 5299). The server starts only on **Start server**, shows this computer's addresses and a random six digit access code, refuses wrong codes (ten a minute lock the address out for the minute) and caps connections, line length and test length. Pure Go: no iperf or other helper program.
+- Main window only (`/api/speed-test`, never served to detached views); the form is the per-window `speedTest` key and the other computer's access code is never saved; the sidebar activity dot shows a running test or server.
+- Checks: `go test ./internal/speedtest` (LAN over loopback both ways, wrong code, lockout, non-server, cancel; Internet against an httptest stand-in), `TestSpeedTest*` (API guards, LAN run through the API, Stop, activity), `scripts/speed-test.test.cjs`.
 
 ## 1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
 

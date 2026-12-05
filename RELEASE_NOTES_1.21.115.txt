@@ -1,8 +1,8 @@
-Network Toolkit 1.21.114
+Network Toolkit 1.21.115
 
 ## What's New
 
-- Ready for the repository's move to the TechSavageWorks organization: updates keep working after the move.
+- Updates keep working now that the repository has moved to the TechSavageWorks organization.
 
 ## Additional Details
 
