@@ -134,10 +134,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Signing runs on GitHub's windows-latest unless the repository variable
+  # NTK_SERVER2025_JOBS (the JSON list checks.yml reads) names "sign-package":
+  # then it runs on the owner's self-hosted runner labelled self-hosted,
+  # windows, server2025 (owner request, 2026-12-05: "Route releases there
+  # too"), for push and workflow_dispatch runs of this repository only. That
+  # runner keeps state between runs, so this job installs nothing system-wide
+  # there: NSIS, the .NET SDK and the Azure CLI come from the server, Python
+  # from setup-python's tool cache, the signing client goes into the job's
+  # temporary folder, and the Azure sign-in lives in that folder too, which
+  # the runner empties after every job. windows-setup
+  # stays on GitHub's runner, because it installs and uninstalls Setup and
+  # needs a clean machine.
   sign-package:
     needs: build
     if: needs.build.outputs.publish == 'true'
-    runs-on: windows-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'TechSavageWorks/network-toolkit' && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'sign-package') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 20
     # A GitHub Environment makes this job's OIDC token subject
     # `repo:<org>/<repo>:environment:release`, which the Entra federated
@@ -167,12 +179,29 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install the Windows setup compiler
+        shell: pwsh
         run: |
-          choco install nsis --no-progress --yes
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if ($env:RUNNER_ENVIRONMENT -eq 'self-hosted') {
+            # Never install onto the owner's server: NSIS is installed there.
+            if (-not (Test-Path -LiteralPath "$nsis\makensis.exe")) { throw "NSIS is not installed at $nsis on this self-hosted runner." }
+          } else {
+            choco install nsis --no-progress --yes
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           # Chocolatey does not put makensis on PATH.
-          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+          $nsis | Out-File -FilePath $env:GITHUB_PATH -Append
+          & "$nsis\makensis.exe" /VERSION
+      # Installed into the job's temporary folder rather than globally, so a
+      # self-hosted runner keeps no copy between runs and a second run never
+      # finds it already installed.
       - name: Install the Azure Artifact Signing client
-        run: dotnet tool install --global sign --version "$env:SIGN_TOOL_VERSION"
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'sign-tool'
+          dotnet tool install --tool-path $tools sign --version "$env:SIGN_TOOL_VERSION"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Append
       - uses: actions/download-artifact@v8
         with:
           name: release-binaries
@@ -190,6 +219,15 @@ jobs:
             throw "The WebView2 installer is not validly signed by Microsoft: $($signature.Status) $($signature.SignerCertificate.Subject)"
           }
           Write-Host "WebView2 installer: $((Get-Item $path).Length) bytes, signed by $($signature.SignerCertificate.Subject)"
+      # The Azure CLI keeps its sign-in in AZURE_CONFIG_DIR: the job's
+      # temporary folder, emptied after the job, never the runner account's
+      # profile.
+      - name: Keep the Azure sign-in in the job's temporary folder
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'azure'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          "AZURE_CONFIG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Sign in to Azure with OIDC (no stored password)
         uses: azure/login@v2
         with:
@@ -201,6 +239,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
           RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          # The signing client targets an older .NET; let it run on the newer
+          # runtime a server may have instead (no change where it is present).
+          DOTNET_ROLL_FORWARD: Major
         shell: pwsh
         run: |
           $sign = "sign code trusted-signing --trusted-signing-endpoint $env:SIGN_ENDPOINT --trusted-signing-account $env:SIGN_ACCOUNT --trusted-signing-certificate-profile $env:SIGN_PROFILE"
