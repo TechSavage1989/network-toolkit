@@ -137,5 +137,12 @@ func TestPreview(t *testing.T) {
 		}, Events: []Event{{SessionID: "a", Type: "output", Data: []byte("\x1b[1;32mswitch-core#\x1b[0m show version\r\nCisco IOS Software, Version 17.9.4\r\nuptime is 12 weeks, 3 days\r\n\x1b[1;32mswitch-core#\x1b[0m ")}}})
 		u.Layout()
 		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-sessions-"+theme.Name)
+		w.toggleSettings()
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-settings-"+theme.Name)
+		w.toggleSettings()
+		if w.settingsT.Selected || len(u.Overlays()) != 0 {
+			t.Fatal("Settings is not a toggle")
+		}
 	}
 }

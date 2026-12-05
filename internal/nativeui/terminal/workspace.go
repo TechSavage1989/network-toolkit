@@ -55,6 +55,7 @@ type Workspace struct {
 	actionBtns  map[string]*btn
 	notices     *ui.Box
 	find        *findBar
+	settings    *settingsPanel
 	promptSlot  *ui.Box
 	tabs        *ui.TabStrip
 	stage       *stage
@@ -133,7 +134,7 @@ func (w *Workspace) build() {
 		w.composerT.Selected = !w.composer.Hidden
 		_ = w.store().Set("terminalComposerCollapsed", w.composer.Hidden)
 	})
-	w.settingsT = newBtn("Settings", "settings", kindGhost, nil)
+	w.settingsT = newBtn("Settings", "settings", kindGhost, func() { w.toggleSettings() })
 	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.composerT, w.settingsT)
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
@@ -735,6 +736,7 @@ func (w *Workspace) setFontSize(n int) {
 }
 
 func (w *Workspace) restyle() {
+	SetWordSeparators(w.behavior().WordSeparators)
 	l := w.look()
 	for _, s := range w.sessions {
 		s.view.SetLook(l)
@@ -933,7 +935,7 @@ func (w *Workspace) behavior() Behavior {
 		_ = json.Unmarshal(raw["lfImpliesCr"], &b.LfImpliesCr)
 		_ = json.Unmarshal(raw["crImpliesLf"], &b.CrImpliesLf)
 		var s string
-		if json.Unmarshal(raw["bell"], &s) == nil && oneOf(s, "none", "visual") {
+		if json.Unmarshal(raw["bell"], &s) == nil && oneOf(s, "none", "visual", "sound") {
 			b.Bell = s
 		}
 		if json.Unmarshal(raw["wordSeparators"], &s) == nil {
