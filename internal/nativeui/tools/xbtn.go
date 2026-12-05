@@ -28,6 +28,8 @@ type xbtn struct {
 	OnClick  func()
 	IconOnly bool
 	MinW     float64
+	// Left starts the content at the left padding (justify-content:flex-start).
+	Left bool
 }
 
 func newXbtn(text, icon, kind string, size, padH, h float64, onClick func()) *xbtn {
@@ -115,7 +117,7 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 		if b.Kind == "iconbtn" {
 			bg, fg = t.Panel, t.Muted
 		}
-		if b.Selected {
+		if b.Selected && b.Kind != "nav" {
 			bg, border, fg = t.AccentBg, t.Accent, t.Accent
 		}
 		if hover {
@@ -150,7 +152,7 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 		content += b.Gap + 6
 	}
 	px := r.X + math.Max(b.PadH+1, (r.W-content)/2)
-	left := b.Kind == "link" || b.Kind == "issue" || b.Kind == "issue-bad"
+	left := b.Left || b.Kind == "link" || b.Kind == "issue" || b.Kind == "issue-bad"
 	if left {
 		px = r.X + b.PadH
 	}
@@ -167,6 +169,10 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	if b.Dot != nil {
 		c.FillRoundRect(ui.Rect{X: px + b.Gap, Y: r.Y + (r.H-6)/2, W: 6, H: 6}, 3, b.Dot(x))
+	}
+	if b.Kind == "nav" && b.Selected {
+		// .ux-settings-nav button[aria-pressed=true]: outline 1px currentColor.
+		c.StrokeRoundRect(ui.Rect{X: r.X - 3, Y: r.Y - 3, W: r.W + 6, H: r.H + 6}, b.R+3, 1, fg)
 	}
 	if x.FocusVisible(b) {
 		c.StrokeRoundRect(ui.Rect{X: r.X - 2, Y: r.Y - 2, W: r.W + 4, H: r.H + 4}, b.R+2, 2, t.Accent)

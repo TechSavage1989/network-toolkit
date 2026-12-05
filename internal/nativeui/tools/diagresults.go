@@ -570,21 +570,31 @@ func (n *noticeW) colors(x *ui.Ctx) (bg, border ui.Color) {
 	return t.Panel2, t.Border
 }
 
+// iconW is the room the icon takes (none for a notice without one).
+func (n *noticeW) iconW() float64 {
+	if n.icon == "" {
+		return 0
+	}
+	return 16 + 9
+}
+
 func (n *noticeW) Measure(x *ui.Ctx, a ui.Size) ui.Size {
-	s := n.label.Measure(x, ui.Size{W: a.W - 26 - 16 - 9, H: math.Inf(1)})
+	s := n.label.Measure(x, ui.Size{W: a.W - 26 - n.iconW(), H: math.Inf(1)})
 	return ui.Size{W: a.W, H: math.Max(s.H, 17) + 22}
 }
 
 func (n *noticeW) Layout(x *ui.Ctx, r ui.Rect) {
 	n.Bounds = r
-	n.label.Layout(x, ui.Rect{X: r.X + 13 + 16 + 9, Y: r.Y + 11, W: r.W - 26 - 16 - 9, H: r.H - 22})
+	n.label.Layout(x, ui.Rect{X: r.X + 13 + n.iconW(), Y: r.Y + 11, W: r.W - 26 - n.iconW(), H: r.H - 22})
 }
 
 func (n *noticeW) Paint(x *ui.Ctx, c ui.Canvas) {
 	bg, border := n.colors(x)
 	c.FillRoundRect(n.Bounds, 8, bg)
 	c.StrokeRoundRect(n.Bounds, 8, 1, border)
-	drawIcon(c, n.icon, ui.Rect{X: n.Bounds.X + 13, Y: n.Bounds.Y + 12, W: 16, H: 16}, n.fg(x))
+	if n.icon != "" {
+		drawIcon(c, n.icon, ui.Rect{X: n.Bounds.X + 13, Y: n.Bounds.Y + 12, W: 16, H: 16}, n.fg(x))
+	}
 	n.label.Paint(x, c)
 }
 

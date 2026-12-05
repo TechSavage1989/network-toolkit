@@ -112,10 +112,21 @@ type Shell struct {
 	slot    *nativeui.Box
 	content *nativeui.Box
 	foot    *nativeui.Box
+	notice  *nativeui.Box
 	status  *nativeui.Label
 	built   map[string]nativeui.Widget
 	// OnTheme switches light and dark (the host also restyles the title bar).
 	OnTheme func()
+	// OnSettings opens App settings, OnSearch the command search (Ctrl+Shift+P)
+	// and OnHelp keyboard shortcuts and help (F1); set by the pages.
+	OnSettings, OnSearch, OnHelp func()
+	// OnWelcome opens Welcome and quick starts (help sheet button); optional.
+	OnWelcome func()
+	// OnQuit closes the window and stops the app (Quit app); set by the host.
+	OnQuit func()
+	// InstallBlockers name work that must be closed before an update installs
+	// (the Text Editor adds unsaved documents and pending moves); "" means none.
+	InstallBlockers []func() string
 	// post runs a function on the window thread; set by the host.
 	postMu  sync.Mutex
 	post    func(func())
@@ -184,7 +195,10 @@ func NewShell(e *engine.Client, version string) *Shell {
 	s.foot.StyleFn = func(x *nativeui.Ctx) nativeui.Style {
 		return nativeui.Style{Padding: nativeui.Insets{Top: 14}, Border: x.Theme.Line, BorderW: 1, BorderSides: nativeui.Sides(true, false, false, false)}
 	}
-	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.heading, s.slot, s.foot}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}}}
+	// #appUpdateNotice: an app-wide notice above every page (SetNotice).
+	s.notice = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
+	s.notice.Hidden = true
+	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.notice, s.heading, s.slot, s.foot}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: 26, Right: 38, Bottom: 30, Left: 38}}}
 	s.Children = []nativeui.Widget{sidebar, s.content}
 	s.Show("overview")
 	return s
@@ -218,15 +232,28 @@ func (s *Shell) sidebar() nativeui.Widget {
 		}},
 		nativeui.Text("Connected to app", 11, nativeui.WeightNormal, nativeui.ToneText),
 	)
-	theme := nativeui.NewIconButton("moon", "Switch color theme", func() {
-		if s.OnTheme != nil {
-			s.OnTheme()
+	call := func(fn *func()) func() {
+		return func() {
+			if *fn != nil {
+				(*fn)()
+			}
 		}
-	})
+	}
+	// .app-utility-actions: Search, theme, App settings and help.
+	search := nativeui.NewButton("Search", "", nativeui.BtnGhost, call(&s.OnSearch))
+	search.Small = true
+	search.Tooltip = "Search tools and commands (Ctrl+Shift+P)"
+	theme := nativeui.NewIconButton("moon", "Switch color theme", call(&s.OnTheme))
+	settings := nativeui.NewIconButton("settings", "App settings", call(&s.OnSettings))
+	help := nativeui.NewIconButton("", "Keyboard shortcuts and help (F1)", call(&s.OnHelp))
+	help.Glyph = "?"
+	for _, b := range []*nativeui.IconButton{theme, settings, help} {
+		b.Size = 28
+	}
 	foot := &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{
 		engineLabel,
 		nativeui.Text("Desktop edition · v"+s.Version, 10, nativeui.WeightNormal, nativeui.ToneFaint),
-		nativeui.HBox(8, nativeui.NewButton("Search", "", nativeui.BtnGhost, nil), nativeui.Spacer(), theme),
+		marginTop(nativeui.HBox(6, search, theme, settings, help), 6),
 	}}, Axis: nativeui.AxisColumn, Gap: 4}
 	foot.StyleFn = func(x *nativeui.Ctx) nativeui.Style {
 		return nativeui.Style{Padding: nativeui.Sym(14, 18), Border: x.Theme.Border, BorderW: 1, BorderSides: nativeui.Sides(true, false, false, false)}
@@ -297,6 +324,17 @@ func (s *Shell) SetHeading(eyebrow, title, description string) {
 func (s *Shell) Relayout(x *nativeui.Ctx) {
 	if x != nil && x.UI != nil {
 		x.UI.Layout()
+	}
+}
+
+// SetNotice shows w above every page (the update notice), or removes it
+// when w is nil.
+func (s *Shell) SetNotice(w nativeui.Widget) {
+	s.notice.Children = nil
+	s.notice.Hidden = w == nil
+	if w != nil {
+		s.notice.Children = []nativeui.Widget{w}
+		s.notice.Style.Padding = nativeui.Insets{Bottom: 12}
 	}
 }
 
@@ -440,3 +478,23 @@ func (h *headingRow) Layout(x *nativeui.Ctx, r nativeui.Rect) {
 
 func (h *headingRow) Paint(x *nativeui.Ctx, c nativeui.Canvas)  { nativeui.PaintChildren(x, c, &h.Node) }
 func (h *headingRow) Event(*nativeui.Ctx, *nativeui.Event) bool { return false }
+
+func marginTop(w nativeui.Widget, px float64) nativeui.Widget {
+	return &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{w}}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Insets{Top: px}}}
+}
+
+// Event takes the window's shortcuts that the focused page left alone:
+// F1 (help) and Ctrl+Shift+P (command search).
+func (s *Shell) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
+	if e.Kind == nativeui.KeyDown {
+		switch {
+		case e.Key == nativeui.KeyF1 && s.OnHelp != nil:
+			s.OnHelp()
+			return true
+		case e.Key == nativeui.Key('P') && e.Ctrl() && e.Shift() && s.OnSearch != nil:
+			s.OnSearch()
+			return true
+		}
+	}
+	return s.Box.Event(x, e)
+}

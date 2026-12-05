@@ -49,6 +49,16 @@ func envOf(s *app.Shell) *env {
 	}
 	readTimes()
 	e.app.State.Subscribe("resultTimePreferences", readTimes)
+	if s.OnSettings == nil {
+		s.OnSettings = func() { e.openAppSettings("") }
+	}
+	if s.OnSearch == nil {
+		s.OnSearch = func() { e.openPalette("commands") }
+	}
+	if s.OnHelp == nil {
+		s.OnHelp = func() { e.openPalette("help") }
+	}
+	e.startUpdates()
 	return e
 }
 

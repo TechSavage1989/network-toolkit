@@ -39,6 +39,11 @@ func runNativeWindow(ctx context.Context, url, sessionToken string, stop context
 		window.UI.SetTheme(nativeui.ThemeNamed(name))
 		window.SetDark(dark)
 	}
+	shell.OnQuit = func() {
+		if window != nil {
+			window.Close()
+		}
+	}
 	return win32.Run(win32.Options{
 		Title: appName, Width: 1280, Height: 800, MinWidth: 960, MinHeight: 600,
 		Dark: dark, IconResource: desktop.IconToolkit,
@@ -46,6 +51,7 @@ func runNativeWindow(ctx context.Context, url, sessionToken string, stop context
 		Ready: func(w *win32.Window) {
 			window = w
 			shell.SetPost(w.Post)
+			w.UI.Shortcut = shell.Shortcut
 			shell.SetExplorerDrag(func() (string, error) {
 				outcome, err := desktop.RunExplorerDrag(ctx, w.HWND(), url, sessionToken, w.ReleasePointer)
 				if outcome != "" {
