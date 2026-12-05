@@ -78,7 +78,7 @@ func (w *Workspace) syncConsole() {
 		b.Disabled = !avail
 	}
 	c.sel.Disabled, c.copy.Disabled = !avail, !avail
-	c.send.Hidden = SendToEditor == nil
+	c.send.Hidden = SendToEditor == nil && !w.peerSender()
 	c.send.Disabled = !(avail || has && s.view.HasSelection())
 	c.include.Checked, c.pager.Checked, c.follow.Checked, c.review.Checked = p.include, p.autoPager, p.autoScroll, p.pasteReview
 	for _, k := range []*check{c.include, c.pager, c.follow, c.review} {
@@ -487,7 +487,8 @@ func legend(text string) *ui.Label { return ui.Text(text, 13, ui.WeightBold, ui.
 // nothing reaches the editor until Send.
 func (w *Workspace) sendToEditor() {
 	s := w.current()
-	if s == nil || SendToEditor == nil || w.x == nil {
+	peer := w.peerSender()
+	if s == nil || SendToEditor == nil && !peer || w.x == nil {
 		return
 	}
 	selection := strings.ReplaceAll(strings.ReplaceAll(s.view.SelectionText(), "\r\n", "\n"), "\r", "\n")
@@ -503,10 +504,26 @@ func (w *Workspace) sendToEditor() {
 	if s.out.selectedKind() == "last-paste" {
 		kind = "Last batch output"
 	}
+	if peer {
+		// Standalone Terminal: the documents are those of the app the
+		// engine picks (the Text Editor app, or the main window).
+		w.peerEditorTargets(func(info peerTargets) {
+			if w.current() == s {
+				w.openSendToEditor(s, selection, output, kind, truncated, peerDocs(info), &info)
+			}
+		})
+		return
+	}
 	var docs []EditorDocument
 	if EditorDocuments != nil {
 		docs = EditorDocuments(w.shell)
 	}
+	w.openSendToEditor(s, selection, output, kind, truncated, docs, nil)
+}
+
+// openSendToEditor is the Send to Text Editor dialog; peer is the other
+// app's answer in the standalone Terminal (nil inside one window).
+func (w *Workspace) openSendToEditor(s *session, selection, output, kind string, truncated bool, docs []EditorDocument, peer *peerTargets) {
 	var active *EditorDocument
 	for i := range docs {
 		if !docs[i].Busy && (active == nil || docs[i].Active && !active.Active) {
@@ -579,7 +596,23 @@ func (w *Workspace) sendToEditor() {
 		sendKids = append(sendKids, hint("Only the retained part of a long output is available."))
 	}
 	sendSet := ui.VBox(4, sendKids...)
-	toSet := ui.VBox(4, legend("To"), newR, openR, docRow, whereRow, lineRow)
+	toKids := []ui.Widget{legend("To")}
+	peerName := ""
+	if peer != nil {
+		peerName = peer.Name
+		if peerName == "" {
+			peerName = peerEditorName
+		}
+		toKids[0] = legend("To " + peerName)
+		if !peer.Running {
+			toKids = append(toKids, hint(peerName+" is not open. It opens when you choose Send to editor."))
+		}
+		if peer.Note != "" {
+			toKids = append(toKids, hint(peer.Note))
+		}
+	}
+	toKids = append(toKids, newR, openR, docRow, whereRow, lineRow)
+	toSet := ui.VBox(4, toKids...)
 	for _, b := range []*ui.Box{sendSet, toSet} {
 		b.Align = ui.AlignStretch
 	}
@@ -588,6 +621,12 @@ func (w *Workspace) sendToEditor() {
 	label := s.info.Label
 	if label == "" {
 		label = s.info.Host
+	}
+	if label == "" {
+		label = s.info.SerialPort
+	}
+	if label == "" {
+		label = "Terminal"
 	}
 	var d *ui.Dialog
 	send := ui.NewButton("Send to editor", "", ui.BtnPrimary, func() {
@@ -612,6 +651,37 @@ func (w *Workspace) sendToEditor() {
 				}
 				req.Line = n
 			}
+		}
+		if peer != nil {
+			if len(text) > maxPeerEditorSend {
+				errB.show("Send no more than 8 MiB of text to the Text Editor at a time. Select a smaller part.")
+				return
+			}
+			source := kind
+			if !useOutput {
+				source = "Selected terminal text"
+			}
+			payload := map[string]any{"target": "new", "text": text, "label": source + " from " + label}
+			target := "a new document"
+			if existing {
+				payload["target"], payload["where"] = req.Document, req.Where
+				if req.Where == "line" {
+					payload["line"] = req.Line
+				}
+				target = ""
+				for _, doc := range docs {
+					if doc.ID == req.Document {
+						target = doc.Name
+					}
+				}
+				if target == "" {
+					errB.show("That document is no longer open. Choose another.")
+					return
+				}
+			}
+			d.Close()
+			go w.peerSend().send(payload, target, peerName)
+			return
 		}
 		if err := SendToEditor(w.shell, req); err != nil {
 			errB.show(err.Error())

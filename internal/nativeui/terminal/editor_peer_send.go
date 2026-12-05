@@ -31,6 +31,8 @@ type peerTargets struct {
 		Name      string `json:"name"`
 		Type      string `json:"type"`
 		Connected bool   `json:"connected"`
+		Unsaved   bool   `json:"unsaved"`
+		Busy      bool   `json:"busy"`
 		Active    bool   `json:"active"`
 	} `json:"targets"`
 }
@@ -217,18 +219,20 @@ func (p *PeerSend) show(req EditorSend, stamp string, info peerTargets) {
 		}
 		lastEditorTarget = id
 		d.Close()
-		go p.send(id, names[id], name, text)
+		go p.send(map[string]any{"session": id, "text": text}, names[id], name)
 	})
 	d = ui.NewDialog("Send to terminal", body, ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() }), send)
 	d.Show(p.X)
 }
 
-// send is send() of peer-send.js: queue the text, then wait for the other
-// app's answer and say what happened.
-func (p *PeerSend) send(session, target, name, text string) {
+// send is send() of peer-send.js: queue the payload ({session, text} to a
+// terminal, {target, where, line, text, label} to the Text Editor), then
+// wait for the other app's answer and say what happened. target names where
+// the text goes ("a new document", a session or a document).
+func (p *PeerSend) send(payload map[string]any, target, name string) {
 	note := func(text, kind string) { p.Post(func() { p.Note(text, kind) }) }
 	var queued peerReply
-	if err := p.call(false, "send", map[string]any{"session": session, "text": text}, &queued); err != nil {
+	if err := p.call(false, "send", payload, &queued); err != nil {
 		note(err.Error(), "error")
 		return
 	}
@@ -259,8 +263,11 @@ func (p *PeerSend) send(session, target, name, text string) {
 			continue
 		case "done":
 			msg := "Sent to " + target + " in " + name + "."
-			if reply.Outcome == "review" {
+			switch reply.Outcome {
+			case "review":
 				msg = name + " is showing the text for review before it goes to " + target + "."
+			case "pick":
+				msg = name + " is asking where the text goes in " + target + "."
 			}
 			note(msg, "success")
 			return
