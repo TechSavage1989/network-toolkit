@@ -641,9 +641,6 @@ func (c *ipConfigPanel) render() {
 		c.status.Children = []ui.Widget{w}
 		c.status.Style.Padding.Bottom = 8
 	}
-	if b, ok := c.public.w.(*ui.Box); ok {
-		b.Style.Padding.Bottom = 0
-	}
 	kids := []ui.Widget{c.public.w}
 	snap := ipConf.snapshot
 	adapters := c.adapters()

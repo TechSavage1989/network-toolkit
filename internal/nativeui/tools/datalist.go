@@ -605,7 +605,11 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		}
 	}
 	if !cfg.NoTools {
-		d.Children = append(d.Children, tools)
+		if cfg.Graph {
+			d.Children = append(d.Children, tools)
+		} else {
+			d.Children = append(d.Children, &listToolsRow{Box: tools, query: q})
+		}
 	}
 	if d.scroll != nil {
 		d.Children = append(d.Children, d.scroll, d.foot)
@@ -1473,4 +1477,68 @@ func severityColor(th ui.Theme, tone string) (ui.Color, bool) {
 		return th.Accent, true
 	}
 	return ui.Color{}, false
+}
+
+// listToolsRow is .data-list-tools: the query is flex:1 (basis 0) with a
+// 160 px minimum, so the query, selects, Reset and the count share one row
+// while they fit and wrap only when they do not.
+type listToolsRow struct {
+	*ui.Box
+	query ui.Widget
+}
+
+func (r *listToolsRow) oneRow(x *ui.Ctx, w float64) (rest float64, ok bool) {
+	kids := 0
+	for _, c := range r.Children {
+		if c == r.query || c.Base().Hidden {
+			continue
+		}
+		rest += ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).W
+		kids++
+	}
+	rest += float64(kids) * r.Gap
+	return rest, w-rest >= 160
+}
+
+func (r *listToolsRow) inner(x *ui.Ctx, w float64) float64 {
+	pad := r.Style.Padding
+	return w - pad.Left - pad.Right
+}
+
+func (r *listToolsRow) Measure(x *ui.Ctx, a ui.Size) ui.Size {
+	w := r.inner(x, a.W)
+	if _, ok := r.oneRow(x, w); !ok || math.IsInf(a.W, 1) {
+		return r.Box.Measure(x, a)
+	}
+	h := 0.0
+	for _, c := range r.Children {
+		if !c.Base().Hidden {
+			h = math.Max(h, ui.MeasureOf(x, c, ui.Size{W: w, H: math.Inf(1)}).H)
+		}
+	}
+	pad := r.Style.Padding
+	return ui.Size{W: a.W, H: h + pad.Top + pad.Bottom}
+}
+
+func (r *listToolsRow) Layout(x *ui.Ctx, rc ui.Rect) {
+	pad := r.Style.Padding
+	in := ui.Rect{X: rc.X + pad.Left, Y: rc.Y + pad.Top, W: rc.W - pad.Left - pad.Right, H: rc.H - pad.Top - pad.Bottom}
+	rest, ok := r.oneRow(x, in.W)
+	if !ok {
+		r.Box.Layout(x, rc)
+		return
+	}
+	r.Bounds = rc
+	px := in.X
+	for _, c := range r.Children {
+		if c.Base().Hidden {
+			continue
+		}
+		s := ui.MeasureOf(x, c, ui.Size{W: in.W, H: math.Inf(1)})
+		if c == r.query {
+			s.W = in.W - rest
+		}
+		c.Layout(x, ui.Rect{X: px, Y: in.Y + (in.H-s.H)/2, W: s.W, H: s.H})
+		px += s.W + r.Gap
+	}
 }

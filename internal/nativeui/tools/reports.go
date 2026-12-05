@@ -28,7 +28,9 @@ func init() {
 		Build:       func(s *app.Shell) ui.Widget { return pageScroll(newReportsPage(envOf(s)).root) },
 		Actions: func(s *app.Shell) ui.Widget {
 			e := envOf(s)
-			return ui.NewButton("Import report", "upload", ui.BtnDefault, func() { e.importReportDialog() })
+			imp := newXbtn("Import report", "upload", "ghost", 12, 10, 30, func() { e.importReportDialog() })
+			imp.Gap = 6
+			return imp
 		},
 	})
 }
@@ -69,9 +71,17 @@ func newReportsPage(e *env) *reportsPage {
 	p.label.SetValue(e.app.State.String("reportLabel", ""))
 	p.notes = ui.NewTextField("Symptoms, changes or troubleshooting context", func(v string) { e.app.State.Set("reportNotes", clip(v, 4000)) })
 	p.notes.SetValue(e.app.State.String("reportNotes", ""))
-	meta := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 2}}, Gap: 14}
-	meta.Children = []ui.Widget{ui.Field("Report label", p.label, ""), ui.Field("Notes", p.notes, "")}
-	metaPanel := card(ui.Uniform(18), meta)
+	// configuration-surfaces.css: .8fr/1.2fr with a 10 px gap, 4 px between
+	// a label and its 32 px input, the panel body at 11/13 px.
+	meta := &Grid{Cols: []GridCol{{Fr: 0.8}, {Fr: 1.2}}, Gap: 10}
+	field := func(label string, tf *ui.TextField) ui.Widget {
+		tf.Height = 32
+		f := ui.VBox(4, fieldLabel(label, 11), tf)
+		f.Align = ui.AlignStretch
+		return f
+	}
+	meta.Children = []ui.Widget{field("Report label", p.label), field("Notes", p.notes)}
+	metaPanel := card(ui.Sym(11, 13), meta)
 
 	p.heading = ui.Text("Session results", 16, ui.WeightBold, ui.ToneText)
 	p.meta = ui.HBox(7)
@@ -167,9 +177,11 @@ func (p *reportsPage) listConfig() *ListConfig {
 				}
 			}},
 		{ID: "tool", Name: "Tool", Value: func(r any) any { return jobTitle(r.(*appstate.Job)) }},
-		{ID: "target", Name: "Target", Type: "ip", Mono: true, Value: func(r any) any { return orText(r.(*appstate.Job).Target, "Local computer") }},
+		{ID: "target", Name: "Target", Type: "ip", Mono: true, Value: func(r any) any { return orText(r.(*appstate.Job).Target, "Local computer") },
+			Copy: func(r any) string { return r.(*appstate.Job).Target }},
 		{ID: "started", Name: "Started", Type: "date", Value: func(r any) any { return r.(*appstate.Job).Started },
-			Text: func(r any) string { return dateTime(r.(*appstate.Job).Started) }},
+			Text: func(r any) string { return dateTime(r.(*appstate.Job).Started) },
+			Copy: func(r any) string { return dateTime(r.(*appstate.Job).Started) }},
 		{ID: "status", Name: "Status", Value: func(r any) any { return r.(*appstate.Job).Status },
 			Pill: func(r any) (string, string) { s := r.(*appstate.Job).Status; return s, "" }},
 		{ID: "summary", Name: "Summary", Value: func(r any) any {

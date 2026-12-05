@@ -24,7 +24,9 @@ func init() {
 		Build:       func(s *app.Shell) ui.Widget { return pageScroll(newProfilesPage(envOf(s)).root) },
 		Actions: func(s *app.Shell) ui.Widget {
 			e := envOf(s)
-			return ui.NewButton("Add target", "plus", ui.BtnPrimary, func() { e.profileDialog("") })
+			add := newXbtn("Add target", "plus", "primary", 12, 10, 30, func() { e.profileDialog("") })
+			add.Gap = 6
+			return add
 		},
 	})
 }
@@ -160,8 +162,8 @@ func (e *env) savedTargetCard(m map[string]any) ui.Widget {
 	use.Small = true
 	del := ui.NewIconButton("trash", "Delete "+name, func() { e.deleteProfile(id) })
 	del.Tooltip = "Delete target"
-	actions := ui.HBox(8, use, e.entryToolsButton(targetEntry(target, tool)), ui.Spacer(), del)
-	actions.Align = ui.AlignCenter
+	actions := ui.HBox(8, use, e.entryToolsButton(targetEntry(target, tool)), del)
+	actions.Align, actions.Justify = ui.AlignCenter, ui.AlignBetween
 	actions.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Insets{Top: 12}, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}

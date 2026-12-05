@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"math"
 	"sort"
 	"strings"
 
@@ -245,7 +246,7 @@ func (e *env) openPalette(mode string) {
 	var body ui.Widget
 	if mode == "commands" {
 		p.input = ui.NewTextField("Find a tool or action…", func(string) { p.selected = 0; e.renderPalette() })
-		p.input.Height, p.input.FontSize = 44, 14
+		p.input.Height, p.input.FontSize, p.input.Clear = 46, 14, true
 		p.input.Label = "Search tools and actions"
 		p.input.OnEnter = func() {
 			if p.selected < len(p.items) {
@@ -276,12 +277,12 @@ func (e *env) openPalette(mode string) {
 		for _, r := range append(rows, app.HelpRows()...) {
 			desc := &ui.Label{Text: r.Group + " · " + r.Text, Size: 12, Tone: ui.ToneText, Wrap: true, LineHeight: 1.45}
 			text := stack(0, desc)
-			row := &settingRowW{text: text, control: kbd(r.Keys)}
+			row := &settingRowW{text: text, control: kbd(r.Keys), padY: 11, center: true}
 			row.Children = []ui.Widget{text, row.control}
 			list.Children = append(list.Children, row)
 		}
 		sc := ui.NewScroll(list)
-		sc.MaxH = 470
+		sc.MaxH = 530
 		welcome := smallBtn("Show welcome and quick starts", "", "ghost", func() {
 			p.dlg.Close()
 			if e.shell.OnWelcome != nil {
@@ -298,6 +299,11 @@ func (e *env) openPalette(mode string) {
 	p.dlg = ui.NewDialog(title, body)
 	p.dlg.Width = 640
 	p.dlg.SetPadding(ui.Insets{}, ui.Insets{})
+	// .ux-command-overlay: padding-top clamp(34px, 9vh, 100px); a 17 px
+	// title in a 16/18 px header with a bordered Close button.
+	p.dlg.Top = func(h float64) float64 { return math.Max(34, math.Min(100, h*0.09)) }
+	p.dlg.HeadH, p.dlg.TitleSize, p.dlg.PadX = 66, 17, 18
+	p.dlg.UseCloseText("Close")
 	p.dlg.OnClose = func() {
 		if openPalette == p {
 			openPalette = nil
@@ -310,7 +316,7 @@ func (e *env) openPalette(mode string) {
 }
 
 func kbd(text string) ui.Widget {
-	l := ui.Text(text, 11, ui.WeightSemibold, ui.ToneText)
+	l := ui.Text(text, 11, ui.WeightNormal, ui.ToneText)
 	l.Mono = true
 	b := ui.HBox(0, l)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
