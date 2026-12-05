@@ -40,4 +40,7 @@ function build(p){
 }
 const languages={};
 for(const k of Object.keys(P.languages).sort()){const g=P.languages[k];if(typeof g!=='object'||!g||k==='extend'||k==='insertBefore'||k==='DFS')continue;languages[k]=grammar(g);}
-fs.writeFileSync(path.resolve(__dirname,'../internal/nativeui/syntax/prism.json.gz'),require('zlib').gzipSync(JSON.stringify({prism:'1.30.0',languages,grammars,patterns,regexes,editor:{languages:ctx.NTKEditorLanguages.languages.map(l=>[l.id,l.label]),byExtension:ctx.__tables.byExtension,filenames:ctx.__tables.filenames}}),{level:9}));
+const output=JSON.stringify({prism:'1.30.0',languages,grammars,patterns,regexes,editor:{languages:ctx.NTKEditorLanguages.languages.map(l=>[l.id,l.label]),byExtension:ctx.__tables.byExtension,filenames:ctx.__tables.filenames}});
+const target=path.resolve(__dirname,'../internal/nativeui/syntax/prism.json.gz');
+module.exports={output,target};
+if(require.main===module)fs.writeFileSync(target,require('zlib').gzipSync(output,{level:9}));
