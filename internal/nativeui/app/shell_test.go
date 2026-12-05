@@ -82,3 +82,26 @@ func TestFullBleedPagesUseWorkspacePadding(t *testing.T) {
 		t.Fatalf("padding %+v", p)
 	}
 }
+
+func TestFullBleedFooterAndPaddingOverride(t *testing.T) {
+	pad := nativeui.Uniform(5)
+	Register("bleed-foot", Page{Title: "F", FullBleed: true, Footer: true, Padding: &pad})
+	s := NewShell(nil, "0.0.0")
+	s.Show("bleed-foot")
+	if s.foot.Hidden || s.content.Style.Padding != pad {
+		t.Fatalf("footer hidden %v padding %+v", s.foot.Hidden, s.content.Style.Padding)
+	}
+}
+
+func TestDiagnosticHeading(t *testing.T) {
+	Register("diag-page", Page{Eyebrow: "E", Title: "Capture", Description: "d", Diagnostic: true})
+	s := NewShell(nil, "0.0.0")
+	s.Show("diag-page")
+	if !s.eyebrow.Hidden || s.title.Size != 21 || s.desc.Size != 11 || s.heading.bottom != 12 {
+		t.Fatal("diagnostic heading")
+	}
+	s.Show("overview")
+	if s.title.Size != 25 || s.heading.bottom != headingBottom {
+		t.Fatal("heading not restored")
+	}
+}
