@@ -1,3 +1,11 @@
+# v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
+
+Owner report on v1.21.108: on Windows Server, Open in its own window failed with signature code 0x800B0109 (untrusted root). The server lacks Microsoft Root Certificate Authority 2011 because it cannot reach Windows Update's root list. The app now accepts Microsoft's installer when Windows verified the signature and the whole chain and the only problem is that root, and the root is one of Microsoft's own pinned in the program. Nothing is installed into the certificate store.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's server. Microsoft's installer then downloads the runtime itself, and on a computer without the root it may refuse its own download for the same reason; Setup run as administrator, or Microsoft's offline standalone installer copied beside the program, is then the way.
+
 # v1.21.108 Beta 1 - Own window on Windows Server
 
 Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window. The programs carry Microsoft's ~2 MB online installer, so a portable copy needs no extra file and never downloads a program; a server with no browser at all gets the same install from the native explanation window.
