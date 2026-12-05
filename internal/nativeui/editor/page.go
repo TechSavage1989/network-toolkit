@@ -77,7 +77,14 @@ type Editor struct {
 	preferred *preferredSource
 	// insertBar is the pick-a-position bar of Send to Text Editor.
 	insertBar ui.Widget
-	main      *ui.Box
+	// closing is set once the user chose to close the window.
+	closing bool
+	// keepForClose keeps the session before the window closes (session
+	// restore) and names the documents it kept; they are not asked about.
+	keepForClose func() map[*Document]bool
+	// win moves documents between editor windows (nil without a shell).
+	win  *windowSync
+	main *ui.Box
 
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
@@ -914,7 +921,7 @@ func (e *Editor) openTabMenu(x *ui.Ctx, d *Document, at ui.Point) {
 		{Text: "Move to end of view", Action: func() { move(len(list()) - 1) }},
 		{Text: "Move one tab left (Alt+Shift+Left)", Action: func() { move(pos() - 1) }},
 		{Text: "Move one tab right (Alt+Shift+Right)", Action: func() { move(pos() + 1) }},
-		{Text: "Move to separate window", Disabled: true},
+		{Text: "Move to separate window", Disabled: e.win == nil || !e.win.available || e.canMove([]*Document{d}) != "", Action: func() { e.moveToWindow(d) }},
 		{Divider: true},
 		{Text: "Copy file name", Action: func() { clip(d.Name()) }},
 		{Text: "Copy path", Action: func() { clip(d.Path) }},

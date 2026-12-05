@@ -30,6 +30,7 @@ type fakeBackend struct {
 	opened  []Identity
 	remotes []map[string]any
 	cmp     *fakeCompare
+	views   *fakeViews
 }
 
 // fakeJob is a finished background search.

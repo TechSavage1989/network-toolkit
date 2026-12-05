@@ -15,11 +15,33 @@ func init() {
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
 			e.attachFiles(s)
+			e.hookShell(s)
+			e.win = newWindowSync(e, s, "")
+			e.win.start()
 			return pageWithReset(e, func() {
 				e.resetLayout()
 				s.Toast("Layout restored for Text Editor.", "success")
 			})
 		},
+	})
+}
+
+func init() {
+	// A detached editor window (--editor-view): the documents moved to it.
+	// Its Files and Connections panels stay with the main window.
+	app.RegisterView(app.ViewEditor, func(s *app.Shell) ui.Widget {
+		e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
+		e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
+		editors[s] = e
+		for _, id := range []string{"files", "connections"} {
+			e.sidebar.panels[id] = placeholder("Open the main Network Toolkit window to browse files and connections.")
+		}
+		e.sidebar.sync()
+		e.win = newWindowSync(e, s, s.View().ID)
+		s.InstallBlockers = append(s.InstallBlockers, e.installBlock)
+		s.BeforeClose = append(s.BeforeClose, e.win.beforeViewClose)
+		e.win.start()
+		return e
 	})
 }
 

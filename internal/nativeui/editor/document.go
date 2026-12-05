@@ -42,8 +42,10 @@ type Document struct {
 	// remote gives an FTP document's connection settings, asked afresh
 	// (off the UI thread) for open, save and reload; it fails once the
 	// browser's connection changed.
-	remote   func() (map[string]any, error)
-	Revision uint64
+	remote func() (map[string]any, error)
+	// saveFailed is set by a failed save until the next one succeeds.
+	saveFailed bool
+	Revision   uint64
 	// afterSave runs after each save (the SFTP sidebar lists its folder again).
 	afterSave func()
 	Untitled  bool
@@ -103,6 +105,9 @@ type Document struct {
 	rev uint64
 	// locked refuses edits while Replace All runs in the engine.
 	locked bool
+	// frozen refuses edits while the document moves to another window;
+	// moved means another window owns its buffer now (never released here).
+	frozen, moved bool
 	// onEdit follows each local edit: the lines [line, line+removed] became
 	// [line, line+inserted] and [from, to) became length units (from < 0:
 	// an edit whose place is not known, such as Undo).
@@ -379,6 +384,9 @@ func (d *Document) Replace(a, b Pos, text string) (Pos, error) {
 	if d.locked {
 		return a, errors.New("Wait for Replace All to finish.")
 	}
+	if d.frozen {
+		return a, errors.New("That document is being moved between windows.")
+	}
 	if b.Less(a) {
 		a, b = b, a
 	}
@@ -438,7 +446,7 @@ func (d *Document) send(from, to int64, text string) {
 // outside the page, such as Select all of a large file). The page is read
 // again afterwards.
 func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
-	if d.Binary || d.locked {
+	if d.Binary || d.locked || d.frozen {
 		return
 	}
 	if d.onEdit != nil {
@@ -455,7 +463,7 @@ func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
 
 // History is Undo (redo false) or Redo. done gets the new metadata.
 func (d *Document) History(redo bool, done func()) {
-	if d.Binary || d.locked {
+	if d.Binary || d.locked || d.frozen {
 		return
 	}
 	if d.onEdit != nil {
@@ -530,6 +538,7 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 			d.rev = r.Metadata.Revision
 		}
 		return func() {
+			d.saveFailed = err != nil
 			if err == nil {
 				d.Meta = r.Metadata
 				d.dirty = d.pending > 0
@@ -578,6 +587,9 @@ func (d *Document) Reload(done func(error)) {
 // Close releases the buffer and stops the worker.
 func (d *Document) Close() {
 	lease := d.Lease
+	if d.moved {
+		lease = 0
+	}
 	d.enqueue(func(ctx context.Context) func() {
 		if lease != 0 {
 			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)

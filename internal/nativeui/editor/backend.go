@@ -223,6 +223,9 @@ type Backend interface {
 	// Compare reaches /api/editor-views/buffers/compare (the comparison of
 	// two disk buffers: start, status, locate, page, map, cancel).
 	Compare(ctx context.Context, req CompareRequest, out any) error
+	// Views reaches the window ownership routes of /api/editor-views (the
+	// state, transfers, accept, cancel and complete).
+	Views(ctx context.Context, method, path string, body, out any) error
 }
 
 // EngineBackend is the Backend over the engine's HTTP routes.
@@ -262,4 +265,9 @@ func (b EngineBackend) Find(ctx context.Context, req FindRequest, out any) error
 
 func (b EngineBackend) Compare(ctx context.Context, req CompareRequest, out any) error {
 	return b.Client.Post(ctx, "/api/editor-views/buffers/compare", req, out)
+}
+
+// Views reaches /api/editor-views<path>.
+func (b EngineBackend) Views(ctx context.Context, method, path string, body, out any) error {
+	return b.Client.Do(ctx, method, "/api/editor-views"+path, body, out)
 }
