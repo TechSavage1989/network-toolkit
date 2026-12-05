@@ -64,7 +64,16 @@ function Client-Point($handle,[double]$x,[double]$y,[double]$width,[double]$heig
  $p=New-Object SFTPDirectInput+POINT;$p.X=[int]($x*($r.Right-$r.Left)/$width);$p.Y=[int]($y*($r.Bottom-$r.Top)/$height)
  if(![SFTPDirectInput]::ClientToScreen($handle,[ref]$p)){throw 'Cannot locate fixture client point'};return $p
 }
-function Visible-Point($handle,$point){if([SFTPDirectInput]::GetAncestor([SFTPDirectInput]::WindowFromPoint($point),2) -ne $handle){throw 'Expected fixture point is covered by another HWND'}}
+# On a desktop that other programs share (the owner's self-hosted runner runs in
+# a signed-in session), another window can cover the drag path. Keep the
+# fixture windows above the rest until the gesture ends (Clear-Raised), and
+# give a covered point a few seconds before failing. GitHub's runners keep
+# their own desktop to themselves, so the windows are raised only on a
+# self-hosted runner (RUNNER_ENVIRONMENT).
+$raised=New-Object System.Collections.Generic.List[IntPtr]
+function Raise-Fixture($handle){if($env:RUNNER_ENVIRONMENT -ne 'self-hosted'){return};[void][SFTPDirectInput]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0053);$raised.Add($handle)}
+function Clear-Raised{foreach($handle in $raised){[void][SFTPDirectInput]::SetWindowPos($handle,[IntPtr](-2),0,0,0,0,0x0013)};$raised.Clear()}
+function Visible-Point($handle,$point){$until=[DateTime]::UtcNow.AddSeconds(3);while([SFTPDirectInput]::GetAncestor([SFTPDirectInput]::WindowFromPoint($point),2) -ne $handle){if([DateTime]::UtcNow -ge $until){throw 'Expected fixture point is covered by another HWND'};Start-Sleep -Milliseconds 100}}
 $owner=Fixture-Window $OwnerProcessID $ExecutablePath
 $work=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 if($Mode -eq 'Arrange'){
@@ -105,7 +114,7 @@ try{
  $left=[Math]::Max($bounds.Left+20,$ownerBounds.Right+20);$right=$bounds.Right-20
  if($right-$left -lt 12 -or $bounds.Height -lt 50){throw 'Explorer file content has no exposed drop area outside source'}
  $to=New-Object SFTPDirectInput+POINT;$to.X=[int](($left+$right)/2);$to.Y=[int]($bounds.Top+$bounds.Height*.55)
- [void][SFTPDirectInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;Visible-Point $owner $source;Visible-Point $explorer $to
+ Raise-Fixture $explorer;Raise-Fixture $owner;[void][SFTPDirectInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;Visible-Point $owner $source;Visible-Point $explorer $to
  $hit=[System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($to.X,$to.Y)))
  $targetVerified=$false
  for($depth=0;$hit -and $depth -lt 12;$depth++){if($hit.Current.ClassName -eq 'UIItemsView'){$targetVerified=$true;break};$hit=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($hit)}
@@ -135,4 +144,4 @@ try{
   if(!(Test-Path -LiteralPath $ExpectedPath)){throw 'Actual Explorer destination file did not arrive'}
  }else{if(@(Get-ChildItem -LiteralPath $DestinationDirectory -Force).Count -ne 0){throw 'Cancelled gesture published files into destination'}}
  @{mode=$Mode;sourcePID=$OwnerProcessID;actualMouseDrag=$true;actualExplorer=$true;from=@($source.X,$source.Y);to=@($to.X,$to.Y);materializationObserved=([bool]$MaterializingFile -and (Test-Path -LiteralPath $MaterializingFile));finished=$true}|ConvertTo-Json -Compress
-}finally{Mark-Input 'script-finally';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);if($inputEvidence){$inputEvidence.timeline=$timeline.ToArray();$inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8};try{$window.Quit()}catch{}}
+}finally{Mark-Input 'script-finally';Clear-Raised;[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);if($inputEvidence){$inputEvidence.timeline=$timeline.ToArray();$inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8};try{$window.Quit()}catch{}}
