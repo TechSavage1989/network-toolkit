@@ -704,17 +704,6 @@ func (e *env) cancelJob(id string) {
 	})
 }
 
-// diagnosticColors opens Status colors (openDiagnosticColorSettings).
-func (e *env) diagnosticColors() {
-	if fn := diagnosticColorsHook; fn != nil {
-		fn(e)
-		return
-	}
-	e.toast("Status colors are set in App settings.", "")
-}
-
-var diagnosticColorsHook func(e *env)
-
 // ---- the divider ----
 
 // diagDivider is #toolDivider: drag to resize, double-click to hide.
