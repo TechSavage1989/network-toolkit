@@ -25,16 +25,16 @@ type Editor struct {
 	toolbar  *ui.Box
 	buttons  map[string]*toolButton
 	options  *ui.Box
-	eol      *compactSelect
-	indent   *compactSelect
-	wrap     *optCheck
-	syntax   *optCheck
-	language *compactSelect
-	encoding *compactSelect
-	bom      *optCheck
+	eol      *ui.Select
+	indent   *ui.Select
+	wrap     *ui.Checkbox
+	syntax   *ui.Checkbox
+	language *ui.Select
+	encoding *ui.Select
+	bom      *ui.Checkbox
 	fontSize *ui.TextField
-	palette  *compactSelect
-	tabs     *tabStrip
+	palette  *ui.Select
+	tabs     *ui.TabStrip
 	view     *View
 	empty    *ui.Box
 	body     *ui.Box
@@ -68,7 +68,7 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.Label = "Network Toolkit text editor"
 	e.buildToolbar()
 	e.buildOptions()
-	e.tabs = newTabStrip(e)
+	e.tabs = e.newTabs()
 	e.view = NewView()
 	e.view.Message = e.setMessage
 	e.view.Changed = e.refresh
@@ -91,14 +91,14 @@ func NewEditor(b Backend, post func(func())) *Editor {
 
 func (e *Editor) buildToolbar() {
 	b := func(id, icon, label, text, tip string, f func()) *toolButton {
-		t := newToolButton(icon, label, text, tip, &e.labels, f)
+		t := newToolButton(icon, label, text, tip, f)
 		e.buttons[id] = t
 		return t
 	}
 	save := b("save", "save", "Save", "Save", "Save (Ctrl+S)", func() { e.Save(false) })
-	save.Primary = true
+	save.Kind = ui.BtnPrimary
 	more := b("more", "", "More", "More", "", func() { e.openMore() })
-	more.TextOnly, more.Chevron = true, true
+	more.TextOnly, more.Chevron, more.MutedText = true, true, true
 	children := []ui.Widget{
 		b("new", "fileNew", "New document", "New", "New document (Ctrl+N)", e.New),
 		b("browse", "openFolder", "Open file", "Open file", "Open file (Ctrl+O)", e.Open),
@@ -118,10 +118,26 @@ func (e *Editor) buildToolbar() {
 		more,
 		b("close", "close", "Close text editor", "Close editor", "Close the text editor", e.CloseAll),
 	}
+	// The tree holds the buttons themselves, so hover and focus find them.
+	for i, w := range children {
+		if tb, ok := w.(*toolButton); ok {
+			tb.setLabels(e.labels)
+			children[i] = tb.Button
+		}
+	}
 	e.toolbar = &ui.Box{Node: ui.Node{Children: children}, Axis: ui.AxisRow, Gap: 6, Align: ui.AlignCenter, Wrap: true}
 	e.toolbar.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Insets{Top: 6, Right: 8, Bottom: 7, Left: 8}, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}
+}
+
+// setLabels switches the toolbar between icons and text.
+func (e *Editor) setLabels(on bool) {
+	e.labels = on
+	for _, b := range e.buttons {
+		b.setLabels(on)
+	}
+	e.relayout()
 }
 
 func (e *Editor) notYet(what string) func() {
@@ -311,7 +327,7 @@ func (e *Editor) activate(d *Document) {
 	e.view.Doc = d
 	e.view.maxWidth = 0
 	if e.x != nil {
-		e.tabs.reveal(e.x)
+		e.tabs.Reveal(e.x)
 	}
 	e.refresh()
 	e.relayout()
@@ -640,6 +656,31 @@ func (e *Editor) cycle(back bool) {
 	e.activate(e.docs[at])
 }
 
+// newTabs is the document tab strip over the open documents.
+func (e *Editor) newTabs() *ui.TabStrip {
+	t := ui.NewTabStrip("Open document tabs", func() []ui.StripTab {
+		out := make([]ui.StripTab, len(e.docs))
+		for i, d := range e.docs {
+			out[i] = ui.StripTab{Name: d.Name(), Dirty: d.Dirty(), Tip: d.Path}
+		}
+		return out
+	}, func() int {
+		for i, d := range e.docs {
+			if d == e.active {
+				return i
+			}
+		}
+		return -1
+	})
+	t.OnSelect = func(i int) { e.activate(e.docs[i]) }
+	t.OnClose = func(i int) { e.closeDoc(e.docs[i]) }
+	t.OnMenu = func(x *ui.Ctx, i int, at ui.Point) { e.openTabMenu(x, e.docs[i], at) }
+	t.OnNew = e.New
+	t.OnMove = e.moveTab
+	t.OnClickActive = func(x *ui.Ctx, _ int) { e.view.focus(x) }
+	return t
+}
+
 // openTabMenu is the tab's "⋯" and right-click menu (openTabMenu in the page).
 func (e *Editor) openTabMenu(x *ui.Ctx, d *Document, at ui.Point) {
 	items := []ui.MenuItem{
@@ -693,8 +734,8 @@ func (e *Editor) openMore() {
 	}
 	b := e.buttons["more"]
 	items := []ui.MenuItem{
-		{Text: "Toolbar buttons: icons", Checked: !e.labels, Action: func() { e.labels = false; e.relayout() }},
-		{Text: "Toolbar buttons: text", Checked: e.labels, Action: func() { e.labels = true; e.relayout() }},
+		{Text: "Toolbar buttons: icons", Checked: !e.labels, Action: func() { e.setLabels(false) }},
+		{Text: "Toolbar buttons: text", Checked: e.labels, Action: func() { e.setLabels(true) }},
 		{Divider: true},
 		{Text: "Confirm unsaved close", Checked: e.askOnClose, Action: func() {
 			if !e.askOnClose {
@@ -705,4 +746,9 @@ func (e *Editor) openMore() {
 		}},
 	}
 	ui.OpenMenu(x, b.Bounds, items, 220)
+}
+
+// resetLayout puts the editor's panels back to their default sizes and places.
+func (e *Editor) resetLayout() {
+	e.relayout()
 }

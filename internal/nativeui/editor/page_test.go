@@ -7,15 +7,16 @@ import (
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 // newTestEditor puts an editor in a window of the reference size (the web
 // page's editor window at 1280 x 800 is 1042 x 719).
-func newTestEditor(t *testing.T, theme ui.Theme) (*Editor, *ui.UI, *loop, *fakeBackend, *previewHost) {
-	loadIcons(t)
+func newTestEditor(t *testing.T, theme ui.Theme) (*Editor, *ui.UI, *loop, *fakeBackend, *nativeuitest.Host) {
+	nativeuitest.LoadIcons(t)
 	f, l := newFake(), newLoop()
 	e := NewEditor(f, l.post)
-	h := &previewHost{c: &svgCanvas{}}
+	h := nativeuitest.NewHost()
 	root := &ui.Box{Node: ui.Node{Children: []ui.Widget{e}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	u := ui.NewUI(theme, h, root)
 	u.Resize(ui.Size{W: 1042, H: 719})
@@ -36,7 +37,7 @@ func typeText(u *ui.UI, s string) {
 func TestEditorTypesSavesAndRendersLikeThePage(t *testing.T) {
 	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
 		e, u, l, f, h := newTestEditor(t, theme)
-		render(t, u, ui.Size{W: 1042, H: 719}, "empty-"+theme.Name)
+		nativeuitest.Render(t, u, ui.Size{W: 1042, H: 719}, "empty-"+theme.Name)
 		e.New()
 		l.pump(t, func() bool { return e.active != nil && !e.active.Loading })
 		u.Layout()
@@ -54,11 +55,11 @@ func TestEditorTypesSavesAndRendersLikeThePage(t *testing.T) {
 		}
 		// Select a word by double click on line 2 and copy it.
 		u.Layout()
-		render(t, u, ui.Size{W: 1042, H: 719}, "doc-"+theme.Name)
+		nativeuitest.Render(t, u, ui.Size{W: 1042, H: 719}, "doc-"+theme.Name)
 		e.active.Caret, e.active.Anchor = Pos{1, 9}, Pos{1, 22}
 		e.view.Copy(&u.Ctx, false)
-		if h.clip != "lab-switch-01" {
-			t.Fatalf("copied %q", h.clip)
+		if h.Clip != "lab-switch-01" {
+			t.Fatalf("copied %q", h.Clip)
 		}
 		path := filepath.Join(t.TempDir(), "lab.cfg")
 		e.pickSave = func(string) (string, error) { return path, nil }
@@ -86,7 +87,7 @@ func TestEditorClosesWithAQuestionForUnsavedText(t *testing.T) {
 	if len(u.Overlays()) != 1 || len(e.docs) != 1 {
 		t.Fatal("no question before discarding")
 	}
-	render(t, u, ui.Size{W: 1042, H: 719}, "close-question")
+	nativeuitest.Render(t, u, ui.Size{W: 1042, H: 719}, "close-question")
 	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
 	if len(e.docs) != 1 {
 		t.Fatal("Escape closed the document")
