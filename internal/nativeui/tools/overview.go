@@ -213,7 +213,7 @@ func columnsResponsive(g *Grid, w float64) {
 	switch v := viewport(w); {
 	case v <= 1000:
 		g.Cols = []GridCol{{Fr: 1}}
-	case v <= 1280:
+	case v <= 1200:
 		g.Cols = []GridCol{{Fr: 1.35}, {Fr: 1, Min: 250}}
 	default:
 		g.Cols = []GridCol{{Fr: 1.6}, {Fr: 1, Min: 270}}
@@ -256,7 +256,7 @@ func (o *overview) buildStats() ui.Widget {
 	g.Responsive = func(g *Grid, w float64) {
 		v := viewport(w)
 		g.Gap = 15
-		if v <= 1280 {
+		if v <= 1200 {
 			g.Gap = 11
 		}
 		g.Cols = repeatCols(4)
@@ -524,7 +524,20 @@ func (o *overview) buildDiscovery() ui.Widget {
 // (data-scan-network="discover", with data-adapter-key when given).
 func (e *env) scanNetwork(adapterKey string) {
 	if adapterKey != "" {
-		e.app.State.Set("networkAdapter", adapterKey)
+		found := false
+		for _, ch := range localIPv4Choices(e.app.System.Interfaces) {
+			if ch.Key == adapterKey {
+				found = true
+				e.app.State.Set("networkAdapter", ch.Key)
+				e.setNetworkRange(ch.Network)
+			}
+		}
+		if !found {
+			e.toast("This IPv4 adapter is no longer available. Refresh the local network information.", "error")
+			return
+		}
+	} else {
+		e.ensureNetworkSelection()
 	}
 	e.navigate("discover")
 }

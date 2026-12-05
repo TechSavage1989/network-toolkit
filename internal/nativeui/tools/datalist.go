@@ -29,7 +29,21 @@ type ListCol struct {
 	// Button shows a .btn.small.ghost.
 	Button func(row any) (text string, onClick func())
 	NoSort bool
+	// Check shows a checkbox cell; HeadCheck a checkbox as the header.
+	Check     func(row any) (checked bool, toggle func())
+	HeadCheck func() (checked bool, toggle func())
+	// Width fixes the column's width (padding included).
+	Width float64
+	// Icon draws a small bordered icon tile before the text
+	// (.device-kind-icon); a muted tile draws its icon faint.
+	Icon func(row any) (name string, muted bool)
+	// NoWrap keeps the cell on one line (.nowrap); MinW is a content
+	// minimum (min-width).
+	NoWrap bool
+	MinW   float64
 }
+
+const listIconW = 26.0 + 8
 
 func (c ListCol) text(row any) string {
 	if c.Text != nil {
@@ -54,9 +68,27 @@ type ListConfig struct {
 	Card    func(row any) ui.Widget
 	CardGap float64
 	Empty   string
-	NoTools bool
+	// Filtered is the message when rows exist but none match.
+	Filtered string
+	NoTools  bool
 	// Placeholder of the filter field ("Filter <name>..." by default).
 	Placeholder string
+	// StatusOptions adds the status select; Status is a row's status.
+	StatusOptions [][2]string
+	Status        func(row any) string
+	// CardGrid lays the cards out in a grid (cardClass "grid …").
+	CardGrid func(g *Grid, contentW float64)
+	// OnRow runs when a row is clicked outside its controls; Selected
+	// marks the chosen row (a tinted row with an accent edge).
+	OnRow    func(row any)
+	Selected func(row any) bool
+	// Filter replaces the text and status filters (a tool's own filter).
+	Filter func(row any, p listPref) bool
+	// Tools are extra toolbar controls after the filter field.
+	Tools []ui.Widget
+	// MaxCellW caps a wrapping cell's content width (td max-width); a
+	// table wider than its box then scrolls sideways.
+	MaxCellW float64
 }
 
 // listPref is a saved list preference (normalizeListPreference).
@@ -327,6 +359,15 @@ func listRows(cfg *ListConfig, p listPref) []any {
 	q := strings.ToLower(strings.TrimSpace(p.Query))
 	var rows []any
 	for _, r := range cfg.Rows() {
+		if cfg.Filter != nil {
+			if cfg.Filter(r, p) {
+				rows = append(rows, r)
+			}
+			continue
+		}
+		if cfg.Status != nil && p.Status != "" && p.Status != "all" && cfg.Status(r) != p.Status {
+			continue
+		}
 		if q != "" {
 			var hay string
 			if cfg.Search != nil {
@@ -406,10 +447,12 @@ type DataList struct {
 	page    int
 	query   *ui.TextField
 	sortSel *ui.Select
-	count   *ui.Label
-	content *ui.Box
-	foot    *ui.Box
-	table   *listTable
+	// statusSel is the status filter (StatusOptions).
+	statusSel *ui.Select
+	count     *ui.Label
+	content   *ui.Box
+	foot      *ui.Box
+	table     *listTable
 }
 
 func (e *env) dataList(cfg *ListConfig) *DataList {
@@ -443,6 +486,26 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 	q := &ui.Box{Node: ui.Node{Children: []ui.Widget{d.query}, Grow: 1, MinW: 160}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	tools := ui.HBox(8, q)
 	tools.Wrap = true
+	if cfg.StatusOptions != nil {
+		var opts []ui.Option
+		for _, o := range cfg.StatusOptions {
+			opts = append(opts, ui.Option{Value: o[0], Text: o[1]})
+		}
+		st := p.Status
+		if st == "" {
+			st = "all"
+		}
+		d.statusSel = ui.NewSelect(opts, st, func(v string) {
+			pr := e.listPref(cfg.View, cfg.DefaultSort, cfg.DefaultDesc)
+			pr.Status = v
+			e.saveListPref(cfg.View, pr)
+			d.page = 0
+			d.Refresh()
+		})
+		d.statusSel.Small = true
+		d.statusSel.Label = "Filter " + cfg.Name + " by status"
+		tools.Children = append(tools.Children, d.statusSel)
+	}
 	if cfg.Card != nil {
 		var opts []ui.Option
 		for _, c := range cfg.Columns {
@@ -472,12 +535,16 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		if d.sortSel != nil {
 			d.sortSel.Value = pr.Sort + "|" + pr.Direction
 		}
+		if d.statusSel != nil {
+			d.statusSel.Value = "all"
+		}
 		d.page = 0
 		d.Refresh()
 	})
 	reset.Small = true
 	d.count = ui.Text("", 10, ui.WeightNormal, ui.ToneFaint)
 	tools.Children = append(tools.Children, reset, d.count)
+	tools.Children = append(tools.Children, cfg.Tools...)
 	tools.Style.Padding = ui.Sym(10, 0)
 	d.content = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	d.foot = &ui.Box{Axis: ui.AxisRow, Align: ui.AlignCenter, Justify: ui.AlignBetween, Gap: 12, Wrap: true}
@@ -515,17 +582,25 @@ func (d *DataList) Refresh() {
 		empty = "No results have been recorded."
 	}
 	if len(cfg.Rows()) > 0 {
-		empty = "No results match the current filters."
+		empty = orText(cfg.Filtered, "No results match the current filters.")
 	}
 	if cfg.Card != nil {
 		if len(shown) == 0 {
 			d.content.Children = []ui.Widget{listEmpty(empty)}
 		} else {
-			g := &ui.Box{Axis: ui.AxisColumn, Gap: cfg.CardGap, Align: ui.AlignStretch}
+			var kids []ui.Widget
 			for _, r := range shown {
-				g.Children = append(g.Children, cfg.Card(r))
+				kids = append(kids, cfg.Card(r))
 			}
-			d.content.Children = []ui.Widget{g}
+			if cfg.CardGrid != nil {
+				g := &Grid{Gap: 16, Responsive: cfg.CardGrid}
+				g.Children = kids
+				d.content.Children = []ui.Widget{g}
+			} else {
+				g := &ui.Box{Axis: ui.AxisColumn, Gap: cfg.CardGap, Align: ui.AlignStretch}
+				g.Children = kids
+				d.content.Children = []ui.Widget{g}
+			}
 		}
 	} else {
 		if d.table == nil {
@@ -573,6 +648,9 @@ type listTable struct {
 	rowH   []float64
 	hotBtn [2]int
 	press  [2]int
+	// sx is the sideways scroll of a table wider than its box.
+	sx, contentW float64
+	thumbDrag    *float64
 }
 
 const (
@@ -598,7 +676,11 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 	if c.Mono {
 		f = x.Theme.MonoFont(11, ui.WeightNormal)
 	}
-	return x.Measure(f, c.text(row)).W
+	w := x.Measure(f, c.text(row)).W
+	if c.Icon != nil {
+		w += listIconW
+	}
+	return w
 }
 
 // layoutCols is the browser's automatic table layout for cells with
@@ -612,18 +694,26 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 	least := make([]float64, len(cols))
 	hf := x.Theme.SansFont(10, ui.WeightBold)
 	for i, c := range cols {
+		if c.Width > 0 {
+			want[i], least[i] = c.Width, c.Width
+			continue
+		}
 		head := x.Measure(hf, c.Name).W
 		if !c.NoSort && c.Name != "" {
 			head += 8 + x.Measure(x.Theme.SansFont(8, ui.WeightHeavy), "Desc").W
 		}
-		want[i], least[i] = head, head
+		want[i], least[i] = head, math.Max(head, c.MinW)
 		for _, r := range t.rows {
 			cw := t.cellWidth(x, c, r)
+			if m := t.list.cfg.MaxCellW; m > 0 && !c.NoWrap && c.Pill == nil && c.Button == nil {
+				cw = math.Min(cw, m)
+			}
 			want[i] = math.Max(want[i], cw)
-			if c.Pill != nil || c.Button != nil {
+			if c.Pill != nil || c.Button != nil || c.NoWrap {
 				least[i] = math.Max(least[i], cw)
 			}
 		}
+		want[i] = math.Max(want[i], least[i])
 		want[i] += 2 * cellPad
 		least[i] += 2 * cellPad
 	}
@@ -640,6 +730,11 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 		}
 	case minTotal >= w:
 		copy(t.widths, least)
+		if t.list.cfg.MaxCellW > 0 {
+			// The scrolling table (.table-wrap overflow:auto) keeps each
+			// column at its full width.
+			copy(t.widths, want)
+		}
 	default:
 		ratio := (w - minTotal) / (total - minTotal)
 		for i := range want {
@@ -655,7 +750,14 @@ func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 	if c.Mono {
 		f = x.Theme.MonoFont(11, ui.WeightNormal)
 	}
-	return wrapAnywhere(x, f, c.text(row), t.widths[ci]-2*cellPad)
+	w := t.widths[ci] - 2*cellPad
+	if c.Icon != nil {
+		w -= listIconW
+	}
+	if c.NoWrap {
+		return []string{c.text(row)}
+	}
+	return wrapAnywhere(x, f, c.text(row), w)
 }
 
 // wrapAnywhere breaks at spaces, and inside a word only when the word alone
@@ -687,6 +789,8 @@ func (t *listTable) rowHeight(c []ListCol) float64 {
 			h = math.Max(h, 10+29+10)
 		} else if col.Pill != nil {
 			h = math.Max(h, 10+24.5+10)
+		} else if col.Icon != nil {
+			h = math.Max(h, 10+26+10)
 		}
 	}
 	return h
@@ -705,8 +809,43 @@ func (t *listTable) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 		for _, rh := range t.heights(x) {
 			h += rh + 1
 		}
+		if t.tableW() > w+0.5 {
+			h += hbarH
+		}
 	}
 	return ui.Size{W: w, H: h}
+}
+
+const hbarH = 10.0
+
+func (t *listTable) tableW() float64 {
+	w := 0.0
+	for _, c := range t.widths {
+		w += c
+	}
+	return w
+}
+
+func (t *listTable) overflow() bool { return t.contentW > t.Bounds.W+0.5 }
+
+func (t *listTable) hbar() (track, thumb ui.Rect) {
+	r := t.Bounds
+	track = ui.Rect{X: r.X, Y: r.Bottom() - hbarH + 2, W: r.W, H: hbarH - 4}
+	tw := math.Max(30, r.W*r.W/t.contentW)
+	max := t.contentW - r.W
+	tx := track.X
+	if max > 0 {
+		tx += (r.W - tw) * t.sx / max
+	}
+	thumb = ui.Rect{X: tx, Y: track.Y, W: tw, H: track.H}
+	return
+}
+
+func (t *listTable) scrollTo(v float64) {
+	t.sx = math.Max(0, math.Min(v, t.contentW-t.Bounds.W))
+	if lastCtx != nil {
+		lastCtx.Invalidate()
+	}
 }
 
 // heights are the rows' heights at the current column widths.
@@ -716,7 +855,7 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 	for ri, row := range t.rows {
 		h := base
 		for ci, c := range t.cols() {
-			if c.Pill == nil && c.Button == nil {
+			if c.Pill == nil && c.Button == nil && c.Check == nil {
 				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*16.5+20)
 			}
 		}
@@ -728,6 +867,12 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 func (t *listTable) Layout(x *ui.Ctx, r ui.Rect) {
 	t.Bounds = r
 	t.layoutCols(x, r.W)
+	t.contentW = t.tableW()
+	if !t.overflow() {
+		t.sx = 0
+	} else {
+		t.sx = math.Max(0, math.Min(t.sx, t.contentW-r.W))
+	}
 	t.rowY, t.rowH = t.rowY[:0], t.rowH[:0]
 	y := r.Y + thH
 	for _, h := range t.heights(x) {
@@ -738,7 +883,7 @@ func (t *listTable) Layout(x *ui.Ctx, r ui.Rect) {
 }
 
 func (t *listTable) colX(i int) float64 {
-	x := t.Bounds.X
+	x := t.Bounds.X - t.sx
 	for j := 0; j < i; j++ {
 		x += t.widths[j]
 	}
@@ -750,6 +895,7 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := t.Bounds
 	c.PushClip(r)
 	defer c.PopClip()
+	defer t.paintHBar(x, c)
 	head := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: thH}
 	c.FillRect(head, th.Panel2)
 	c.FillRect(ui.Rect{X: r.X, Y: head.Bottom() - 1, W: r.W, H: 1}, th.Border)
@@ -761,6 +907,11 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		tone := th.Muted
 		if !col.NoSort && x.Hovered(t) && cell.Contains(ptr) {
 			tone = th.Accent
+		}
+		if col.HeadCheck != nil {
+			on, _ := col.HeadCheck()
+			paintCheck(x, c, ui.Rect{X: cell.X, Y: head.Y + (thH-1-14)/2, W: 14, H: 14}, on)
+			continue
 		}
 		s := ui.TextFits(c, hf, col.Name, cell.W)
 		ui.TextCentered(c, hf, tone, cell.X, cell, s)
@@ -791,12 +942,19 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		if hr := (ui.Rect{X: rr.X, Y: rr.Y, W: rr.W, H: rr.H + 1}); x.Hovered(t) && hr.Contains(ptr) {
 			c.FillRect(rr, ui.Mix(th.Hover, 0.55, ui.Transparent))
 		}
+		if sel := t.list.cfg.Selected; sel != nil && sel(row) {
+			c.FillRect(rr, ui.Mix(th.Accent, 0.10, th.Panel))
+			c.FillRect(ui.Rect{X: rr.X, Y: rr.Y, W: 3, H: rr.H}, th.Accent)
+		}
 		if ri < len(t.rows)-1 {
 			c.FillRect(ui.Rect{X: r.X, Y: rr.Bottom(), W: r.W, H: 1}, th.Line)
 		}
 		for i, col := range t.cols() {
 			cell := ui.Rect{X: t.colX(i) + cellPad, Y: rr.Y + 10, W: t.widths[i] - 2*cellPad, H: rr.H - 20}
 			switch {
+			case col.Check != nil:
+				on, _ := col.Check(row)
+				paintCheck(x, c, ui.Rect{X: cell.X, Y: cell.Y + 1.25, W: 14, H: 14}, on)
 			case col.Pill != nil:
 				st, tx := col.Pill(row)
 				if tx == "" {
@@ -823,13 +981,40 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 				if col.Muted {
 					tone = th.Muted
 				}
+				tx := cell.X
 				pad := (16.5 - c.MeasureText(font, "Ag").H) / 2
+				if col.Icon != nil {
+					name, muted := col.Icon(row)
+					box := ui.Rect{X: cell.X, Y: cell.Y, W: 26, H: 26}
+					c.FillRoundRect(box, 6, th.Panel2)
+					c.StrokeRoundRect(box, 6, 1, th.Border)
+					ic := th.Accent
+					if muted {
+						ic = th.Faint
+					}
+					drawIcon(c, name, ui.Rect{X: box.X + 6, Y: box.Y + 6, W: 14, H: 14}, ic)
+					tx += listIconW
+					pad += (26 - 16.5) / 2
+				}
 				for li, s := range t.cellLines(x, i, row) {
-					c.Text(font, tone, cell.X, cell.Y+pad+float64(li)*16.5, s)
+					c.Text(font, tone, tx, cell.Y+pad+float64(li)*16.5, s)
 				}
 			}
 		}
 	}
+}
+
+func (t *listTable) paintHBar(x *ui.Ctx, c ui.Canvas) {
+	if !t.overflow() {
+		return
+	}
+	track, thumb := t.hbar()
+	c.FillRoundRect(track, 3, x.Theme.Panel2)
+	col := x.Theme.Faint.WithAlpha(0.55)
+	if t.thumbDrag != nil || (x.Hovered(t) && track.Contains(x.Pointer())) {
+		col = x.Theme.Faint
+	}
+	c.FillRoundRect(thumb, 3, col)
 }
 
 func (t *listTable) buttonRect(x *ui.Ctx, ri, ci int) ui.Rect {
@@ -854,6 +1039,9 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 				if c.Button != nil && t.buttonRect(x, ri, i).Contains(p) {
 					return ri, i, false
 				}
+				if c.Check != nil && p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
+					return ri, i, false
+				}
 			}
 			return ri, -1, false
 		}
@@ -862,6 +1050,41 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 }
 
 func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
+	if t.overflow() {
+		track, thumb := t.hbar()
+		switch e.Kind {
+		case ui.MouseWheel:
+			if e.Shift() {
+				t.scrollTo(t.sx - e.Wheel*40)
+				return true
+			}
+		case ui.MouseDown:
+			if e.Button == ui.ButtonLeft && track.Contains(e.Pos) {
+				if !thumb.Contains(e.Pos) {
+					t.scrollTo(t.sx + math.Copysign(t.Bounds.W*0.9, e.Pos.X-thumb.X))
+					track, thumb = t.hbar()
+				}
+				grab := e.Pos.X - thumb.X
+				t.thumbDrag = &grab
+				x.Capture(t)
+				return true
+			}
+		case ui.MouseMove:
+			if t.thumbDrag != nil {
+				span := track.W - thumb.W
+				if span > 0 {
+					t.scrollTo((e.Pos.X - *t.thumbDrag - track.X) / span * (t.contentW - t.Bounds.W))
+				}
+				return true
+			}
+		case ui.MouseUp:
+			if t.thumbDrag != nil {
+				t.thumbDrag = nil
+				x.Capture(nil)
+				return true
+			}
+		}
+	}
 	switch e.Kind {
 	case ui.MouseMove:
 		r, c, head := t.hit(x, e.Pos)
@@ -881,11 +1104,23 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		return e.Button == ui.ButtonLeft
 	case ui.MouseUp:
 		r, c, head := t.hit(x, e.Pos)
-		if e.Button != ui.ButtonLeft || t.press != [2]int{r + 1, c} || c < 0 {
+		if e.Button != ui.ButtonLeft || t.press != [2]int{r + 1, c} {
+			return true
+		}
+		if c < 0 {
+			if !head && r >= 0 && t.list.cfg.OnRow != nil {
+				t.list.cfg.OnRow(t.rows[r])
+			}
 			return true
 		}
 		if head {
 			col := t.cols()[c]
+			if col.HeadCheck != nil {
+				if _, toggle := col.HeadCheck(); toggle != nil {
+					toggle()
+				}
+				return true
+			}
 			if col.NoSort {
 				return true
 			}
@@ -904,10 +1139,35 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 			d.Refresh()
 			return true
 		}
-		if _, on := t.cols()[c].Button(t.rows[r]); on != nil {
-			on()
+		col := t.cols()[c]
+		if col.Check != nil {
+			if _, toggle := col.Check(t.rows[r]); toggle != nil {
+				toggle()
+			}
+			return true
+		}
+		if col.Button != nil {
+			if _, on := col.Button(t.rows[r]); on != nil {
+				on()
+			}
+			return true
+		}
+		if t.list.cfg.OnRow != nil {
+			t.list.cfg.OnRow(t.rows[r])
 		}
 		return true
 	}
 	return false
+}
+
+// paintCheck draws a 14 px checkbox (the page's native input, accent-color).
+func paintCheck(x *ui.Ctx, c ui.Canvas, r ui.Rect, on bool) {
+	th := x.Theme
+	if on {
+		c.FillRoundRect(r, 3, th.Accent)
+		c.StrokePath([][]ui.Point{{{X: r.X + 3.2, Y: r.Y + 7.2}, {X: r.X + 5.8, Y: r.Y + 9.8}, {X: r.X + 10.8, Y: r.Y + 4.4}}}, 1.8, th.PrimaryText)
+		return
+	}
+	c.FillRoundRect(r, 3, th.Input)
+	c.StrokeRoundRect(r, 3, 1, th.Faint)
 }

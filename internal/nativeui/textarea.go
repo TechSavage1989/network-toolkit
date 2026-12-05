@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,6 +23,19 @@ type TextArea struct {
 	Rows     int
 	OnChange func(string)
 	OnSubmit func() // Ctrl+Enter
+	// NoWrap keeps each line on one row and scrolls sideways (wrap="off").
+	NoWrap bool
+	// Gutter shows line numbers at the left (the hosts editor's
+	// .he-line-numbers: 55 px, panel background, a line at its right).
+	Gutter bool
+	// Flat draws no border or rounded corners, on the second panel colour
+	// (.he-textarea), with the page's 10/12 px padding.
+	Flat bool
+	// KeyHook sees each key before the area does; true means handled
+	// (the hosts editor keeps its own undo history for Ctrl+Z / Ctrl+Y).
+	KeyHook func(x *Ctx, e *Event) bool
+	// OnScroll runs after the text scrolled.
+	OnScroll func()
 	// Pad overrides the text inset (10 px top and bottom, 12 left, 20 right)
 	// for areas with their own CSS padding, such as the Terminal command bar's
 	// 5px 8px; NoBar hides the scroll bar (scrollbar-width:none), the text
@@ -33,6 +47,8 @@ type TextArea struct {
 	caret  int
 	anchor int
 	offset float64 // vertical scroll in px
+	hoff   float64 // sideways scroll in px (NoWrap)
+	widest float64 // widest row in px (NoWrap)
 	undo   []fieldState
 	redo   []fieldState
 	blink  bool
@@ -134,14 +150,41 @@ func (a *TextArea) Layout(x *Ctx, r Rect) {
 		a.scrollToCaret(x)
 	}
 	a.offset = clamp(a.offset, 0, a.maxOffset(x))
+	a.hoff = clamp(a.hoff, 0, a.maxHOffset())
+}
+
+func (a *TextArea) maxHOffset() float64 {
+	if !a.NoWrap {
+		return 0
+	}
+	return math.Max(0, a.widest+8-a.inner().W)
 }
 
 func (a *TextArea) inner() Rect {
+	in := a.Bounds.Inset(Insets{10, 20, 10, 12})
 	if a.Pad != nil {
-		return a.Bounds.Inset(*a.Pad)
+		in = a.Bounds.Inset(*a.Pad)
 	}
-	return a.Bounds.Inset(Insets{10, 20, 10, 12})
+	if a.Gutter {
+		in.X += gutterW
+		in.W -= gutterW
+	}
+	if a.NoWrap {
+		in.H -= 10 // the sideways bar
+	}
+	return in
 }
+
+const gutterW = 55
+
+// SelectionRange is the selection in runes (start <= end).
+func (a *TextArea) SelectionRange() (int, int) {
+	a.sync()
+	return a.sel()
+}
+
+// ScrollOffset is the vertical scroll in px.
+func (a *TextArea) ScrollOffset() float64 { return a.offset }
 
 func (a *TextArea) runeW(x *Ctx, f Font, r rune) float64 {
 	if a.widths == nil || a.widthFont != f {
@@ -169,6 +212,21 @@ func (a *TextArea) layoutRows(x *Ctx) {
 	}
 	f := a.font(x)
 	a.rows = a.rows[:0]
+	if a.NoWrap {
+		start, w := 0, 0.0
+		a.widest = 0
+		for i := 0; i <= len(a.runes); i++ {
+			if i == len(a.runes) || a.runes[i] == '\n' {
+				a.rows = append(a.rows, taRow{start, i})
+				a.widest = math.Max(a.widest, w)
+				start, w = i+1, 0
+				continue
+			}
+			w += a.runeW(x, f, a.runes[i])
+		}
+		a.rowsFor, a.rowsWidth = a.Value, in.W
+		return
+	}
 	start, w, lastSpace := 0, 0.0, -1
 	for i := 0; i <= len(a.runes); i++ {
 		if i == len(a.runes) || a.runes[i] == '\n' {
@@ -246,7 +304,7 @@ func (a *TextArea) indexAt(x *Ctx, p Point) int {
 	in := a.inner()
 	row := int(math.Floor((p.Y - in.Y + a.offset) / a.lineH(x)))
 	row = clampInt(row, 0, len(a.rows)-1)
-	return a.indexAtX(x, row, p.X-in.X)
+	return a.indexAtX(x, row, p.X-in.X+a.hoff)
 }
 
 func (a *TextArea) scrollToCaret(x *Ctx) {
@@ -260,6 +318,17 @@ func (a *TextArea) scrollToCaret(x *Ctx) {
 		a.offset = y
 	} else if y+lh > a.offset+in.H {
 		a.offset = y + lh - in.H
+	}
+	if a.NoWrap {
+		cx := a.xOf(x, a.rowOf(a.caret), a.caret)
+		if cx < a.hoff {
+			a.hoff = math.Max(0, cx-20)
+		} else if cx > a.hoff+in.W-4 {
+			a.hoff = cx - in.W + 24
+		}
+	}
+	if a.OnScroll != nil {
+		a.OnScroll()
 	}
 }
 
@@ -295,16 +364,50 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	r := a.Bounds
 	focused := x.Focused(a)
 	border := t.Border
-	if focused {
-		border = t.Accent
-		c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, a.radius()+2, Mix(t.Accent, 0.13, Transparent))
-	}
-	c.FillRoundRect(r, a.radius(), t.Input)
-	c.StrokeRoundRect(r, a.radius(), 1, border)
 	f := a.font(x)
 	lh := a.lineH(x)
 	in := a.inner()
+	switch {
+	case a.Flat:
+		c.FillRect(r, t.Panel2)
+		if focused {
+			c.StrokeRoundRect(r.Inset(Insets{1, 1, 1, 1}), 0, 2, t.Accent)
+		}
+	default:
+		if focused {
+			border = t.Accent
+			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, a.radius()+2, Mix(t.Accent, 0.13, Transparent))
+		}
+		c.FillRoundRect(r, a.radius(), t.Input)
+		c.StrokeRoundRect(r, a.radius(), 1, border)
+	}
+	if a.Gutter {
+		g := Rect{r.X, r.Y, gutterW, r.H}
+		c.FillRect(g, t.Panel)
+		c.FillRect(Rect{g.Right() - 1, r.Y, 1, r.H}, t.Line)
+		c.PushClip(g)
+		first := int(a.offset / lh)
+		n := 0
+		for row := 0; row < first && row < len(a.rows); row++ {
+			if row == 0 || a.rows[row-1].end < len(a.runes) && a.runes[a.rows[row-1].end] == '\n' {
+				n++
+			}
+		}
+		for row := first; row < len(a.rows); row++ {
+			y := in.Y + float64(row)*lh - a.offset
+			if y > r.Bottom() {
+				break
+			}
+			if row == 0 || a.rows[row-1].end < len(a.runes) && a.runes[a.rows[row-1].end] == '\n' {
+				n++
+				num := strconv.Itoa(n)
+				c.Text(f, t.Faint, g.Right()-10-x.Measure(f, num).W, y, num)
+			}
+		}
+		c.PopClip()
+	}
 	c.PushClip(Rect{in.X - 2, r.Y + 1, in.W + 4, r.H - 2})
+	ox := in.X - a.hoff
 	if len(a.runes) == 0 && a.Placeholder != "" {
 		c.Text(f, t.Faint, in.X, in.Y, a.Placeholder)
 	}
@@ -327,23 +430,38 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 				x1 += 5 // the selected line break
 			}
 			if x1 > x0 {
-				c.FillRect(Rect{in.X + x0, y, x1 - x0, lh}, Mix(t.Accent, 0.35, Transparent))
+				c.FillRect(Rect{ox + x0, y, x1 - x0, lh}, Mix(t.Accent, 0.35, Transparent))
 			}
 		}
 		line := strings.ReplaceAll(string(a.runes[rw.start:rw.end]), "\t", "    ")
 		if line != "" {
-			c.Text(f, col, in.X, y, line)
+			c.Text(f, col, ox, y, line)
 		}
 	}
 	if focused && !a.blink && !a.ReadOnly && len(a.rows) > 0 {
 		row := a.rowOf(a.caret)
-		cx := in.X + a.xOf(x, row, a.caret)
+		cx := ox + a.xOf(x, row, a.caret)
 		c.FillRect(Rect{math.Round(cx), in.Y + float64(row)*lh - a.offset, 1, lh}, t.Text)
 	}
 	c.PopClip()
 	if _, th, ok := a.barRects(x); ok {
 		c.FillRoundRect(th, 3, t.Border)
 	}
+	if _, th, ok := a.hbarRects(); ok {
+		c.FillRoundRect(th, 3, t.Border)
+	}
+}
+
+func (a *TextArea) hbarRects() (track, thumb Rect, ok bool) {
+	max := a.maxHOffset()
+	if max <= 0 {
+		return Rect{}, Rect{}, false
+	}
+	in := a.inner()
+	track = Rect{in.X, a.Bounds.Bottom() - 9, in.W, 6}
+	w := math.Max(20, track.W*track.W/(track.W+max))
+	thumb = Rect{track.X + (track.W-w)*a.hoff/max, track.Y, w, 6}
+	return track, thumb, true
 }
 
 func (a *TextArea) restartBlink(x *Ctx) {
@@ -447,7 +565,14 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseWheel:
-		a.offset = clamp(a.offset-e.Wheel*3*a.lineH(x), 0, a.maxOffset(x))
+		if a.NoWrap && e.Shift() {
+			a.hoff = clamp(a.hoff-e.Wheel*3*a.lineH(x)*2, 0, a.maxHOffset())
+		} else {
+			a.offset = clamp(a.offset-e.Wheel*3*a.lineH(x), 0, a.maxOffset(x))
+		}
+		if a.OnScroll != nil {
+			a.OnScroll()
+		}
 		return true
 	case MouseDown:
 		if e.Button != ButtonLeft {
@@ -506,6 +631,9 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 		}
 		return false
 	case KeyDown:
+		if a.KeyHook != nil && a.KeyHook(x, e) {
+			return true
+		}
 		keep := a.keepGoal
 		a.keepGoal = false
 		handled := a.key(x, e, keep)

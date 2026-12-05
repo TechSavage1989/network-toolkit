@@ -97,10 +97,6 @@ func (e *env) openJob(id string) {
 // the web tests and the transfer protocols are one page each.
 func pageOf(page string) string {
 	switch page {
-	case "quick", "ping", "trace", "dns", "tcp", "monitor", "identify":
-		return "ping"
-	case "http", "tls":
-		return "http"
 	case "sftp", "ftp", "tftp", "sshbrowser":
 		return "sftp"
 	case "hosts":
@@ -114,6 +110,12 @@ var pageRequest = map[string]string{}
 
 // navigate is index.html's navigate(page).
 func (e *env) navigate(page string) {
+	switch page {
+	case "quick", "ping", "trace", "dns", "tcp", "monitor", "identify":
+		e.app.State.Set("targetTest", page)
+	case "http", "tls":
+		e.app.State.Set("webTest", page)
+	}
 	id := pageOf(page)
 	if id != page {
 		pageRequest[id] = page

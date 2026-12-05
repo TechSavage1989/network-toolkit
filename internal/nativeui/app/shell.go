@@ -54,9 +54,41 @@ type Page struct {
 	Footer bool
 	// Padding overrides the content padding (nil: 26/38/30/38, or 8/10 when FullBleed).
 	Padding *nativeui.Insets
+	// Leave runs when another page replaces this one (Wi-Fi clears a
+	// revealed key there).
+	Leave func(s *Shell)
 }
 
 var pages = map[string]Page{}
+
+// NavGroup's entries that stand for several pages (navGroupOf in
+// web/index.html): Test a target is lit for every target test, and opens
+// the last one used. Pages call SetNavMember and SetNavOpen from init.
+var (
+	navMembers = map[string]string{}
+	navOpen    = map[string]func() string{}
+)
+
+// SetNavMember lights the sidebar entry navID while page is shown.
+func SetNavMember(page, navID string) { navMembers[page] = navID }
+
+// SetNavOpen makes the sidebar entry navID open the page fn returns.
+func SetNavOpen(navID string, fn func() string) { navOpen[navID] = fn }
+
+// active is the entry of the shown page or of a page grouped under it.
+func (b *navButton) active() bool {
+	return b.shell.Active == b.item.ID || navMembers[b.shell.Active] == b.item.ID
+}
+
+func (b *navButton) open() {
+	id := b.item.ID
+	if fn := navOpen[id]; fn != nil {
+		if p := fn(); p != "" {
+			id = p
+		}
+	}
+	b.shell.Show(id)
+}
 
 // Register adds a page. Each thread registers its own pages from an init
 // function in its own file, so threads never edit the same table.
@@ -209,6 +241,9 @@ func (s *Shell) sidebar() nativeui.Widget {
 // Show switches to page id. Unknown or unbuilt pages show a placeholder so
 // the shell is usable while the pages are written.
 func (s *Shell) Show(id string) {
+	if prev, ok := pages[s.Active]; ok && s.Active != id && prev.Leave != nil {
+		prev.Leave(s)
+	}
 	s.Active = id
 	p, ok := pages[id]
 	if !ok {
@@ -294,7 +329,7 @@ func (b *navButton) Layout(_ *nativeui.Ctx, r nativeui.Rect) { b.Bounds = r }
 func (b *navButton) Paint(x *nativeui.Ctx, c nativeui.Canvas) {
 	t := x.Theme
 	r := nativeui.Rect{X: b.Bounds.X, Y: b.Bounds.Y + 2, W: b.Bounds.W, H: b.Bounds.H - 4}
-	active := b.shell.Active == b.item.ID
+	active := b.active()
 	col, weight := t.Muted, nativeui.WeightNormal
 	switch {
 	case active:
@@ -318,12 +353,12 @@ func (b *navButton) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 		return true
 	case nativeui.MouseUp:
 		if e.Button == nativeui.ButtonLeft && b.Bounds.Contains(e.Pos) {
-			b.shell.Show(b.item.ID)
+			b.open()
 		}
 		return true
 	case nativeui.KeyDown:
 		if e.Key == nativeui.KeyEnter || e.Key == nativeui.KeySpace {
-			b.shell.Show(b.item.ID)
+			b.open()
 			return true
 		}
 	}
