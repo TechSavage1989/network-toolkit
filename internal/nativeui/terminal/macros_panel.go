@@ -45,7 +45,7 @@ func (t *underTab) Paint(x *ui.Ctx, c ui.Canvas) {
 		col = th.Text
 	}
 	ui.TextCentered(c, t.font(x), col, t.Bounds.X+t.PadH, ui.Rect{X: t.Bounds.X, Y: t.Bounds.Y, W: t.Bounds.W, H: t.Bounds.H - 2}, t.Text)
-	if x.Focused(t) {
+	if x.FocusVisible(t) {
 		ring(c, x, t.Bounds)
 	}
 }

@@ -603,7 +603,7 @@ func (b *fieldButton) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.FillRect(b.Bounds, x.Theme.AccentBg)
 	}
 	b.Box.Paint(x, c)
-	if x.Focused(b) {
+	if x.FocusVisible(b) {
 		c.StrokeRoundRect(b.Bounds, 3, 2, x.Theme.Accent)
 	}
 }
@@ -1095,7 +1095,7 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		tx := r.X + (track-w)*t.hx/mh
 		c.FillRoundRect(ui.Rect{X: tx, Y: r.Bottom() - 7, W: w, H: 6}, 3, th.Border)
 	}
-	if x.Focused(t) {
+	if x.FocusVisible(t) {
 		c.StrokeRoundRect(r.Inset(ui.Uniform(1)), 0, 2, th.Accent)
 	}
 	c.PopClip()

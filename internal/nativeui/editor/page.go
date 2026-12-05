@@ -38,7 +38,10 @@ type Editor struct {
 	tabs     *ui.TabStrip
 	view     *View
 	empty    *ui.Box
-	body     *ui.Box
+	body     *ui.Box // the document area: tabs, the text or the empty state
+	sidebar  *edSidebar
+	docMap   *docMap
+	work     *ui.Box // .nt-editor-workspace: the sidebar, the document area and the map
 	message  *ui.Label
 	position *ui.Label
 	size     *ui.Label
@@ -51,11 +54,15 @@ type Editor struct {
 	prefs        PrefStore
 	customColors map[string]string
 	syntaxWin    syntaxWindow
-	reading      bool // applying editorPreferences: nothing is written back
+	reading      bool    // applying editorPreferences: nothing is written back
+	mapOn        bool    // editorPreferences.documentMap
+	mapWidth     float64 // editorPreferences.documentMapWidth (0: the default)
 
 	// find is the Find window, its Search results panel, marks and bookmarks.
 	find *finder
-	main *ui.Box
+	// tools is the Text tools menu, the running tool and its bar.
+	tools toolsState
+	main  *ui.Box
 
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
@@ -72,6 +79,7 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.Label = "Network Toolkit text editor"
 	e.buildToolbar()
 	e.buildOptions()
+	e.buildToolBar()
 	e.tabs = e.newTabs()
 	e.view = NewView()
 	e.view.Message = e.setMessage
@@ -85,7 +93,11 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.view.Syntax = e.syntaxSpans
 	e.view.Colors = e.colors
 	e.empty = e.emptyState()
-	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.sidebar = newSidebar(e)
+	e.docMap = newDocMap(e)
+	e.work = &ui.Box{Node: ui.Node{Grow: 1, Shrink: true}, Axis: ui.AxisRow, Align: ui.AlignStretch}
+	e.placeWorkspace()
 	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
 	e.message.Grow = 1
 	e.message.Shrink = true
@@ -95,14 +107,24 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	status.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(6, 12), Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}
-	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.body, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.tools.wrap, e.work, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.main.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8}
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
 	}
 	// The Find window floats over the editor: a child painted last.
 	e.Children = []ui.Widget{e.main, e.find.win}
 	e.refresh()
 	return e
+}
+
+// placeWorkspace orders the workspace for the sidebar's dock.
+func (e *Editor) placeWorkspace() {
+	e.docMap.Hidden, e.docMap.resize.Hidden = !e.mapOn, !e.mapOn
+	if e.sidebar.prefs.Dock == "right" {
+		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap, e.sidebar}
+	} else {
+		e.work.Children = []ui.Widget{e.sidebar, e.body, e.docMap.resize, e.docMap}
+	}
 }
 
 func (e *Editor) buildToolbar() {
@@ -130,7 +152,7 @@ func (e *Editor) buildToolbar() {
 		b("replace", "replace", "Replace", "Replace", "Open the Find window on Replace (Ctrl+H)", func() { e.find.toggle("replace") }),
 		b("goto", "goto", "Go to line", "Go to line", "Go to line (Ctrl+G)", e.GoToLine),
 		b("sendTerminal", "sendTerminal", "Send to terminal", "Send to terminal", "Send to terminal: the selection or the whole document (Ctrl+Shift+Enter)", e.notYet("Send to terminal")),
-		b("tools", "tools", "Text tools", "Tools", "Text tools: lines, encode and decode, format", e.notYet("Text tools")),
+		b("tools", "tools", "Text tools", "Tools", "Text tools: lines, encode and decode, format", e.openTools),
 		more,
 		b("close", "close", "Close text editor", "Close editor", "Close the text editor", e.CloseAll),
 	}
@@ -272,10 +294,14 @@ func (e *Editor) setMessage(text string, bad bool) {
 // refresh updates the tabs, buttons, options and status bar from the state.
 func (e *Editor) refresh() {
 	d := e.active
+	e.checkOffer()
 	e.view.Doc = d
 	e.view.Hidden = d == nil
 	e.tabs.Hidden = len(e.docs) == 0
 	e.empty.Hidden = len(e.docs) != 0
+	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.prefs.Collapsed {
+		e.sidebar.docs.render()
+	}
 	for _, id := range []string{"save", "saveAs", "reload", "undo", "redo", "goto", "find", "replace", "sendTerminal", "tools", "compare", "split"} {
 		if b := e.buttons[id]; b != nil {
 			b.Disabled = d == nil || d.Loading
@@ -680,6 +706,9 @@ func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 	if ev.Kind != ui.KeyDown || !ev.Ctrl() || ev.Alt() {
 		return false
 	}
+	if e.toolShortcut(ev) {
+		return true
+	}
 	switch ev.Key {
 	case 'N':
 		e.New()
@@ -776,21 +805,35 @@ func (e *Editor) openTabMenu(x *ui.Ctx, d *Document, at ui.Point) {
 // the editing commands).
 func (e *Editor) openContextMenu(x *ui.Ctx, at ui.Point) {
 	v := e.view
-	sel := v.HasSelection()
-	ro := e.active == nil || e.active.Binary
-	items := []ui.MenuItem{
-		{Text: "Undo", Hint: "Ctrl+Z", Action: func() { e.history(false) }, Disabled: ro || !e.active.CanUndo()},
-		{Text: "Redo", Hint: "Ctrl+Y", Action: func() { e.history(true) }, Disabled: ro || !e.active.CanRedo()},
-		{Divider: true},
-		{Text: "Cut", Hint: "Ctrl+X", Action: func() { v.Copy(x, true) }, Disabled: ro || !sel},
-		{Text: "Copy", Hint: "Ctrl+C", Action: func() { v.Copy(x, false) }, Disabled: !sel},
-		{Text: "Paste", Hint: "Ctrl+V", Action: func() { v.Paste(x) }, Disabled: ro},
-		{Text: "Delete", Hint: "Del", Action: func() { v.Insert(x, "") }, Disabled: ro || !sel},
-		{Divider: true},
-		{Text: "Select all", Hint: "Ctrl+A", Action: func() { v.SelectAll(x) }},
-		{Text: "Go to line…", Hint: "Ctrl+G", Action: e.GoToLine},
+	d := e.active
+	if d == nil {
+		return
 	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 200)
+	sel := v.HasSelection()
+	editable := !d.Binary && !d.Loading && !d.locked
+	send := "Send document to terminal…"
+	if sel {
+		send = "Send selection to terminal…"
+	}
+	// The page's right-click menu (editor-context-menu.js items()).
+	items := []cascadeItem{
+		{Label: "Undo", Icon: "undo", Shortcut: "Ctrl+Z", Action: func() { e.history(false) }, Disabled: !editable || !d.CanUndo()},
+		{Label: "Redo", Icon: "redo", Shortcut: "Ctrl+Y", Action: func() { e.history(true) }, Disabled: !editable || !d.CanRedo()},
+		{Divider: true},
+		{Label: "Cut", Icon: "cut", Shortcut: "Ctrl+X", Action: func() { v.Copy(x, true) }, Disabled: !editable || !sel},
+		{Label: "Copy", Icon: "copy", Shortcut: "Ctrl+C", Action: func() { v.Copy(x, false) }, Disabled: !sel},
+		{Label: "Paste", Icon: "clipboard", Shortcut: "Ctrl+V", Action: func() { v.Paste(x) }, Disabled: !editable},
+		{Label: "Select all", Icon: "selectAll", Shortcut: "Ctrl+A", Action: func() { v.SelectAll(x) }, Disabled: d.Units() == 0},
+		{Divider: true},
+		{Label: send, Icon: "sendTerminal", Shortcut: "Ctrl+Shift+Enter", Disabled: true},
+		{Divider: true},
+		{Label: "Find", Icon: "search", Shortcut: "Ctrl+F", Action: func() { e.find.toggle("find") }},
+		{Label: "Replace", Icon: "search", Shortcut: "Ctrl+H", Action: func() { e.find.toggle("replace") }, Disabled: !editable},
+		{Label: "Go to line", Icon: "goto", Shortcut: "Ctrl+G", Action: e.GoToLine},
+		{Divider: true},
+	}
+	items = append(items, e.toolItems()...)
+	openCascade(x, at, items, "Text Editor actions", false, 0, func() { e.view.focus(x) })
 }
 
 // openMore is the More menu (the page's details.nt-editor-more).
@@ -801,6 +844,11 @@ func (e *Editor) openMore() {
 	}
 	b := e.buttons["more"]
 	items := []ui.MenuItem{
+		{Text: "Document map", Checked: e.mapOn, Action: func() { e.setDocumentMap(!e.mapOn) }},
+		{Text: "Document list", Checked: e.sidebar.shown["documents"], Action: func() { e.setSidebarPanel("documents", !e.sidebar.shown["documents"]) }},
+		{Text: "Connections", Checked: e.sidebar.shown["connections"], Action: func() { e.setSidebarPanel("connections", !e.sidebar.shown["connections"]) }},
+		{Text: "Files", Checked: e.sidebar.shown["files"], Action: func() { e.setSidebarPanel("files", !e.sidebar.shown["files"]) }},
+		{Divider: true},
 		{Text: "Toolbar buttons: icons", Checked: !e.labels, Action: func() { e.setLabels(false) }},
 		{Text: "Toolbar buttons: text", Checked: e.labels, Action: func() { e.setLabels(true) }},
 		{Divider: true},

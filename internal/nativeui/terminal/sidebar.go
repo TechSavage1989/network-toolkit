@@ -223,11 +223,11 @@ func newSidebar(w *Workspace) *sidebar {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
 	}
 	s.tab = w.store().String("terminalSidebarTab", "saved")
-	if s.tab != "saved" && s.tab != "recent" && s.tab != "macros" {
+	if s.tab != "saved" && s.tab != "recent" && s.tab != "macros" && s.tab != "files" {
 		s.tab = "saved"
 	}
 	tabs := &ui.Box{Axis: ui.AxisColumn, Gap: 3, Align: ui.AlignStretch}
-	for _, t := range [][3]string{{"saved", "Saved", "bookmark"}, {"recent", "Recent", "clock"}, {"macros", "Macros", "play"}} {
+	for _, t := range [][3]string{{"saved", "Saved", "bookmark"}, {"recent", "Recent", "clock"}, {"macros", "Macros", "play"}, {"files", "SFTP", "folder"}} {
 		id := t[0]
 		b := &railTab{id: id, text: t[1], icon: t[2], s: s}
 		b.Focusable, b.Cursor, b.Label = true, ui.CursorHand, t[1]
@@ -260,12 +260,12 @@ func newSidebar(w *Workspace) *sidebar {
 	s.confirm = newCheck("", w.store().Bool("terminalSessionConfirmDelete", true), func(v bool) {
 		_ = w.store().Set("terminalSessionConfirmDelete", v)
 	})
-	pm := newBtn("Password manager", "lock", kindGhost, nil)
+	pm := newBtn("Password manager", "lock", kindGhost, w.openPasswordManager)
 	pm.Font, pm.PadV, pm.PadH, pm.H = 10, 3, 6, 26
-	pm.Disabled = true
-	hk := newBtn("SSH host keys", "shield", kindGhost, nil)
+	pm.Tooltip = "Saved passwords and keys for SSH, SFTP and FTP"
+	hk := newBtn("SSH host keys", "shield", kindGhost, w.showKnownHosts)
 	hk.Font, hk.PadV, hk.PadH, hk.H = 10, 3, 6, 26
-	hk.Disabled = true
+	hk.Tooltip = "Manage saved SSH host keys"
 	pmRow, hkRow := ui.HBox(0, pm), ui.HBox(0, hk)
 	confirmText := ui.Text("Confirm before removing Saved or Recent entries", 10, ui.WeightNormal, ui.ToneMuted)
 	confirmText.Wrap = true
@@ -307,8 +307,28 @@ func (s *sidebar) open(id string) {
 	s.sync()
 }
 
+// show opens a tab (activateTab: never closes it).
+func (s *sidebar) show(id string) {
+	if id == "files" && !s.w.files.available() {
+		return
+	}
+	s.tab = id
+	_ = s.w.store().Set("terminalSidebarTab", id)
+	_ = s.w.store().Set("terminalSidebarCollapsed", false)
+	s.sig = ""
+	s.sync()
+}
+
 func (s *sidebar) sync() {
 	collapsed := s.w.store().Bool("terminalSidebarCollapsed", false)
+	// SFTP is offered only for a connected SSH terminal; without one the
+	// sidebar shows Saved (activeTab).
+	files := s.w.files != nil && s.w.files.available()
+	s.railBtn["files"].Hidden = !files
+	if s.tab == "files" && !files {
+		s.tab = "saved"
+		_ = s.w.store().Set("terminalSidebarTab", "saved")
+	}
 	s.content.Hidden = collapsed
 	if collapsed {
 		s.FixedW = 45
@@ -316,7 +336,7 @@ func (s *sidebar) sync() {
 		s.FixedW = float64(clamp(s.w.store().Int("terminalSidebarWidth", 300), 220, 640))
 	}
 	s.w.divider.Hidden = collapsed
-	titles := map[string]string{"saved": "Saved", "recent": "Recent", "macros": "Macros"}
+	titles := map[string]string{"saved": "Saved", "recent": "Recent", "macros": "Macros", "files": "SFTP"}
 	s.heading.Text = titles[s.tab]
 	if m := s.w.mac; s.tab == "macros" && m != nil && m.panel != nil {
 		s.content.Children = []ui.Widget{s.normal[0], m.panel}
@@ -325,6 +345,11 @@ func (s *sidebar) sync() {
 				m.refresh(true)
 			}
 			m.render()
+		}
+	} else if s.tab == "files" {
+		s.content.Children = []ui.Widget{s.normal[0], s.w.files.panel}
+		if !collapsed {
+			s.w.files.render()
 		}
 	} else {
 		s.content.Children = s.normal
@@ -342,8 +367,8 @@ func (s *sidebar) sync() {
 		return
 	}
 	s.sig = sig
-	s.searchBox.Hidden = s.tab == "macros"
-	s.section.Hidden = s.tab == "macros"
+	s.searchBox.Hidden = s.tab == "macros" || s.tab == "files"
+	s.section.Hidden = s.tab == "macros" || s.tab == "files"
 	var rows []ui.Widget
 	count := 0
 	for _, p := range items {
@@ -395,7 +420,7 @@ func (r *railTab) Paint(x *ui.Ctx, c ui.Canvas) {
 	f := t.SansFont(9, ui.WeightNormal)
 	tw := c.MeasureText(f, r.text).W
 	c.Text(f, fg, b.X+(b.W-tw)/2, b.Y+38.6+(10.8-ui.LineHeight(f))/2, r.text)
-	if x.Focused(r) {
+	if x.FocusVisible(r) {
 		ring(c, x, b)
 	}
 }
@@ -508,7 +533,7 @@ func (r *libRow) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		ui.Icon(c, "close", ui.Rect{X: r.delR.X + 5, Y: r.delR.Y + 5, W: 16, H: 16}, col)
 	}
-	if x.Focused(r) {
+	if x.FocusVisible(r) {
 		ring(c, x, b)
 	}
 }

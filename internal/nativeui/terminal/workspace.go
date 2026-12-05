@@ -76,7 +76,12 @@ type Workspace struct {
 	divider       *ui.Fixed
 	connectOpen   bool
 	mac           *macroUI
-	pasteStarts   map[string]*pasteStart
+	files         *sftpUI
+	cform         *connectForm
+	credHooked    bool
+	// revisions are the engine's ownership revisions (terminalSessionRevision).
+	revisions   map[string]uint64
+	pasteStarts map[string]*pasteStart
 }
 
 func init() {
@@ -107,6 +112,9 @@ func NewWorkspace(s *app.Shell) *Workspace {
 	w.sync()
 	w.mac.render()
 	w.mac.refresh(false)
+	if s.Engine != nil {
+		w.creds().Refresh(nil)
+	}
 	return w
 }
 
@@ -150,6 +158,7 @@ func (w *Workspace) build() {
 	w.composerT.Tooltip = "Show or hide the command bar. Press again to hide it."
 	w.settingsT = newBtn("Settings", "settings", kindGhost, func() { w.toggleSettings() })
 	w.mac = newMacroUI(w)
+	w.files = newSFTPUI(w)
 	w.composer = w.mac.buildComposer()
 	w.mac.buildPanel()
 	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.mac.activity, w.composerT, w.settingsT)
@@ -207,7 +216,13 @@ func (w *Workspace) buildActions() *ui.Box {
 	recMore := add("reconnect-more", actionBtn("", "chevron", kindGhost, func() { w.reconnectMenu() }))
 	recMore.PadH, recMore.IconSize, recMore.Joined = 4, 13, true
 	recMore.Label = "More reconnect actions"
-	sftp := add("sftp", actionBtn("Open SFTP", "folder", kindGhost, nil))
+	// Open SFTP shows the File Transfer page on this terminal; until that
+	// page can, the button is the standalone Terminal's Browse SFTP.
+	sftp := add("sftp", actionBtn("Browse SFTP", "folder", kindGhost, func() { w.openSFTP() }))
+	sftp.Tooltip = "Browse SFTP files using this SSH connection"
+	if OpenSFTPTool != nil {
+		sftp.Text, sftp.Label, sftp.Tooltip = "Open SFTP", "Open SFTP", "Open the SFTP tool using this SSH connection"
+	}
 	ctrlc := add("ctrlc", actionBtn("Ctrl+C", "", kindGhost, func() { w.sendKey("\x03") }))
 	ctrld := add("ctrld", actionBtn("Ctrl+D", "", kindGhost, func() { w.sendKey("\x04") }))
 	ctrlz := add("ctrlz", actionBtn("Ctrl+Z", "", kindGhost, func() { w.sendKey("\x1a") }))
@@ -319,6 +334,7 @@ func (w *Workspace) withView(fn func(v *View)) {
 // apply is processTerminalBatch.
 func (w *Workspace) apply(b *Batch) {
 	w.feedErr = ""
+	w.noteOwners(b.View)
 	for _, info := range b.Sessions {
 		w.upsert(info)
 	}
@@ -432,6 +448,9 @@ func (w *Workspace) notifyStartup(s *session) {
 
 func (w *Workspace) drop(id string) {
 	delete(w.sessions, id)
+	if w.files != nil {
+		w.files.forget(id)
+	}
 	for i, v := range w.order {
 		if v == id {
 			w.order = append(w.order[:i], w.order[i+1:]...)
@@ -449,6 +468,20 @@ func (w *Workspace) drop(id string) {
 			w.showInPane(w.order[len(w.order)-1])
 		}
 	}
+}
+
+// openSFTP is the Active session bar's Open SFTP (the File Transfer page on
+// this terminal) or Browse SFTP (the sidebar's SFTP tab).
+func (w *Workspace) openSFTP() {
+	s := w.current()
+	if !sftpEligible(s) {
+		return
+	}
+	if OpenSFTPTool != nil {
+		OpenSFTPTool(w.shell, s.info.ID)
+		return
+	}
+	w.sidebar.show("files")
 }
 
 // send is enqueueTerminalInput.
@@ -801,7 +834,7 @@ func (w *Workspace) sync() {
 		case "reconnect", "reconnect-more":
 			b.Disabled = !has || live(s.info.State)
 		case "sftp":
-			b.Disabled = !has || s.info.Type != "ssh" || s.info.State != "connected"
+			b.Disabled = !has || !sftpEligible(s)
 		default:
 			b.Disabled = !has
 		}
@@ -1041,3 +1074,26 @@ func (w *Workspace) look() Look {
 	}
 	return l
 }
+
+// noteOwners keeps each session's ownership revision from the feed's view
+// state, as the page's terminalSessionRevision reads it.
+func (w *Workspace) noteOwners(raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	var v struct {
+		Owners map[string]struct {
+			Revision uint64 `json:"revision"`
+		} `json:"owners"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return
+	}
+	w.revisions = map[string]uint64{}
+	for id, o := range v.Owners {
+		w.revisions[id] = o.Revision
+	}
+}
+
+// revision is terminalSessionRevision(id): 0 until a session has moved.
+func (w *Workspace) revision(id string) uint64 { return w.revisions[id] }

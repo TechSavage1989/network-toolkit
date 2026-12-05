@@ -4,7 +4,8 @@ import "testing"
 
 // The Password manager form's gauge (vaultStrength in
 // web/assets/credential-manager.js) ports this estimate; the same vectors are
-// in scripts/connection-credentials.test.cjs. Keep both lists equal.
+// in scripts/connection-credentials.test.cjs and the native Password
+// manager's port (internal/nativeui/credentials). Keep the lists equal.
 func TestVaultStrengthVectors(t *testing.T) {
 	for _, v := range []struct{ password, label string }{
 		{"", "Enter a password"}, {"password", "Very weak"}, {"Password1!", "Very weak"}, {"abcdefgh", "Very weak"},

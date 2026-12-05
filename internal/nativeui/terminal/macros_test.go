@@ -91,12 +91,20 @@ func (f *fakeAutomation) serve(w http.ResponseWriter, r *http.Request) {
 // work the requests post back to the window.
 func macroWorkspace(t *testing.T, f *fakeAutomation) (*Workspace, *ui.UI, func()) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	return engineWorkspace(t, http.HandlerFunc(f.serve))
+}
+
+// engineWorkspace is testWorkspace with two connected SSH terminals talking
+// to a fake engine; settle runs the work the requests post back.
+func engineWorkspace(t *testing.T, h http.Handler) (*Workspace, *ui.UI, func()) {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	w, u := testWorkspace(t)
 	queue := make(chan func(), 64)
 	w.shell.SetPost(func(fn func()) { queue <- fn })
 	w.api.E = engine.New(srv.URL, "token")
+	w.shell.Engine = w.api.E
 	settle := func() {
 		t.Helper()
 		idle := time.NewTimer(150 * time.Millisecond)

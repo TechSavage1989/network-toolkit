@@ -155,7 +155,7 @@ func (p *transferPage) show() {
 		}
 	}
 	client := mode == "client" && p.proto != "tftp"
-	p.resetB.Hidden = !client
+	p.resetB.Hidden = mode != "client"
 	var w ui.Widget
 	if client {
 		k := "ssh"
@@ -182,6 +182,33 @@ func (p *transferPage) show() {
 	p.slot.Children = []ui.Widget{w}
 }
 
+// OpenSFTPSession is useTerminalSession(id) followed by the move to the
+// SFTP client: the Terminal's Open SFTP and Expand browse a connected SSH
+// session's files here. Typed secrets are cleared first.
+func OpenSFTPSession(s *Shell, sessionID string) {
+	if s == nil || sessionID == "" || len(sessionID) > 128 {
+		return
+	}
+	s.Show("sftp")
+	p, _ := s.built["sftp"].(*transferPage)
+	if p == nil {
+		return
+	}
+	p.setProtocol("sftp")
+	p.setMode("client")
+	c := p.clients["ssh"]
+	if c == nil {
+		return
+	}
+	if c.sessionID != sessionID {
+		c.remote.entries = nil
+	}
+	c.invalidate(true)
+	c.cfg.password, c.cfg.passphrase = "", ""
+	c.autoSession = sessionID
+	c.refreshSessions()
+}
+
 // buildServer is replaced by the server and TFTP client pages.
 var transferServerBuilder func(p *transferPage, proto, mode string) ui.Widget
 
@@ -194,6 +221,12 @@ func (p *transferPage) buildServer(proto, mode string) ui.Widget {
 
 // resetLayout is resetLayout(): the default sidebar and activity sizes.
 func (p *transferPage) resetLayout() {
+	if p.proto == "tftp" {
+		if c, ok := p.servers["tftp:client"].(*tftpClient); ok {
+			c.setPrefs(clientLayout{Width: 300, Side: "left", Tab: "settings"})
+		}
+		return
+	}
 	k := "ssh"
 	if p.proto == "ftp" {
 		k = "ftp"
@@ -562,7 +595,7 @@ func (d *dragBar) Layout(_ *ui.Ctx, r ui.Rect) {
 }
 func (d *dragBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	col := x.Theme.Line
-	if d.dragging || x.Hovered(d) || x.Focused(d) {
+	if d.dragging || x.Hovered(d) || x.FocusVisible(d) {
 		col = x.Theme.Accent
 	}
 	r := d.Bounds

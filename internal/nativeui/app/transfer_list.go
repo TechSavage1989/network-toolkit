@@ -26,6 +26,35 @@ type fileList struct {
 	OnKey    func(k ui.Key, ctrl bool) bool
 	OnSelect func()
 	empty    string
+	// Actions (the shared files table's Actions column): the buttons of a
+	// row and what a press does. NameOpens opens a row with one click on its
+	// name, as the page's name buttons do.
+	Actions   func(e rbEntry) []string
+	OnAction  func(e rbEntry, action string)
+	NameOpens bool
+	pressed   string
+}
+
+const fileActionsW = 350
+
+func (l *fileList) actionW() float64 {
+	if l.Actions == nil {
+		return 0
+	}
+	return fileActionsW
+}
+
+// actionRects lays out a row's buttons in the Actions cell.
+func (l *fileList) actionRects(measure func(ui.Font, string) ui.Size, th ui.Theme, cell ui.Rect, labels []string) []ui.Rect {
+	f := th.SansFont(11, ui.WeightMedium)
+	out := make([]ui.Rect, len(labels))
+	px := cell.X + 6
+	for i, t := range labels {
+		w := measure(f, t).W + 16
+		out[i] = ui.Rect{X: px, Y: cell.Y + 2, W: w, H: fileRowH - 4}
+		px += w + 6
+	}
+	return out
 }
 
 const (
@@ -43,6 +72,9 @@ func (l *fileList) Layout(_ *ui.Ctx, r ui.Rect) {
 
 func (l *fileList) rows() []rbEntry { return l.pane.visible() }
 func (l *fileList) contentW() float64 {
+	if l.Actions != nil {
+		return math.Max(330+fileActionsW, l.Bounds.W-8)
+	}
 	return math.Max(fileMinW, l.Bounds.W-8)
 }
 func (l *fileList) maxHX() float64 { return math.Max(0, l.contentW()-(l.Bounds.W-8)) }
@@ -58,9 +90,10 @@ func (l *fileList) maxOffset() float64 {
 }
 
 // widths: Name takes the rest; Size 80, Modified 190 (the page's columns).
-func (l *fileList) widths() [3]float64 {
+func (l *fileList) widths() [4]float64 {
 	w := l.contentW()
-	return [3]float64{math.Max(160, w-80-190), 80, 190}
+	a := l.actionW()
+	return [4]float64{math.Max(160, w-80-190-a), 80, 190, a}
 }
 
 func (l *fileList) reveal(i int) {
@@ -100,6 +133,10 @@ func (l *fileList) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.FillRect(ui.Rect{X: px, Y: r.Y + 5, W: 1, H: fileHeadH - 10}, th.Line)
 		}
 		px += ws[i]
+	}
+	if ws[3] > 0 {
+		c.FillRect(ui.Rect{X: px, Y: r.Y + 5, W: 1, H: fileHeadH - 10}, th.Line)
+		ui.TextCentered(c, hf, th.Muted, px+8, ui.Rect{X: px, Y: r.Y, W: ws[3], H: fileHeadH}, "Actions")
 	}
 	body := ui.Rect{X: r.X, Y: r.Y + fileHeadH, W: r.W - 8, H: l.bodyH()}
 	rows := l.rows()
@@ -156,6 +193,25 @@ func (l *fileList) Paint(x *ui.Ctx, c ui.Canvas) {
 		c.PushClip(cell)
 		ui.TextCentered(c, f, th.Text, cx+8, cell, ellipsize(c, f, rbWhen(e.Modified), ws[2]-12))
 		c.PopClip()
+		cx += ws[2]
+		if ws[3] > 0 {
+			cell = ui.Rect{X: cx, Y: y, W: ws[3], H: fileRowH}
+			labels := l.Actions(e)
+			af := th.SansFont(11, ui.WeightMedium)
+			c.PushClip(cell)
+			for j, br := range l.actionRects(c.MeasureText, th, cell, labels) {
+				hot := x.Hovered(l) && br.Contains(x.Pointer())
+				bg := th.Panel
+				if hot {
+					bg = th.Panel2
+				}
+				c.FillRoundRect(br, 6, bg)
+				c.StrokeRoundRect(br, 6, 1, th.Border)
+				tw := c.MeasureText(af, labels[j]).W
+				ui.TextCentered(c, af, th.Text, br.X+(br.W-tw)/2, br, labels[j])
+			}
+			c.PopClip()
+		}
 	}
 	c.PopClip()
 	if mo := l.maxOffset(); mo > 0 {
@@ -170,7 +226,7 @@ func (l *fileList) Paint(x *ui.Ctx, c ui.Canvas) {
 		tx := r.X + (track-w)*l.hx/mh
 		c.FillRoundRect(ui.Rect{X: tx, Y: r.Bottom() - 7, W: w, H: 6}, 3, th.Border)
 	}
-	if x.Focused(l) {
+	if x.FocusVisible(l) {
 		c.StrokeRoundRect(r.Inset(ui.Uniform(1)), 0, 2, th.Accent)
 	}
 	c.PopClip()
@@ -299,7 +355,27 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 			}
 			return true
 		}
+		ws := l.widths()
+		if ws[3] > 0 && e.Button == ui.ButtonLeft {
+			cell := ui.Rect{X: l.Bounds.X - l.hx + ws[0] + ws[1] + ws[2], Y: l.Bounds.Y + fileHeadH + float64(i)*fileRowH - l.offset, W: ws[3], H: fileRowH}
+			labels := l.Actions(rows[i])
+			for j, br := range l.actionRects(x.Measure, x.Theme, cell, labels) {
+				if br.Contains(e.Pos) {
+					l.selectRow(i, false, false)
+					if l.OnAction != nil {
+						l.OnAction(rows[i], labels[j])
+					}
+					x.Invalidate()
+					return true
+				}
+			}
+		}
 		l.selectRow(i, e.Ctrl(), e.Shift())
+		if l.NameOpens && e.Button == ui.ButtonLeft && !e.Ctrl() && !e.Shift() && e.Pos.X < l.Bounds.X-l.hx+ws[0] && l.OnOpen != nil {
+			l.OnOpen(rows[i])
+			x.Invalidate()
+			return true
+		}
 		if e.Clicks >= 2 && l.OnOpen != nil {
 			l.OnOpen(rows[i])
 		}

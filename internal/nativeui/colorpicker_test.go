@@ -262,3 +262,30 @@ func TestFontStretchNarrowsText(t *testing.T) {
 		t.Fatal("stretch is not part of the font")
 	}
 }
+
+func TestPasswordFieldKeepsNoCopies(t *testing.T) {
+	f := NewTextField("", nil)
+	f.Password = true
+	u, h := newTestUI(VBox(0, f))
+	u.Layout()
+	u.SetFocus(f)
+	for _, r := range "s3cret" {
+		u.Dispatch(&Event{Kind: Char, Rune: r})
+	}
+	h.clip = ""
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyA, Mods: ModCtrl})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyC, Mods: ModCtrl})
+	if h.clip != "" || len(f.undo) != 0 {
+		t.Fatal("a password was copied or kept in the undo history")
+	}
+	plain := NewTextField("", nil)
+	u2, _ := newTestUI(VBox(0, plain))
+	u2.Layout()
+	u2.SetFocus(plain)
+	u2.Dispatch(&Event{Kind: Char, Rune: 'a'})
+	plain.SetValue("")
+	u2.Dispatch(&Event{Kind: KeyDown, Key: KeyZ, Mods: ModCtrl})
+	if plain.Value != "" {
+		t.Fatal("Ctrl+Z brought back text that SetValue replaced")
+	}
+}

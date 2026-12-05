@@ -249,7 +249,7 @@ func (c *chip) Paint(x *ui.Ctx, cv ui.Canvas) {
 	if c.item.width > 0 {
 		paintUnderline(cv, r.X+2, r.Right()-2, r.Bottom(), c.item.style, c.item.width, c.item.color)
 	}
-	if x.Focused(c) {
+	if x.FocusVisible(c) {
 		ring(cv, x, r)
 	}
 }

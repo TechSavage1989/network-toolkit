@@ -61,10 +61,13 @@ func NewTextField(placeholder string, onChange func(string)) *TextField {
 }
 
 // SetValue replaces the text without calling OnChange.
+// It also forgets the undo history, so text replaced or cleared this way
+// (a secret after use) cannot come back with Ctrl+Z.
 func (f *TextField) SetValue(s string) {
 	f.Value = s
 	f.runes = []rune(s)
 	f.caret, f.anchor = len(f.runes), len(f.runes)
+	f.undo, f.redo = nil, nil
 }
 
 func (f *TextField) sync() {
@@ -240,6 +243,11 @@ func (f *TextField) indexAt(x *Ctx, px float64) int {
 }
 
 func (f *TextField) push() {
+	if f.Password {
+		// A password field keeps no copies of what was typed.
+		f.undo, f.redo = nil, nil
+		return
+	}
 	f.undo = append(f.undo, fieldState{string(f.runes), f.caret, f.anchor})
 	if len(f.undo) > 100 {
 		f.undo = f.undo[1:]

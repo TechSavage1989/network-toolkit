@@ -64,6 +64,84 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 			write(w, map[string]any{"ok": true})
 		}
 	})
+	running := map[string]bool{}
+	status := func(p string) map[string]any {
+		st := map[string]any{"running": running[p], "protocol": p, "root": `C:\Shares\backups`, "bind": "192.0.2.10", "port": 2222, "access": "readwrite", "active": 0,
+			"transfers": []map[string]any{{"time": mod, "peer": "192.0.2.21", "operation": "Download", "file": "core-sw1.cfg", "bytes": 18234, "status": "Completed", "detail": "Transfer completed"},
+				{"time": mod, "peer": "192.0.2.22", "operation": "Upload", "file": "edge-sw4.cfg", "bytes": 0, "status": "Failed", "detail": "permission denied"}}}
+		if running[p] {
+			st["address"], st["fingerprint"] = "192.0.2.10:2222", "SHA256:serverserverserver"
+		}
+		return st
+	}
+	h.HandleFunc("/api/transfer/server", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			mu.Lock()
+			defer mu.Unlock()
+			write(w, status(r.URL.Query().Get("protocol")))
+			return
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		defer mu.Unlock()
+		posts = append(posts, body)
+		p, _ := body["protocol"].(string)
+		switch body["action"] {
+		case "start":
+			running[p] = true
+		case "stop":
+			running[p] = false
+		}
+		write(w, status(p))
+	})
+	h.HandleFunc("/api/transfer/files", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			if r.URL.Query().Get("preview") != "" {
+				write(w, map[string]any{"binary": false, "content": "hostname core-sw1\n"})
+				return
+			}
+			write(w, map[string]any{"root": `C:\Shares\backups`, "path": "", "parent": "", "entries": []map[string]any{
+				{"name": "firmware", "path": "firmware", "directory": true, "size": 0, "modified": mod},
+				{"name": "core-sw1.cfg", "path": "core-sw1.cfg", "directory": false, "size": 18234, "modified": mod},
+			}})
+			return
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		posts = append(posts, body)
+		mu.Unlock()
+		write(w, map[string]any{"ok": true, "message": "Folder created"})
+	})
+	h.HandleFunc("/api/system", func(w http.ResponseWriter, r *http.Request) {
+		write(w, map[string]any{"hostname": "lab-pc", "interfaces": []map[string]any{{"name": "Ethernet", "description": "Example Ethernet Adapter", "up": true, "addresses": []string{"192.0.2.10/24"}}}})
+	})
+	var job map[string]any
+	h.HandleFunc("/api/jobs", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodPost {
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			posts = append(posts, body)
+			job = map[string]any{"id": "job1", "tool": body["tool"], "target": body["target"], "options": body["options"], "status": "completed", "started": mod, "finished": mod,
+				"events": []map[string]any{{"time": mod, "level": "info", "message": "Requesting core-sw1.cfg from 192.0.2.30"}, {"time": mod, "level": "info", "message": "Transfer progress", "data": map[string]any{"type": "transfer-progress", "bytes": 18234, "totalBytes": 18234}}},
+				"result": map[string]any{"summary": "Downloaded core-sw1.cfg (18,234 bytes).", "data": map[string]any{"server": "192.0.2.30", "port": 69, "operation": "download", "remotePath": "core-sw1.cfg", "localPath": `C:\Users\operator\core-sw1.cfg`, "bytesTransferred": 18234, "negotiatedBlockSize": 1428, "elapsedMs": 412}}}
+			write(w, job)
+			return
+		}
+		if job == nil {
+			write(w, []any{})
+			return
+		}
+		write(w, []any{job})
+	})
+	h.HandleFunc("/api/jobs/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		write(w, job)
+	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv, func() []map[string]any { mu.Lock(); defer mu.Unlock(); return append([]map[string]any(nil), posts...) }

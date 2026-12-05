@@ -95,6 +95,13 @@ type Request struct {
 	Path      string  `json:"path,omitempty"`
 	Overwrite bool    `json:"overwrite,omitempty"`
 	Format    *Format `json:"format,omitempty"`
+	// Size is the columns of a Document Map sample (action map).
+	Size int64 `json:"size,omitempty"`
+	// A text tool (editor_text_tools.go): its id and options, and the job
+	// of tool-status and tool-cancel.
+	Tool    string       `json:"tool,omitempty"`
+	Options *ToolOptions `json:"options,omitempty"`
+	Job     string       `json:"job,omitempty"`
 
 	// The Find window (editor_find.go): its search, the searched range, the
 	// position Find Next starts at, wrap-around, the kind of a background

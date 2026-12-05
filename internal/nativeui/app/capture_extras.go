@@ -475,7 +475,7 @@ func (m *detailMap) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	c.PopClip()
 	c.FillRect(ui.Rect{X: r.Right() - 1, Y: r.Y, W: 1, H: r.H}, x.Theme.Border)
-	if x.Focused(m) {
+	if x.FocusVisible(m) {
 		c.StrokeRoundRect(r, 0, 2, x.Theme.Accent)
 	}
 }
@@ -957,7 +957,7 @@ func (v *packetsView) buildDetailsArea(listCol, inspector ui.Widget) *detailsAre
 	h.Tooltip = "Drag to resize. Arrow keys resize; Home resets."
 	h.PaintFn = func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
 		col := x.Theme.Border
-		if a.dragging || x.Hovered(h) || x.Focused(h) {
+		if a.dragging || x.Hovered(h) || x.FocusVisible(h) {
 			col = x.Theme.Accent
 		}
 		if a.bottom {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"networktoolkit/internal/editorbuffer"
+	"networktoolkit/internal/texttools"
 )
 
 // fakeBackend answers the buffer route's actions with real editorbuffer
@@ -24,6 +25,8 @@ type fakeBackend struct {
 	jobs    map[string]*fakeJob
 	nextJob int
 	history map[string][]string
+	maps    int
+	tools   int
 }
 
 // fakeJob is a finished background search.
@@ -144,6 +147,29 @@ func (f *fakeBackend) Buffer(ctx context.Context, uid string, req Request, out a
 		d.path = path
 		d.imp.Format = format
 		return roundTrip(map[string]any{"metadata": s.MarkSaved(), "path": path}, out)
+	case "tool-start":
+		return f.toolStart(b, req, out)
+	case "tool-status", "tool-cancel":
+		f.mu.Lock()
+		job := f.jobs[req.Job]
+		f.tools++
+		f.mu.Unlock()
+		if job == nil {
+			return errors.New("This text tool is no longer running.")
+		}
+		if req.Action == "tool-cancel" {
+			return roundTrip(map[string]any{"ok": true}, out)
+		}
+		return roundTrip(job.state, out)
+	case "map":
+		f.mu.Lock()
+		f.maps++
+		f.mu.Unlock()
+		v, err := b.MapSamples(req.Limit, int(req.Size), req.Kind == "offsets", req.From, req.To)
+		if err != nil {
+			return err
+		}
+		return roundTrip(v, out)
 	case "find", "find-matches", "find-start", "replace-text":
 		return f.find(ctx, d, req, out)
 	}
@@ -347,4 +373,80 @@ func (f *fakeBackend) engineText(uid string) string {
 		at += u16len(w.Text)
 	}
 	return b.String()
+}
+
+// toolStart runs a text tool at once (runTool of editor_text_tools.go,
+// without the background job).
+func (f *fakeBackend) toolStart(b *editorbuffer.Buffer, req Request, out any) error {
+	tool, ok := texttools.Lookup(req.Tool)
+	if !ok {
+		return texttools.ErrUnknownTool
+	}
+	var opts texttools.Options
+	if req.Options != nil {
+		opts = texttools.Options{Separator: req.Options.Separator, KeepSeparator: req.Options.KeepSeparator, Indent: req.Options.Indent}
+	}
+	state := map[string]any{"state": "done"}
+	position := func(at int64) (int64, int64) {
+		w, _ := b.WindowNear(at, 1)
+		return w.Line, w.Column
+	}
+	from, to, scope := req.From, req.To, "selection"
+	fail := func(err error) {
+		state["state"], state["error"] = "failed", err.Error()+" Nothing was changed."
+		var pe *texttools.PositionError
+		if errors.As(err, &pe) {
+			line, col := position(from + pe.Offset)
+			state["error"] = pe.Message + " (line " + strconv.FormatInt(line+1, 10) + ", column " + strconv.FormatInt(col+1, 10) + ") Nothing was changed."
+			if pe.Before && pe.Offset > 0 {
+				state["partial"] = map[string]any{"from": from, "to": from + pe.Offset, "line": line + 1, "column": col + 1, "scope": scope}
+			}
+		}
+	}
+	run := func() {
+		s, err := b.Snapshot()
+		if err != nil {
+			fail(err)
+			return
+		}
+		if s.Revision != req.Revision {
+			s.Close()
+			fail(editorbuffer.ErrRevision)
+			return
+		}
+		if from == to {
+			from, to, scope = 0, s.Units(), "document"
+		} else if tool.Lines {
+			if from, to, err = s.LineRange(from, to); err != nil {
+				s.Close()
+				fail(err)
+				return
+			}
+		}
+		var count int64
+		staged, err := s.Rewrite(context.Background(), from, to, tool.Rewrite, func(src *editorbuffer.RangeSource, out editorbuffer.Edits) (bool, error) {
+			r, err := texttools.Run(context.Background(), tool.ID, opts, src, out, texttools.Env{Dir: b.ScratchDir()})
+			count = r.Count
+			return r.Changed, err
+		})
+		s.Close()
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer staged.Abort()
+		meta, err := staged.Commit()
+		if err != nil {
+			fail(err)
+			return
+		}
+		state["metadata"], state["changed"], state["count"], state["from"], state["to"], state["scope"] = meta, staged.Count > 0, count, from, from+staged.Units, scope
+	}
+	run()
+	f.mu.Lock()
+	f.nextJob++
+	id := "tool" + strconv.Itoa(f.nextJob)
+	f.jobs[id] = &fakeJob{state: state}
+	f.mu.Unlock()
+	return roundTrip(map[string]any{"job": id}, out)
 }
