@@ -187,6 +187,16 @@ func (e *Emulator) Line(i int) *Line {
 	return e.cur.lines[i]
 }
 
+// MainLines and MainLine read the normal screen and its scrollback while
+// the alternate screen is shown (transcripts).
+func (e *Emulator) MainLines() int { return len(e.main.lines) }
+func (e *Emulator) MainLine(i int) *Line {
+	if i < 0 || i >= len(e.main.lines) {
+		return nil
+	}
+	return e.main.lines[i]
+}
+
 // ScreenLine returns screen row y.
 func (e *Emulator) ScreenLine(y int) *Line { return e.cur.row(e.rows, y) }
 

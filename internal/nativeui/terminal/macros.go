@@ -935,6 +935,10 @@ func (m *macroUI) collectCaptures(runs []macros.Run) {
 					return
 				}
 				m.pending["done\x00"+key] = true
+				if s := m.w.sessions[sid]; s != nil {
+					s.out.completePaced(c.Steps)
+					m.w.syncConsole()
+				}
 				tr := m.last[sid]
 				if tr == nil {
 					tr = &inputTrack{}

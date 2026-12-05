@@ -90,6 +90,8 @@ type View struct {
 	// view; follow keeps the view at the bottom as output arrives.
 	top    int
 	follow bool
+	// NoFollow is Auto scroll off: output never moves the view.
+	NoFollow bool
 
 	sel      selection
 	selDrag  int // 0 none, 1 chars, 2 words, 3 lines
@@ -260,7 +262,7 @@ func (v *View) bottomTop() int {
 
 func (v *View) clampTop() {
 	b := v.bottomTop()
-	if v.follow || v.Emu.AltScreen() {
+	if v.follow && !v.NoFollow || v.Emu.AltScreen() {
 		v.top = b
 		return
 	}
@@ -287,6 +289,7 @@ func (v *View) ScrollBy(n int) {
 func (v *View) ScrollToTop() { v.follow = false; v.top = v.Emu.Trimmed(); v.clampTop() }
 func (v *View) ScrollToBottom() {
 	v.follow = true
+	v.top = v.bottomTop()
 	v.clampTop()
 }
 
@@ -618,6 +621,12 @@ func (v *View) SelectAll() {
 // Select marks absolute lines and columns (search results).
 func (v *View) Select(line, from, to int) {
 	v.sel = selection{active: true, aLine: line, aX: from, hLine: line, hX: to}
+}
+
+// SelectRows selects absolute lines a through b whole (xterm selectLines).
+func (v *View) SelectRows(a, b int) {
+	cols, _ := v.Emu.Size()
+	v.sel = selection{active: true, aLine: a, aX: 0, hLine: b, hX: cols}
 }
 
 // SelectionText is the selected text: wrapped lines joined, other lines

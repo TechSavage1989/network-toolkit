@@ -160,7 +160,58 @@ func TestPreview(t *testing.T) {
 		}
 		previewMacros(t, u, w, theme.Name)
 		previewSFTP(t, u, w, theme.Name)
+		previewOutputTools(t, u, w, theme.Name)
 	}
+}
+
+// previewOutputTools renders a typed command's output, Send to Text Editor
+// and the serial line controls.
+func previewOutputTools(t *testing.T, u *ui.UI, w *Workspace, theme string) {
+	w.setLayout(Layout{Kind: "single", ColumnRatio: .5, RowRatio: .5})
+	w.showInPane("b")
+	s := w.sessions["b"]
+	out := func(text string) {
+		w.apply(&Batch{Events: []Event{{SessionID: "b", Type: "output", Data: []byte(text)}}})
+	}
+	out("switch-2# ")
+	for _, r := range "show interfaces brief" {
+		w.send(s, string(r), "user")
+		out(string(r))
+	}
+	w.send(s, "\r", "user")
+	out("\r\nPort  Status  Speed\r\n1/1   up      1G\r\n1/2   down    --\r\nswitch-2# ")
+	old := SendToEditor
+	SendToEditor = func(*app.Shell, EditorInsert) error { return nil }
+	EditorDocuments = func(*app.Shell) []EditorDocument {
+		return []EditorDocument{{ID: "d1", Name: "core-backup.cfg", Active: true}, {ID: "d2", Name: "Untitled 2", Unsaved: true}}
+	}
+	defer func() { SendToEditor, EditorDocuments = old, nil }()
+	w.sync()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-output-"+theme)
+	w.sendToEditor()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-send-editor-"+theme)
+	closeTop(u)
+	w.outputPreview(s, s.out.current(), "select", false)
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-output-window-"+theme)
+	closeTop(u)
+	c := w.sessions["c"]
+	openedSerial(c, Config{Type: "serial", FlowControl: "none", LineEnding: "crlf", SerialWidth: "80"})
+	c.cfg.LineEnding, c.cfg.SerialWidth = "crlf", "80"
+	w.showInPane("c")
+	w.sync()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-serial-"+theme)
+	_ = w.store().Set("terminalProfiles", []any{})
+	_ = w.saveProfile("", "core-sw1", "Lab", Config{Type: "ssh", Host: "192.0.2.5", Port: 22, Username: "admin"})
+	_ = w.saveProfile("", "edge-rtr", "", Config{Type: "telnet", Host: "192.0.2.9", Port: 23})
+	w.sidebar.show("saved")
+	w.sidebar.changed()
+	u.Layout()
+	nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-saved-folders-"+theme)
+	_ = w.store().Set("terminalProfiles", []any{})
 }
 
 // previewSFTP renders the SFTP tab with a made-up folder.
