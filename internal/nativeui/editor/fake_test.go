@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,10 +17,19 @@ import (
 // fakeBackend answers the buffer route's actions with real editorbuffer
 // buffers, as editor_disk.go does, without HTTP.
 type fakeBackend struct {
-	mu    sync.Mutex
-	docs  map[string]*fakeDoc
-	edits int
-	delay time.Duration
+	mu      sync.Mutex
+	docs    map[string]*fakeDoc
+	edits   int
+	delay   time.Duration
+	jobs    map[string]*fakeJob
+	nextJob int
+	history map[string][]string
+}
+
+// fakeJob is a finished background search.
+type fakeJob struct {
+	state   map[string]any
+	results *editorbuffer.Results
 }
 
 type fakeDoc struct {
@@ -28,7 +38,9 @@ type fakeDoc struct {
 	lease uint64
 }
 
-func newFake() *fakeBackend { return &fakeBackend{docs: map[string]*fakeDoc{}} }
+func newFake() *fakeBackend {
+	return &fakeBackend{docs: map[string]*fakeDoc{}, jobs: map[string]*fakeJob{}, history: map[string][]string{}}
+}
 
 func (f *fakeBackend) Open(ctx context.Context, id Identity, mode string) (uint64, error) {
 	var imp *editorbuffer.Imported
@@ -132,8 +144,163 @@ func (f *fakeBackend) Buffer(ctx context.Context, uid string, req Request, out a
 		d.path = path
 		d.imp.Format = format
 		return roundTrip(map[string]any{"metadata": s.MarkSaved(), "path": path}, out)
+	case "find", "find-matches", "find-start", "replace-text":
+		return f.find(ctx, d, req, out)
 	}
 	return errors.New("unsupported " + req.Action)
+}
+
+func search(q *Search) editorbuffer.Search {
+	if q == nil {
+		return editorbuffer.Search{}
+	}
+	return editorbuffer.Search{Query: q.Query, Regex: q.Regex, MatchCase: q.MatchCase, WholeWord: q.WholeWord, DotAll: q.DotAll}
+}
+
+func within(w *[2]int64) (int64, int64) {
+	if w == nil {
+		return 0, -1
+	}
+	return w[0], w[1]
+}
+
+// find answers the Find window's buffer actions as editor_find.go does;
+// background searches finish before the start is answered.
+func (f *fakeBackend) find(ctx context.Context, d *fakeDoc, req Request, out any) error {
+	b := d.imp.Buffer
+	s, err := b.Snapshot()
+	if err != nil {
+		return err
+	}
+	q := search(req.Search)
+	from, to := within(req.Within)
+	switch req.Action {
+	case "find":
+		defer s.Close()
+		m, err := s.FindNext(ctx, q, req.At, from, to, req.Backwards, req.Wrap)
+		if err != nil {
+			return err
+		}
+		return roundTrip(m, out)
+	case "find-matches":
+		defer s.Close()
+		hits, more, err := s.Matches(ctx, q, req.From, req.To, from, to, 20000)
+		if err != nil {
+			return err
+		}
+		return roundTrip(map[string]any{"hits": hits, "more": more, "revision": s.Revision}, out)
+	case "replace-text":
+		defer s.Close()
+		if s.Revision != req.Revision {
+			return editorbuffer.ErrRevision
+		}
+		text, found, err := s.ReplaceTextFor(ctx, q, req.Replace, req.From, req.To)
+		if err != nil {
+			return err
+		}
+		return roundTrip(map[string]any{"found": found, "text": text}, out)
+	}
+	job := &fakeJob{}
+	state := map[string]any{"kind": req.Kind, "revision": s.Revision, "state": "done"}
+	switch req.Kind {
+	case "count":
+		n, e := s.Count(ctx, q, from, to, nil)
+		state["count"], err = n, e
+	case "all":
+		job.results = editorbuffer.NewResults("")
+		n, e := s.FindAll(ctx, q, from, to, job.results.Add, nil)
+		state["count"], err = n, e
+	case "mark":
+		n, lines, more, e := s.Mark(ctx, q, from, to, 100000, nil)
+		state["count"], state["lines"], state["more"], err = n, lines, more, e
+	case "copy":
+		marks := []editorbuffer.MarkSearch{{Search: q, Within: req.Within}}
+		if len(req.Marks) > 0 {
+			marks = nil
+			for _, m := range req.Marks {
+				marks = append(marks, editorbuffer.MarkSearch{Search: search(&m.Search), Within: m.Within})
+			}
+		}
+		text, n, e := s.MarkedText(ctx, marks, req.Separator, 1<<26)
+		state["count"], state["text"], err = n, text, e
+	case "replace":
+		if s.Revision != req.Revision {
+			s.Close()
+			return editorbuffer.ErrRevision
+		}
+		before := s.Units()
+		staged, e := s.ReplaceAllIn(ctx, q, req.Replace, from, to, nil)
+		s.Close()
+		if e != nil {
+			return e
+		}
+		meta, e := staged.Commit()
+		if e != nil {
+			return e
+		}
+		if to < 0 {
+			to = before
+		}
+		state["metadata"], state["count"], state["from"], state["to"] = meta, staged.Count, from, to+meta.Units-before
+	default:
+		s.Close()
+		return errors.New("Unsupported Find request.")
+	}
+	if req.Kind != "replace" {
+		s.Close()
+	}
+	if err != nil {
+		state["state"], state["error"] = "failed", err.Error()
+	}
+	f.mu.Lock()
+	f.nextJob++
+	id := "job" + strconv.Itoa(f.nextJob)
+	job.state = state
+	f.jobs[id] = job
+	f.mu.Unlock()
+	return roundTrip(map[string]any{"job": id, "revision": state["revision"]}, out)
+}
+
+func (f *fakeBackend) Find(ctx context.Context, req FindRequest, out any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch req.Action {
+	case "history":
+		return roundTrip(map[string]any{"find": f.history["find"], "replace": f.history["replace"]}, out)
+	case "remember":
+		f.history[req.List] = append([]string{req.Value}, f.history[req.List]...)
+		return roundTrip(map[string]any{"ok": true}, out)
+	case "check":
+		if e := editorbuffer.CheckPattern(req.Search.Query); e != nil {
+			return roundTrip(map[string]any{"ok": false, "error": e.Message, "at": e.Offset}, out)
+		}
+		return roundTrip(map[string]any{"ok": true}, out)
+	}
+	job := f.jobs[req.Job]
+	if job == nil {
+		return errors.New("This search is no longer available.")
+	}
+	state := map[string]any{}
+	for k, v := range job.state {
+		state[k] = v
+	}
+	if job.results != nil {
+		state["rows"], state["hits"] = job.results.Size()
+	}
+	switch req.Action {
+	case "release":
+		delete(f.jobs, req.Job)
+		return roundTrip(map[string]any{"ok": true}, out)
+	case "cancel":
+		return roundTrip(map[string]any{"ok": true}, out)
+	case "page":
+		rows, err := job.results.Page(req.Start, req.Limit)
+		if err != nil {
+			return err
+		}
+		state["start"], state["items"] = req.Start, rows
+	}
+	return roundTrip(state, out)
 }
 
 func (f *fakeBackend) Release(ctx context.Context, uid string, lease uint64) error {
