@@ -297,6 +297,19 @@ func (h *headingRow) kids() {
 }
 
 func (h *headingRow) Measure(x *nativeui.Ctx, avail nativeui.Size) nativeui.Size {
+	s := h.measure(x, avail)
+	if math.IsInf(s.W, 0) {
+		// A row measures its children without a width: report the natural
+		// width, or the shell's flex row computes NaN sizes.
+		s.W = nativeui.MeasureOf(x, h.titles, avail).W
+		if h.actions != nil {
+			s.W += headingGap + nativeui.MeasureOf(x, h.actions, avail).W
+		}
+	}
+	return s
+}
+
+func (h *headingRow) measure(x *nativeui.Ctx, avail nativeui.Size) nativeui.Size {
 	h.kids()
 	free := nativeui.Size{W: avail.W, H: math.Inf(1)}
 	if h.actions == nil {
