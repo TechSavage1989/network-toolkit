@@ -57,6 +57,10 @@ type Status struct {
 // Binding is the document's file access (editorBinding).
 type Binding struct {
 	Kind string `json:"kind"`
+	// SessionID and Revision name an SSH terminal's session (kind
+	// "terminal"): the engine reads and writes the file through it.
+	SessionID string `json:"sessionId,omitempty"`
+	Revision  uint64 `json:"revision,omitempty"`
 }
 
 // Identity is the editorDocumentSnapshot of a document being opened: a disk

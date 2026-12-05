@@ -27,6 +27,7 @@ type fakeBackend struct {
 	history map[string][]string
 	maps    int
 	tools   int
+	opened  []Identity
 }
 
 // fakeJob is a finished background search.
@@ -66,6 +67,7 @@ func (f *fakeBackend) Open(ctx context.Context, id Identity, mode string) (uint6
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.opened = append(f.opened, id)
 	f.docs[id.UID] = &fakeDoc{imp: imp, path: id.Path, lease: 1}
 	return 1, nil
 }

@@ -62,6 +62,8 @@ type Editor struct {
 	find *finder
 	// tools is the Text tools menu, the running tool and its bar.
 	tools toolsState
+	// preferred is the connection the Terminal asked the Files panel to show.
+	preferred *preferredSource
 	main  *ui.Box
 
 	// dialogs abstract the native file pickers (tests replace them).
@@ -595,6 +597,9 @@ func (e *Editor) Save(as bool) {
 		}
 		e.setMessage("Saved "+d.Path+".", false)
 		e.refresh()
+		if d.afterSave != nil {
+			d.afterSave()
+		}
 	})
 }
 

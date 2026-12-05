@@ -30,13 +30,18 @@ type op func(ctx context.Context)
 // thread only; the worker goroutine talks to the engine and posts results
 // back with post.
 type Document struct {
-	UID, ID  string
-	Path     string
-	Source   string
-	Kind     string // binding: "local" or "localDraft"
-	Untitled bool
-	Lease    uint64
-	Format   Format
+	UID, ID string
+	Path    string
+	Source  string
+	Kind    string // binding: "local", "localDraft" or "terminal"
+	// SessionID and Revision are a terminal binding's session.
+	SessionID string
+	Revision  uint64
+	// afterSave runs after each save (the SFTP sidebar lists its folder again).
+	afterSave func()
+	Untitled  bool
+	Lease     uint64
+	Format    Format
 	// Meta is the engine's metadata after the last answered request.
 	Meta Metadata
 
@@ -177,7 +182,7 @@ func (d *Document) identity() Identity {
 	if enc == "" {
 		enc = "UTF-8"
 	}
-	return Identity{ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source, Binding: Binding{Kind: d.Kind}, Encoding: enc, EOL: eol, SavedEOL: eol, SavedEnc: enc, BOM: d.Format.BOM, Untitled: d.Untitled, Undo: []string{}, Redo: []string{}}
+	return Identity{ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source, Binding: Binding{Kind: d.Kind, SessionID: d.SessionID, Revision: d.Revision}, Encoding: enc, EOL: eol, SavedEOL: eol, SavedEnc: enc, BOM: d.Format.BOM, Untitled: d.Untitled, Undo: []string{}, Redo: []string{}}
 }
 
 // open asks the engine for the buffer, waits until it has read the file and
