@@ -54,3 +54,24 @@ func TextCentered(c Canvas, f Font, col Color, x float64, r Rect, s string) {
 	h := c.MeasureText(f, s).H
 	c.Text(f, col, x, r.Y+(r.H-h)/2, s)
 }
+
+// Layered is an optional Canvas feature: drawing between PushOpacity and
+// PopOpacity is faded by a (0..1, nested pushes multiply), as CSS opacity on
+// a panel (the Find window's Transparency). Each shape is faded on its own,
+// so overlapping shapes inside show through one another slightly.
+type Layered interface {
+	PushOpacity(a float64)
+	PopOpacity()
+}
+
+// WithOpacity paints fn faded by a where the canvas supports it, else as is.
+func WithOpacity(c Canvas, a float64, fn func()) {
+	l, ok := c.(Layered)
+	if !ok || a >= 1 {
+		fn()
+		return
+	}
+	l.PushOpacity(a)
+	defer l.PopOpacity()
+	fn()
+}

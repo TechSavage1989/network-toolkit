@@ -29,6 +29,14 @@ type View struct {
 	Changed func()
 	// ContextMenu opens the right-click menu at a point.
 	ContextMenu func(x *ui.Ctx, at ui.Point)
+	// Marks are the Find window's marks of [from, to) of a document.
+	Marks func(d *Document, from, to int64) [][2]int64
+	// Current is the match Find Next selected, while it is the selection.
+	Current func(d *Document) *spot
+	// Bookmarked reports a bookmarked line (a dot in the gutter).
+	Bookmarked func(d *Document, line int64) bool
+	// Zoom changes the font size by step (Ctrl+wheel).
+	Zoom func(step int)
 
 	blink       bool
 	blinkCancel func()
@@ -264,6 +272,65 @@ func (v *View) reveal(x *ui.Ctx) {
 	v.clampScroll()
 }
 
+// revealRange scrolls so a range (a match) is in view, its start first.
+func (v *View) revealRange(x *ui.Ctx, a, b Pos) {
+	d := v.Doc
+	caret := d.Caret
+	d.Caret = b
+	v.reveal(x)
+	d.Caret = a
+	v.reveal(x)
+	d.Caret = caret
+}
+
+// pageText is the text of [from, to) when the page holds it.
+func (v *View) pageText(from, to int64) (string, bool) {
+	d := v.Doc
+	a, ok1 := d.posAt(from)
+	b, ok2 := d.posAt(to)
+	if d == nil || !ok1 || !ok2 {
+		return "", false
+	}
+	var sb strings.Builder
+	for n := a.Line; n <= b.Line; n++ {
+		s, _ := d.Line(n)
+		lo, hi := 0, len(s)
+		if n == a.Line {
+			lo = byteAt(s, a.Col)
+		}
+		if n == b.Line {
+			hi = byteAt(s, b.Col)
+		}
+		if n > a.Line {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(s[lo:hi])
+	}
+	return sb.String(), true
+}
+
+// selectionRect is where the selection's first line shows.
+func (v *View) selectionRect(x *ui.Ctx) (ui.Rect, bool) {
+	d := v.Doc
+	if d == nil {
+		return ui.Rect{}, false
+	}
+	a, b := v.Selection()
+	s, ok := d.Line(a.Line)
+	if !ok {
+		return ui.Rect{}, false
+	}
+	tr := v.textRect(x)
+	lh := v.lineH()
+	left := tr.X + padLeft - d.ScrollX
+	x0 := v.xOf(x, s, a.Col)
+	x1 := v.lineWidth(x, s)
+	if b.Line == a.Line {
+		x1 = v.xOf(x, s, b.Col)
+	}
+	return ui.Rect{X: left + x0, Y: tr.Y + padTop + float64(a.Line)*lh - d.ScrollY, W: math.Max(2, x1-x0), H: lh}, true
+}
+
 func (v *View) restartBlink(x *ui.Ctx) {
 	if v.blinkCancel != nil {
 		v.blinkCancel()
@@ -311,11 +378,21 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 		y := tr.Y + padTop + float64(n)*lh - d.ScrollY
 		label := strconv.FormatInt(n+1, 10)
 		w := c.MeasureText(f, label).W
-		c.Text(f, t.Faint, r.X+g-1-gutterPadR-w, y+(lh-ui.LineHeight(f))/2, label)
+		col := t.Faint
+		if v.Bookmarked != nil && v.Bookmarked(d, n) {
+			col = t.Text
+			c.FillRoundRect(ui.Rect{X: r.X + 4, Y: y + lh/2 - 4, W: 8, H: 8}, 4, bookmarkColor(t))
+		}
+		c.Text(f, col, r.X+g-1-gutterPadR-w, y+(lh-ui.LineHeight(f))/2, label)
 	}
 	c.PopClip()
 	c.PushClip(tr)
 	sp := v.runeW(x, ' ')
+	marks := v.visibleMarks(d, first, last)
+	current := (*spot)(nil)
+	if v.Current != nil {
+		current = v.Current(d)
+	}
 	for n := first; n <= last; n++ {
 		s, ok := d.Line(n)
 		if !ok {
@@ -325,6 +402,10 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 		left := tr.X + padLeft - d.ScrollX
 		if w := v.lineWidth(x, s); w > v.maxWidth {
 			v.maxWidth = w
+		}
+		// Marks (Mark All), behind the selection.
+		if len(marks) > 0 {
+			v.paintMarks(x, c, d, n, s, left, y, marks, markColor(t))
 		}
 		// Selection.
 		if v.HasSelection() && !n2less(n, selA.Line) && !n2less(selB.Line, n) {
@@ -338,6 +419,11 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 				x1 += sp // the line break
 			}
 			c.FillRect(ui.Rect{X: left + x0, Y: y, W: math.Max(0, x1-x0), H: lh}, t.AccentBg)
+			// The match Find Next selected: the selection colour with an
+			// accent outline (.nt-editor-marks mark.is-current).
+			if current != nil && selA.Line == selB.Line {
+				c.StrokeRoundRect(ui.Rect{X: left + x0 - 1, Y: y - 1, W: math.Max(0, x1-x0) + 2, H: lh + 2}, 3, 1, t.Accent)
+			}
 		}
 		// Text: from the first visible character.
 		shown, skip := v.visiblePart(x, s, d.ScrollX)
@@ -452,6 +538,17 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.MouseWheel:
 		d := v.Doc
+		// Ctrl+wheel zooms the text (zoomEditorText): one size per notch.
+		if e.Ctrl() {
+			if v.Zoom != nil && e.Wheel != 0 {
+				step := 1
+				if e.Wheel < 0 {
+					step = -1
+				}
+				v.Zoom(step)
+			}
+			return true
+		}
 		if e.Shift() {
 			d.ScrollX -= e.Wheel * wheelPixels
 		} else {
@@ -1063,4 +1160,61 @@ func (v *View) key(x *ui.Ctx, e *ui.Event) bool {
 func (v *View) focus(x *ui.Ctx) {
 	x.Focus(v)
 	v.restartBlink(x)
+}
+
+// markColor is --nt-find-mark: the code string colour at 42% (30% light).
+func markColor(t ui.Theme) ui.Color {
+	if t.Name == "light" {
+		return ui.Color{R: 0xa0, G: 0x63, B: 0x18, A: 77}
+	}
+	return ui.Color{R: 0xe3, G: 0xb9, B: 0x78, A: 107}
+}
+
+// bookmarkColor is --nt-find-bookmark (the code keyword colour).
+func bookmarkColor(t ui.Theme) ui.Color {
+	if t.Name == "light" {
+		return t.Accent
+	}
+	return ui.Color{R: 0x91, G: 0xb7, B: 0xff, A: 255}
+}
+
+// visibleMarks asks the Find window for the marks of the lines in view.
+func (v *View) visibleMarks(d *Document, first, last int64) [][2]int64 {
+	if v.Marks == nil {
+		return nil
+	}
+	from, ok1 := d.offset(Pos{first, 0})
+	if !ok1 {
+		return nil
+	}
+	s, ok := d.Line(last)
+	if !ok {
+		return nil
+	}
+	to, ok2 := d.offset(Pos{last, u16len(s)})
+	if !ok2 {
+		return nil
+	}
+	return v.Marks(d, from, to+1)
+}
+
+// paintMarks paints the parts of marks on line n.
+func (v *View) paintMarks(x *ui.Ctx, c ui.Canvas, d *Document, n int64, s string, left, y float64, marks [][2]int64, col ui.Color) {
+	start, ok := d.offset(Pos{n, 0})
+	if !ok {
+		return
+	}
+	end := start + u16len(s)
+	lh := v.lineH()
+	for _, m := range marks {
+		if m[1] < start || m[0] > end || m[1] == m[0] {
+			continue
+		}
+		a, b := max(m[0], start)-start, min(m[1], end)-start
+		x0, x1 := v.xOf(x, s, a), v.xOf(x, s, b)
+		if m[1] > end {
+			x1 += v.runeW(x, ' ')
+		}
+		c.FillRoundRect(ui.Rect{X: left + x0, Y: y + 1, W: math.Max(2, x1-x0), H: lh - 2}, 2, col)
+	}
 }

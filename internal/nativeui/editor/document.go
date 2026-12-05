@@ -76,6 +76,12 @@ type Document struct {
 	onChange func()
 	// rev is the revision the worker sends with the next request.
 	rev uint64
+	// locked refuses edits while Replace All runs in the engine.
+	locked bool
+	// onEdit follows each local edit: the lines [line, line+removed] became
+	// [line, line+inserted] and [from, to) became length units (from < 0:
+	// an edit whose place is not known, such as Undo).
+	onEdit func(line, removed, inserted, from, to, length int64)
 }
 
 // NewUID returns a version 4 UUID, the engine's document identity.
@@ -333,6 +339,9 @@ func (d *Document) Replace(a, b Pos, text string) (Pos, error) {
 	if d.Binary {
 		return a, errors.New("This file is not text. It is shown read-only.")
 	}
+	if d.locked {
+		return a, errors.New("Wait for Replace All to finish.")
+	}
 	if b.Less(a) {
 		a, b = b, a
 	}
@@ -360,6 +369,9 @@ func (d *Document) Replace(a, b Pos, text string) (Pos, error) {
 	last := parts[len(parts)-1]
 	end := Pos{a.Line + int64(len(parts)-1), u16len(last) - u16len(lb[byteAt(lb, b.Col):])}
 	d.send(from, to, text)
+	if d.onEdit != nil {
+		d.onEdit(a.Line, b.Line-a.Line, int64(len(parts)-1), from, to, u16len(text))
+	}
 	return end, nil
 }
 
@@ -389,8 +401,11 @@ func (d *Document) send(from, to int64, text string) {
 // outside the page, such as Select all of a large file). The page is read
 // again afterwards.
 func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
-	if d.Binary {
+	if d.Binary || d.locked {
 		return
+	}
+	if d.onEdit != nil {
+		d.onEdit(0, 0, 0, -1, -1, 0)
 	}
 	text = normalizeNewlines(text)
 	d.seq++
@@ -403,8 +418,11 @@ func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
 
 // History is Undo (redo false) or Redo. done gets the new metadata.
 func (d *Document) History(redo bool, done func()) {
-	if d.Binary {
+	if d.Binary || d.locked {
 		return
+	}
+	if d.onEdit != nil {
+		d.onEdit(0, 0, 0, -1, -1, 0)
 	}
 	d.seq++
 	action := "undo"
@@ -525,3 +543,43 @@ func (d *Document) Close() {
 
 // defaultEOL is a new document's line ending (the page's eol:'LF').
 func defaultEOL() string { return "LF" }
+
+// posAt is the position of an offset inside the page.
+func (d *Document) posAt(off int64) (Pos, bool) {
+	if !d.loaded || off < d.start {
+		return Pos{}, false
+	}
+	at := d.start
+	for i, s := range d.lines {
+		n := u16len(s)
+		if off <= at+n {
+			return Pos{d.first + int64(i), off - at}, true
+		}
+		at += n + 1
+	}
+	return Pos{}, false
+}
+
+// replaced follows a change the engine made itself (Replace All): the new
+// metadata, then the page read again; done runs once it is.
+func (d *Document) replaced(m *Metadata, done func()) {
+	d.seq++
+	d.enqueue(func(context.Context) func() {
+		if m != nil {
+			d.rev = m.Revision
+		}
+		return func() {
+			if m != nil {
+				d.Meta = *m
+				d.lineCount, d.units, d.dirty = m.Lines, m.Units, m.Dirty
+			}
+			if d.onEdit != nil {
+				d.onEdit(0, 0, 0, -1, -1, 0)
+			}
+			d.reread(d.Caret.Line)
+			if done != nil {
+				d.enqueue(func(context.Context) func() { return done })
+			}
+		}
+	})
+}

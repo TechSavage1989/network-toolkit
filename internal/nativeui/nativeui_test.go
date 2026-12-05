@@ -368,3 +368,25 @@ func TestRowNeverLaysOutNaNForChildrenThatFill(t *testing.T) {
 		t.Fatalf("fill at %v", b)
 	}
 }
+
+type layered struct {
+	rec
+	stack []float64
+}
+
+func (l *layered) PushOpacity(a float64) { l.stack = append(l.stack, a) }
+func (l *layered) PopOpacity()           { l.stack = l.stack[:len(l.stack)-1] }
+
+func TestWithOpacityUsesTheLayerWhenThereIsOne(t *testing.T) {
+	l := &layered{}
+	seen := 0.0
+	WithOpacity(l, 0.6, func() { seen = l.stack[len(l.stack)-1] })
+	if seen != 0.6 || len(l.stack) != 0 {
+		t.Fatalf("seen %v stack %v", seen, l.stack)
+	}
+	ran := false
+	WithOpacity(&rec{}, 0.6, func() { ran = true })
+	if !ran {
+		t.Fatal("no fallback")
+	}
+}

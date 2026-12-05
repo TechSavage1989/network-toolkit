@@ -21,7 +21,18 @@ type TextField struct {
 	// Height overrides the default 38 px (the target bar's 40 px field).
 	Height float64
 	// Clear shows the in-field Clear button while there is text (input-clear.js).
-	Clear    bool
+	Clear bool
+	// Compact is the Text Editor's small field (the Find window's inputs):
+	// 27 px high, 6 px padding and radius, an accent border on focus and
+	// no focus ring.
+	Compact bool
+	// Trailing keeps room at the right for a control drawn over the field
+	// (a combobox's Show all choices button).
+	Trailing float64
+	// Invalid draws the border in the bad colour (aria-invalid=true).
+	Invalid bool
+	// Pad overrides the 12 px side padding (the colour picker's 7 px).
+	Pad      float64
 	OnChange func(string)
 	OnEnter  func()
 
@@ -83,6 +94,9 @@ func (f *TextField) height() float64 {
 	if f.Height > 0 {
 		return f.Height
 	}
+	if f.Compact {
+		return 27
+	}
 	return 38
 }
 
@@ -104,7 +118,15 @@ func (f *TextField) shown() []rune {
 }
 
 func (f *TextField) inner() Rect {
-	r := f.Bounds.Inset(Sym(0, 12))
+	pad := 12.0
+	if f.Compact {
+		pad = 6
+	}
+	if f.Pad > 0 {
+		pad = f.Pad
+	}
+	r := f.Bounds.Inset(Sym(0, pad))
+	r.W -= f.Trailing
 	if f.Clear && len(f.runes) > 0 {
 		r.W -= 24
 	}
@@ -112,7 +134,7 @@ func (f *TextField) inner() Rect {
 }
 
 func (f *TextField) clearRect() Rect {
-	return Rect{f.Bounds.Right() - 30, f.Bounds.Y + (f.Bounds.H-22)/2, 22, 22}
+	return Rect{f.Bounds.Right() - 30 - f.Trailing, f.Bounds.Y + (f.Bounds.H-22)/2, 22, 22}
 }
 
 func (f *TextField) Paint(x *Ctx, c Canvas) {
@@ -121,12 +143,21 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	r := f.Bounds
 	focused := x.Focused(f)
 	border := t.Border
+	rad := 7.0
+	if f.Compact {
+		rad = 6
+	}
 	if focused {
 		border = t.Accent
-		c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
+		if !f.Compact {
+			c.FillRoundRect(Rect{r.X - 2, r.Y - 2, r.W + 4, r.H + 4}, 9, Mix(t.Accent, 0.13, Transparent))
+		}
 	}
-	c.FillRoundRect(r, 7, t.Input)
-	c.StrokeRoundRect(r, 7, 1, border)
+	if f.Invalid {
+		border = t.Bad
+	}
+	c.FillRoundRect(r, rad, t.Input)
+	c.StrokeRoundRect(r, rad, 1, border)
 	fnt := f.font(x)
 	in := f.inner()
 	ty := r.Y + (r.H-c.MeasureText(fnt, "Ag").H)/2
@@ -466,4 +497,25 @@ func Field(label string, control Widget, hint string) *Box {
 		b.Children = append(b.Children, Text(hint, 10, WeightNormal, ToneFaint))
 	}
 	return b
+}
+
+// SelectAll selects the whole text (a field opened with its last value).
+func (f *TextField) SelectAll() {
+	f.sync()
+	f.anchor, f.caret = 0, len(f.runes)
+}
+
+// Caret is the caret's position in characters.
+func (f *TextField) Caret() int {
+	f.sync()
+	return f.caret
+}
+
+// Insert replaces the selection with s as if it were typed (one undo step,
+// OnChange called), leaving the caret back characters before its end.
+func (f *TextField) Insert(s string, back int) {
+	f.sync()
+	f.insert(s)
+	f.caret = max(0, f.caret-back)
+	f.anchor = f.caret
 }

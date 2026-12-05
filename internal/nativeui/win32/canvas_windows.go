@@ -30,6 +30,30 @@ type canvas struct {
 	w, h  int32
 	clips []rect
 	fonts map[fontKey]*gdiFont
+	alpha []float64 // PushOpacity stack; the top is the product
+}
+
+// PushOpacity and PopOpacity implement nativeui.Layered.
+func (c *canvas) PushOpacity(a float64) {
+	top := 1.0
+	if n := len(c.alpha); n > 0 {
+		top = c.alpha[n-1]
+	}
+	c.alpha = append(c.alpha, top*math.Max(0, math.Min(1, a)))
+}
+
+func (c *canvas) PopOpacity() {
+	if n := len(c.alpha); n > 0 {
+		c.alpha = c.alpha[:n-1]
+	}
+}
+
+// fade applies the opacity stack to a colour.
+func (c *canvas) fade(col nativeui.Color) nativeui.Color {
+	if n := len(c.alpha); n > 0 && c.alpha[n-1] < 1 {
+		col.A = uint8(math.Round(float64(col.A) * c.alpha[n-1]))
+	}
+	return col
 }
 
 func newCanvas(scale float64) *canvas {
@@ -51,7 +75,7 @@ func (c *canvas) dropFonts() {
 	}
 }
 
-func argb(col nativeui.Color) uintptr {
+func argbRaw(col nativeui.Color) uintptr {
 	return uintptr(uint32(col.A)<<24 | uint32(col.R)<<16 | uint32(col.G)<<8 | uint32(col.B))
 }
 
@@ -63,6 +87,7 @@ func (c *canvas) begin() {
 	call(pGdipSetSmoothingMode, c.g, smoothingAntiAlias)
 	call(pGdipSetPixelOffsetMode, c.g, pixelOffsetHalf)
 	c.clips = c.clips[:0]
+	c.alpha = c.alpha[:0]
 }
 
 func (c *canvas) end() {
@@ -74,7 +99,7 @@ func (c *canvas) end() {
 
 func (c *canvas) brush(col nativeui.Color, fn func(b uintptr)) {
 	var b uintptr
-	if call(pGdipCreateSolidFill, argb(col), ptr(&b)) != 0 || b == 0 {
+	if call(pGdipCreateSolidFill, argbRaw(c.fade(col)), ptr(&b)) != 0 || b == 0 {
 		return
 	}
 	fn(b)
@@ -139,7 +164,7 @@ func (c *canvas) FillRoundRect(r nativeui.Rect, rad float64, col nativeui.Color)
 
 func (c *canvas) pen(col nativeui.Color, w float64, round bool, fn func(p uintptr)) {
 	var p uintptr
-	if call(pGdipCreatePen1, argb(col), f32(w), unitPixel, ptr(&p)) != 0 || p == 0 {
+	if call(pGdipCreatePen1, argbRaw(c.fade(col)), f32(w), unitPixel, ptr(&p)) != 0 || p == 0 {
 		return
 	}
 	if round {
@@ -297,6 +322,7 @@ func (c *canvas) pixel(x, y int32) nativeui.Color {
 }
 
 func (c *canvas) Text(f nativeui.Font, col nativeui.Color, x, y float64, s string) {
+	col = c.fade(col)
 	if c.g == 0 || col.A == 0 || s == "" {
 		return
 	}

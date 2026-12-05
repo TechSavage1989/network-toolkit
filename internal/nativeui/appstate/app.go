@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/engine"
 )
 
@@ -67,6 +68,7 @@ func Of(e *engine.Client, post Poster) *App {
 	}
 	a := &App{Engine: e, Post: post, State: New(e, post), Jobs: NewJobs(e, post)}
 	apps[e] = a
+	nativeui.ConfigureColorPicker(ColorPickerConfig(a.State))
 	if e != nil {
 		a.State.Load(nil)
 		a.Jobs.Start()
@@ -174,4 +176,20 @@ func stringList(v any) []string {
 		}
 	}
 	return out
+}
+
+// ColorPickerConfig keeps the colour picker's recent and saved colours in
+// the colorPickerPreferences key (shared live, as the page's
+// NetworkToolkitColorPicker.configure does).
+func ColorPickerConfig(s *Store) nativeui.ColorPickerConfig {
+	return nativeui.ColorPickerConfig{
+		GetPrefs: func() nativeui.ColorPrefs {
+			var p nativeui.ColorPrefs
+			s.Get("colorPickerPreferences", &p)
+			return nativeui.NormalizeColorPrefs(p)
+		},
+		SetPrefs: func(p nativeui.ColorPrefs) error {
+			return s.Set("colorPickerPreferences", nativeui.NormalizeColorPrefs(p))
+		},
+	}
 }
