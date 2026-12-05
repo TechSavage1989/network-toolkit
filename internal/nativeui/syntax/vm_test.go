@@ -149,6 +149,9 @@ func TestMachineStopsAtTheBudget(t *testing.T) {
 
 // A match allocates only its result.
 func TestMachineDoesNotAllocate(t *testing.T) {
+	if raceEnabled {
+		t.Skip("sync.Pool drops items under the race detector")
+	}
 	re := MustCompile(`\b(?:error|fail(?:ed|ure)?)\b|(\d{1,3})(?:\.\d{1,3}){3}|(?<=x)y+?`, "i")
 	text := []rune("neighbour 192.0.2.10 failed; xyyy")
 	re.Exec(text, 0, 0)
