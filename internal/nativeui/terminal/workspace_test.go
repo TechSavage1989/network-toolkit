@@ -141,6 +141,12 @@ func TestPreview(t *testing.T) {
 		u.Layout()
 		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-settings-"+theme.Name)
 		w.toggleSettings()
+		w.setLayout(Layout{Kind: "grid", ColumnRatio: .5, RowRatio: .5})
+		u.Layout()
+		nativeuitest.Render(t, u, ui.Size{W: 1280, H: 800}, "terminal-grid-"+theme.Name)
+		if w.panes[0] != "a" || w.panes[1] != "b" && w.panes[1] != "" {
+			t.Fatalf("panes %v", w.panes)
+		}
 		if w.settingsT.Selected || len(u.Overlays()) != 0 {
 			t.Fatal("Settings is not a toggle")
 		}

@@ -154,7 +154,9 @@ type ibtn struct {
 	Side, Glyph float64
 	Selected    bool
 	// Accent draws the icon in the accent colour (.terminal-add).
-	Accent  bool
+	Accent bool
+	// Plain has no border or background until hovered (pane heads).
+	Plain   bool
 	OnClick func()
 }
 
@@ -172,6 +174,9 @@ func (b *ibtn) Paint(x *ui.Ctx, c ui.Canvas) {
 	bg, border, fg := t.Panel, t.Border, t.Muted
 	if b.Accent {
 		bg, fg = ui.Transparent, t.Accent
+	}
+	if b.Plain {
+		bg, border = ui.Transparent, ui.Transparent
 	}
 	if b.Selected {
 		bg, border, fg = t.AccentBg, t.Accent, t.Accent

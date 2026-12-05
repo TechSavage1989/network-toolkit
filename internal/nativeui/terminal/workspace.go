@@ -37,7 +37,13 @@ type Workspace struct {
 	sessions map[string]*session
 	order    []string
 	active   string
-	feedErr  string
+	// panes holds the session of each pane; paneFocus is the pane the
+	// toolbar acts on and paneMax the maximized pane (-1 none).
+	panes       [4]string
+	paneFocus   int
+	paneMax     int
+	connectPane int
+	feedErr     string
 
 	panel       *ui.Box
 	layoutSel   *ui.Select
@@ -77,7 +83,7 @@ func init() {
 
 // NewWorkspace builds the Terminal page and starts its event feed.
 func NewWorkspace(s *app.Shell) *Workspace {
-	w := &Workspace{shell: s, sessions: map[string]*session{}, actionBtns: map[string]*btn{}}
+	w := &Workspace{shell: s, sessions: map[string]*session{}, actionBtns: map[string]*btn{}, paneMax: -1, connectPane: -1}
 	w.app = appstate.Of(s.Engine, s.Post)
 	w.api = API{E: s.Engine}
 	w.Axis, w.Align, w.Gap = ui.AxisRow, ui.AlignStretch, 6
@@ -116,7 +122,7 @@ func (w *Workspace) build() {
 	t := func(x *ui.Ctx) ui.Theme { return x.Theme }
 	// Command bar.
 	opts := []ui.Option{{Value: "single", Text: "Single pane"}, {Value: "columns", Text: "Two columns"}, {Value: "rows", Text: "Two rows"}, {Value: "three", Text: "Three panes"}, {Value: "grid", Text: "Four panes"}}
-	w.layoutSel = ui.NewSelect(opts, "single", func(v string) { _ = w.store().Set("terminalLayout", v) })
+	w.layoutSel = ui.NewSelect(opts, w.layout().Kind, func(v string) { l := w.layout(); l.Kind = v; w.setLayout(l) })
 	w.layoutSel.Small = true
 	w.layoutSel.Label = "Terminal pane layout"
 	layoutHelp := newIbtn("info", "Pane shortcuts", func() { w.paneHelp() })
@@ -160,9 +166,7 @@ func (w *Workspace) build() {
 	w.promptSlot = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 
 	w.tabs = w.newTabs()
-	w.stage = &stage{w: w}
-	w.stage.Grow = 1
-	w.stage.Shrink = true
+	w.stage = newStage(w)
 	w.console = w.buildConsole()
 
 	w.status = ui.Text("No terminal sessions", 10, ui.WeightNormal, ui.ToneMuted)
@@ -402,10 +406,26 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 			}
 		}
 		s.view.OnZoom = func(step int) { w.zoom(step) }
+		s.view.OnFocus = func() {
+			for i := 0; i < w.paneCount(); i++ {
+				if w.panes[i] == id && (w.paneFocus != i || w.active != id) {
+					w.paneFocus, w.active = i, id
+					w.sync()
+				}
+			}
+		}
 		w.sessions[info.ID] = s
 		w.order = append(w.order, info.ID)
-		if w.active == "" && !w.connectOpen {
-			w.active = info.ID
+		if !w.connectOpen {
+			for i := 0; i < w.paneCount(); i++ {
+				if w.panes[i] == "" {
+					w.panes[i] = info.ID
+					if w.active == "" {
+						w.paneFocus, w.active = i, info.ID
+					}
+					break
+				}
+			}
 		}
 	} else {
 		prev := s.info
@@ -436,10 +456,15 @@ func (w *Workspace) drop(id string) {
 			break
 		}
 	}
+	for i := range w.panes {
+		if w.panes[i] == id {
+			w.panes[i] = ""
+		}
+	}
 	if w.active == id {
 		w.active = ""
 		if len(w.order) > 0 {
-			w.active = w.order[len(w.order)-1]
+			w.showInPane(w.order[len(w.order)-1])
 		}
 	}
 }
@@ -764,6 +789,9 @@ func (w *Workspace) paneHelp() {
 
 // sync is renderTerminalChrome.
 func (w *Workspace) sync() {
+	w.normalizePanes()
+	w.focusLbl.Text = "Toolbar acts on pane " + strconv.Itoa(w.paneFocus+1)
+	w.layoutSel.Value = w.layout().Kind
 	s := w.current()
 	has := s != nil
 	for _, b := range []*ibtn{w.topB, w.bottomB, w.batchB, w.findB, w.copyB} {
@@ -802,7 +830,7 @@ func (w *Workspace) sync() {
 		parts = []string{StatusLabel(s.info.State), admin, s.info.WorkingDirectory, ProtocolLabel(s.info.Type), ep,
 			strconv.Itoa(c) + " cols × " + strconv.Itoa(r) + " rows", groupDigits(s.info.BytesReceived) + " bytes received"}
 	} else {
-		parts = []string{"Pane 1", "Ready to connect"}
+		parts = []string{"Pane " + strconv.Itoa(w.paneFocus+1), "Ready to connect"}
 	}
 	var keep []string
 	for _, p := range parts {

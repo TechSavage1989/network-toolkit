@@ -330,6 +330,10 @@ func (f *connectForm) submit() {
 		w.recordRecent(info, c, profileName)
 		w.connectOpen = false
 		f.d.Close()
+		if w.connectPane >= 0 && w.connectPane < w.paneCount() {
+			w.paneFocus = w.connectPane
+		}
+		w.connectPane = -1
 		w.activate(info.ID)
 	})
 }

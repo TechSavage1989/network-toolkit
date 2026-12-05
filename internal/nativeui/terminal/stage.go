@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"math"
+	"strconv"
 
 	ui "networktoolkit/internal/nativeui"
 )
@@ -88,7 +89,7 @@ func (w *Workspace) activate(id string) {
 	if w.sessions[id] == nil {
 		return
 	}
-	w.active = id
+	w.showInPane(id)
 	w.sync()
 	if w.x != nil {
 		w.x.Focus(w.sessions[id].view)
@@ -110,50 +111,6 @@ func (w *Workspace) tabMenu(x *ui.Ctx, id string, at ui.Rect) {
 	}, 190)
 }
 
-// stage is #terminalStage: the active console or the welcome card.
-type stage struct {
-	ui.Node
-	w       *Workspace
-	welcome *ui.Box
-	kind    string
-}
-
-func (s *stage) content() ui.Widget {
-	if cur := s.w.current(); cur != nil {
-		return cur.view
-	}
-	if s.welcome == nil || s.kind != s.w.welcomeKey() {
-		s.welcome = s.w.welcomeCard()
-		s.kind = s.w.welcomeKey()
-	}
-	return s.welcome
-}
-
-func (s *stage) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 100} }
-func (s *stage) Layout(x *ui.Ctx, r ui.Rect) {
-	s.Bounds = r
-	w := s.content()
-	s.Children = []ui.Widget{w}
-	if v, ok := w.(*View); ok {
-		v.Layout(x, ui.Rect{X: r.X + 6, Y: r.Y + 4, W: r.W - 12, H: r.H - 8})
-		return
-	}
-	w.Layout(x, r)
-}
-func (s *stage) Paint(x *ui.Ctx, c ui.Canvas) {
-	bg := DefaultLook(x.Theme.Name).colors().bg
-	if cur := s.w.current(); cur != nil {
-		bg = cur.view.Background()
-	}
-	c.FillRect(s.Bounds, bg)
-	ui.PaintChildren(x, c, &s.Node)
-	if s.w.current() != nil {
-		// .terminal-pane.active: the pane the toolbar acts on.
-		c.StrokeRoundRect(ui.Rect{X: s.Bounds.X + 1, Y: s.Bounds.Y + 1, W: s.Bounds.W - 2, H: s.Bounds.H - 2}, 2, 2, x.Theme.Accent)
-	}
-}
-func (s *stage) Event(*ui.Ctx, *ui.Event) bool { return false }
-
 func (w *Workspace) welcomeKey() string {
 	if w.localShell() {
 		return "local"
@@ -162,7 +119,7 @@ func (w *Workspace) welcomeKey() string {
 }
 
 // welcomeCard is terminalWelcomeHTML.
-func (w *Workspace) welcomeCard() *ui.Box {
+func (w *Workspace) welcomeCard(pane int, compact bool) *ui.Box {
 	light := func(x *ui.Ctx) bool { return x.Theme.Name == "light" }
 	iconBox := &ui.Fixed{PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
 		bg, bd, fg := ui.Hex("#141f30"), ui.Hex("#27364d"), ui.Hex("#7aafff")
@@ -174,12 +131,16 @@ func (w *Workspace) welcomeCard() *ui.Box {
 		ui.Icon(c, "terminal", ui.Rect{X: r.X + 10.5, Y: r.Y + 10.5, W: 23, H: 23}, fg)
 	}}
 	iconBox.FixedW, iconBox.FixedH = 44, 44
-	title := &welcomeText{text: "Start a terminal", size: 16, weight: ui.WeightBold, dark: "#dce6f6", light: "#19314d"}
+	tsize, psize := 16.0, 11.0
+	if compact {
+		tsize, psize = 13, 10
+	}
+	title := &welcomeText{text: "Start a terminal", size: tsize, weight: ui.WeightBold, dark: "#dce6f6", light: "#19314d"}
 	line := "Connect using SSH, Telnet or Serial in this pane."
 	if w.localShell() {
 		line = "Connect using SSH, Telnet or Serial, or start a local Windows shell in this pane."
 	}
-	sub := &welcomeText{text: line, size: 11, muted: true}
+	sub := &welcomeText{text: line, size: psize, muted: true}
 	types := [][3]string{{"ssh", "SSH", "lock"}, {"telnet", "Telnet", "terminal"}, {"serial", "Serial", "cable"}}
 	if w.localShell() {
 		types = append(types, [3]string{"cmd", "Command Prompt", "terminal"}, [3]string{"powershell", "PowerShell", "terminal"})
@@ -187,15 +148,21 @@ func (w *Workspace) welcomeCard() *ui.Box {
 	var btns []ui.Widget
 	for i, tp := range types {
 		kind := tp[0]
-		b := &welcomeBtn{btn: newBtn(tp[1], tp[2], kindDefault, func() { w.openConnect(kind, nil) }), primary: i == 0}
+		b := &welcomeBtn{btn: newBtn(tp[1], tp[2], kindDefault, func() { w.connectPane = pane; w.openConnect(kind, nil) }), primary: i == 0}
 		b.PadV, b.PadH, b.H = 7, 10, 36
-		b.Label = "Start " + tp[1] + " connection in pane 1"
+		if compact {
+			b.PadV, b.PadH, b.H, b.Font = 5, 7, 29, 10
+		}
+		b.Label = "Start " + tp[1] + " connection in pane " + strconv.Itoa(pane+1)
 		btns = append(btns, b)
 	}
 	sep := &welcomeBtn{btn: newBtn("Separate terminal window", "terminal", kindGhost, nil)}
 	sep.IconSize = 18
 	sep.Disabled = true
 	sep.Tooltip = "Open an empty terminal in its own window"
+	if compact {
+		iconBox.Hidden = true
+	}
 	card := &ui.Box{Node: ui.Node{Children: []ui.Widget{iconBox, title, sub, ui.HBox(7, btns...), sep}}, Axis: ui.AxisColumn, Gap: 10, Align: ui.AlignCenter, Justify: ui.AlignCenter, Style: ui.Style{Padding: ui.Sym(18, 14)}}
 	card.Grow = 1
 	return card
