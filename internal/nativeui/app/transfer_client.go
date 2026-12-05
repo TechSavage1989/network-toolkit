@@ -121,27 +121,28 @@ func (p *rbPane) chosen() []rbEntry {
 type rbActivity struct{ time, text, kind string }
 
 type rbClient struct {
-	page       *transferPage
-	k          string // "ssh" or "ftp"
-	cfg        rbConfig
-	local      *rbPane
-	remote     *rbPane
-	active     string
-	connected  bool
-	connecting bool
-	connID     string
-	sessionID  string
-	busy       bool
-	cancel     bool
-	epoch      int
-	activity   []rbActivity
-	note       string
-	noteKind   string
-	source     string
-	profileID  string
-	sessions   []rbSession
-	creds      []rbCredential
-	clip       *rbClip
+	autoSession string
+	page        *transferPage
+	k           string // "ssh" or "ftp"
+	cfg         rbConfig
+	local       *rbPane
+	remote      *rbPane
+	active      string
+	connected   bool
+	connecting  bool
+	connID      string
+	sessionID   string
+	busy        bool
+	cancel      bool
+	epoch       int
+	activity    []rbActivity
+	note        string
+	noteKind    string
+	source      string
+	profileID   string
+	sessions    []rbSession
+	creds       []rbCredential
+	clip        *rbClip
 
 	view       *rbView
 	settingsUI *ui.Box
@@ -1083,6 +1084,13 @@ func (c *rbClient) refreshSessions() {
 		c.sessions = list
 		if c.view != nil {
 			c.view.syncSource()
+			if id := c.autoSession; id != "" {
+				c.autoSession = ""
+				c.view.sourceSel.Value = "session:" + id
+				c.view.useSource()
+				c.view.update()
+				c.page.layout()
+			}
 		}
 	})
 }
