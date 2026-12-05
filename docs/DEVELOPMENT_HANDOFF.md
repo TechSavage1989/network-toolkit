@@ -1,3 +1,11 @@
+# v1.21.115 Beta 1 - Native interface
+
+The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
+
+Release channel: `beta` (unchanged).
+
+Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs open natively,, with peer send between them. README screenshots still show the Classic interface.
+
 # v1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
 
 Owner report on v1.21.109: TOBDC1 still refused the installer's signature (0x800B0109). Its time stamp chains to Microsoft Root Certificate Authority 2010, which 1.21.109 did not consider. The installer the program carries is now recognised by its exact bytes and started without the computer's certificate check; other installer files keep the check, now over the signer and time stamp chains with pinned Microsoft roots.

@@ -1,0 +1,166 @@
+Branch office <check>
+Network Toolkit 1.22.0
+Exported: 12/05/2026, 03:30:00.250 PM UTC (2026-12-05T15:30:00.250Z)
+Computer: WS-01
+Selected results: 4
+Times use UTC with 12-hour clocks with original recorded instants. All recorded rows are included.
+
+NOTES
+Line one & "two"
+line three
+
+================================================================
+1. Device check
+Target: 192.0.2.1
+Status: Completed
+Started: 12/05/2026, 03:00:00.000 PM UTC (2026-12-05T15:00:00Z)
+Finished / snapshot: 12/05/2026, 03:00:03.500 PM UTC (2026-12-05T15:00:03.5Z)
+Duration: 3.5 s
+Summary: Reachable
+
+DIAGNOSTIC SOURCE
+Source interface: Ethernet - Intel NIC
+Source IP: 192.0.2.10
+Source validation: Validated before this run
+Source address family: IPV4
+Interface index: 7
+DNS server: 192.0.2.53
+Name resolution: DNS queries bound to the selected source
+
+RESULTS
+Recorded diagnostic source:
+  Mode: selected
+  Status: Validated
+  Interface index: 7
+  Adapter name: Ethernet
+  Adapter description: Intel NIC
+  IP address: 192.0.2.10
+  Family: ipv4
+  Name resolution: bound_dns
+  DNS server: 192.0.2.53
+Checks:
+  1.
+    Name: Ping
+    Status: Success
+    RTT (ms): 1.235
+    Detail: ok
+    Extra:
+      A: 1
+  2.
+    Name: DNS
+    Status: Failed
+    Detail: timeout
+    Recorded time (UTC): 12/05/2026, 03:00:01.000 PM UTC (2026-12-05T15:00:01Z)
+Long: a
+  b
+Packet loss (%): 0.0004
+Empty: None recorded
+Flags: Yes, No, Not reported
+
+DIAGNOSTIC OPTIONS
+Count: 4
+Requested source IP: 192.0.2.10
+Requested source interface index: 7
+
+ACTIVITY (2 recorded events)
+12/05/2026, 03:00:00.100 PM UTC (2026-12-05T15:00:00.1Z) [info] Started
+Not recorded [warning] Odd
+  Type: note
+  Value: 3
+
+================================================================
+2. Network discovery
+Target: 192.0.2.0/24
+Status: Running
+Started: 12/05/2026, 03:10:00.000 PM UTC (2026-12-05T15:10:00Z)
+Finished / snapshot: 12/05/2026, 03:30:00.250 PM UTC (2026-12-05T15:30:00.250Z)
+Duration: 20 min 0 s
+Summary: This diagnostic was still running when the report was exported.
+
+DIAGNOSTIC SOURCE
+Source selection: Automatic routing
+Source details: The operating system chooses the route and source address. No explicit source was selected.
+
+DEVICE LIST (2 recorded)
+1. 192.0.2.3 | Not resolved | Cancelled
+  Responded: No
+  Status: Cancelled
+
+2. 192.0.2.20 | printer | Responded
+  Responded: Yes
+  Latency (ms): 2.5
+  MAC address: 00:00:5e:00:53:01
+  Vendor: ICANN
+  Open TCP ports: 80, 443
+  Recorded time (UTC): 12/05/2026, 03:10:05.000 PM UTC (2026-12-05T15:10:05Z)
+
+SCAN COUNTS AND CONTEXT
+Done: 10
+Total: 254
+Scope: subnet
+Scanned: 254
+
+ACTIVITY (1 recorded events)
+12/05/2026, 03:10:01.000 PM UTC (2026-12-05T15:10:01Z) [info] Progress
+  Type: progress
+  Value:
+    Done: 10
+    Total: 254
+
+================================================================
+3. Ping
+Target: example.com
+Status: Failed
+Started: 12/05/2026, 03:20:00.000 PM UTC (2026-12-05T15:20:00Z)
+Finished / snapshot: 12/05/2026, 03:22:10.000 PM UTC (2026-12-05T15:22:10Z)
+Duration: 2 min 10 s
+Summary: Host unreachable
+
+DIAGNOSTIC SOURCE
+Source selection: Automatic routing
+Source details: The operating system chooses the route and source address. No explicit source was selected.
+
+RESULTS
+Statistics:
+  Sent: 3
+  Received: 0
+  Packet loss (%): 100
+Probe samples:
+  1.
+    Sequence: 1
+    Status: Timeout
+    RTT (ms): Not reported
+Note: Statistics cover the complete run. This live snapshot contains the latest 1 retained sample rows.
+
+ACTIVITY (1 recorded events)
+12/05/2026, 03:20:01.000 PM UTC (2026-12-05T15:20:01Z) [error] No reply
+  Type: sample
+  Value:
+    Sequence: 1
+    Status: Timeout
+    RTT (ms): Not reported
+
+================================================================
+4. Routes
+Target: Local computer
+Status: Completed
+Started: Not recorded
+Finished / snapshot: 12/05/2026, 03:30:00.250 PM UTC (2026-12-05T15:30:00.250Z)
+Duration: 1065534690 min 0 s
+Summary: 3 routes
+
+RESULTS
+No structured result data was recorded.
+
+================================================================
+EXPORTING COMPUTER CONTEXT
+Os: windows
+Arch: amd64
+Adapters:
+  1.
+    Name: Ethernet
+    Addresses: 192.0.2.10/24
+    MTU: 1500
+    Up: Yes
+
+End of exported list. A diagnostic snapshot does not establish current device health.

@@ -23,6 +23,18 @@ concurrency:
 # sizes. The automatic size is covered by internal/desktop/ui_scale_test.go.
 env:
   NETWORK_TOOLKIT_UI_SCALE: '1'
+  # The main window opens the native interface by default (internal/nativeui);
+  # the checks that drive the web interface through WebView2 keep testing it
+  # as the Classic interface. TestNativeMainWindow starts the default.
+  NETWORK_TOOLKIT_WINDOW: webview2
+  # The owner's self-hosted runner can run a job as a different Windows account
+  # from the one that owns its checkout, and Git then refuses the repository
+  # ("dubious ownership"), which fails every `go build` that stamps VCS data.
+  # Trust the checkout for this run only (environment, never a saved setting
+  # on the runner).
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: '*'
 
 # Windows jobs run on GitHub's windows-latest unless the repository variable
 # NTK_SERVER2025_JOBS (a JSON list of job names, for example
@@ -793,8 +805,11 @@ jobs:
           retention-days: 7
 
   windows-terminal:
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'TechSavage1989/network-toolkit' && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-terminal') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
-    timeout-minutes: 20
+    # Always a GitHub runner, whatever NTK_SERVER2025_JOBS lists: this job records
+    # real packets with netsh trace (TestPacketNetshTraceCapture), which needs a
+    # clean machine, and it failed on the Server 2025 runner (main run 47546465994).
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -807,6 +822,13 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(EditorLaunch(CLI|ReusesRegisteredWorkspace)|StandaloneEditorActivationAndPreferenceIsolation|MainEditorCloseApprovalOptIn)$' -count=1 -v
+      - name: Verify the native interface on Windows (controls, drawing, main window)
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
+        run: |
+          go test -mod=vendor ./internal/nativeui/... -count=1
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestNative(MainWindow|StandaloneEditorWindow|StandaloneTerminal)$' -count=1 -timeout=12m -v
       - name: Verify the WebView2 installer signature check against Windows' own answers
         env:
           GOTOOLCHAIN: local
