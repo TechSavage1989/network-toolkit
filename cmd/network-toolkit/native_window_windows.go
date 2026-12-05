@@ -17,10 +17,10 @@ import (
 )
 
 // nativeWindowChosen reports NETWORK_TOOLKIT_WINDOW=native: the main window
-// opens the native interface (no WebView2, no browser). Opt-in until every
-// page is rebuilt; the web interface stays the default and the fallback.
+// or the standalone Text Editor opens the native interface (no WebView2, no
+// browser); the web interface stays the fallback.
 func nativeWindowChosen(title string) bool {
-	return windowModeChoice() == "native" && title == appName
+	return windowModeChoice() == "native" && (title == appName || title == standaloneEditorTitle)
 }
 
 // nativeViewChosen reports that a detached Terminal or Text Editor window
@@ -40,8 +40,16 @@ type nativeWindowSpec struct {
 
 // runNativeWindow runs the native main window until it closes. It talks to
 // this engine over the same routes and token as the page.
-func runNativeWindow(ctx context.Context, url, sessionToken string, stop context.CancelFunc) error {
+func runNativeWindow(ctx context.Context, url, sessionToken, title string, stop context.CancelFunc) error {
 	loadNativeIcons()
+	if title == standaloneEditorTitle {
+		// The standalone Text Editor: the editor alone, at the detached
+		// editor window's minimum size.
+		shell := app.NewAppShell(engine.New(url, sessionToken), model.Version, app.AppEditor)
+		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
+			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400,
+		})
+	}
 	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
 	return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
 		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600,
