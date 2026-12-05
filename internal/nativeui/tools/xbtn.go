@@ -78,6 +78,24 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 		} else if hover {
 			bg, fg = t.Hover, t.Text
 		}
+	case "seg":
+		// .he-tabs button: no border, muted; the selected one on accentBg.
+		bg, border, fg = ui.Transparent, ui.Transparent, t.Muted
+		if b.Selected {
+			bg, fg = t.AccentBg, t.Accent
+		}
+	case "link":
+		// .he-name: plain text that underlines on hover.
+		bg, border, fg = ui.Transparent, ui.Transparent, t.Text
+	case "issue", "issue-bad":
+		// .he-issue: a full-width left-aligned row.
+		bg, border, fg = ui.Transparent, ui.Transparent, t.Warn
+		if b.Kind == "issue-bad" {
+			fg = t.Bad
+		}
+		if hover {
+			bg = t.Hover
+		}
 	case "chip":
 		bg, border, fg = t.Panel2, t.Border, t.Muted
 		if hover {
@@ -88,7 +106,7 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 		if b.Kind == "default" {
 			bg = t.Panel2
 		}
-		if b.Kind == "danger" {
+		if b.Kind == "danger" || b.Kind == "ghost-bad" {
 			fg = t.Bad
 		}
 		if b.Muted {
@@ -132,12 +150,19 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 		content += b.Gap + 6
 	}
 	px := r.X + math.Max(b.PadH+1, (r.W-content)/2)
+	left := b.Kind == "link" || b.Kind == "issue" || b.Kind == "issue-bad"
+	if left {
+		px = r.X + b.PadH
+	}
 	if b.Icon != "" {
 		drawIcon(c, b.Icon, ui.Rect{X: px, Y: r.Y + (r.H-b.IconSz)/2, W: b.IconSz, H: b.IconSz}, fg)
 		px += b.IconSz + b.Gap
 	}
 	if tw > 0 {
 		ui.TextCentered(c, f, fg, px, r, ui.TextFits(c, f, b.Text, r.X+r.W-b.PadH-px))
+		if b.Kind == "link" && hover {
+			c.FillRect(ui.Rect{X: px, Y: r.Y + r.H/2 + f.Size*0.6, W: math.Min(tw, r.X+r.W-px), H: 1}, fg)
+		}
 		px += tw
 	}
 	if b.Dot != nil {

@@ -919,10 +919,15 @@ func (c *ipConfigPanel) actions(a *ipAdapter) ui.Widget {
 
 // statusWidget is localConfigurationStatusHTML('ip').
 func (c *ipConfigPanel) statusWidget() ui.Widget {
-	op := ipConf.operation
+	return localStatus(c.e, ipConf.operation, ipConf.err)
+}
+
+// localStatus is localConfigurationStatusHTML(kind): the running, failed
+// or finished operation, or the last error.
+func localStatus(e *env, op *localOperation, errText string) ui.Widget {
 	if op == nil {
-		if ipConf.err != "" {
-			return notice("warn", "alert", "", ipConf.err)
+		if errText != "" {
+			return notice("warn", "alert", "", errText)
 		}
 		return nil
 	}
@@ -962,7 +967,7 @@ func (c *ipConfigPanel) statusWidget() ui.Widget {
 	out := ui.VBox(6, n)
 	out.Align = ui.AlignStretch
 	if op.NetworkAction != "" && !busy {
-		out.Children = append(out.Children, ui.HBox(0, newXbtn("Copy result", "", "ghost", 10, 8, 27, func() { c.e.copyText(networkActionResultText(op)) })))
+		out.Children = append(out.Children, ui.HBox(0, newXbtn("Copy result", "", "ghost", 10, 8, 27, func() { e.copyText(networkActionResultText(op)) })))
 	}
 	if op.Output != "" {
 		out.Children = append(out.Children, details("ip-operation-output", "Windows output", false, preBlock(op.Output)))
