@@ -55,10 +55,23 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	if e := o.Normalize(); e != nil {
 		t.Fatal(e)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	// netsh can take well over eight seconds to start the first capture on a
+	// machine (it binds its capture filter to the adapters), so the eight
+	// seconds of recording and the test traffic start when the trace is ready.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+	recording, stopRecording := context.WithCancel(ctx)
+	defer stopRecording()
+	started := make(chan struct{})
+	begun := time.Now()
+	var recordEnd time.Time
 	go func() {
-		for i := 0; ctx.Err() == nil && i < 40; i++ {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			return
+		}
+		for i := 0; recording.Err() == nil && i < 40; i++ {
 			if c, e := net.DialTimeout("udp", "192.0.2.1:9", time.Second); e == nil {
 				_, _ = c.Write([]byte("network toolkit netsh capture check"))
 				_ = c.Close()
@@ -88,12 +101,16 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	notes := []string{}
 	ready := false
 	var shown time.Duration
-	e := packetCaptureNetsh(ctx, o, func(m packetCaptureMessage) error {
-		if m.Type == "ready" {
+	e := packetCaptureNetsh(recording, o, func(m packetCaptureMessage) error {
+		if m.Type == "ready" && !ready {
 			ready = true
+			recordEnd = time.Now().Add(8 * time.Second)
+			t.Logf("round %d: the trace started after %v", round, time.Since(begun).Round(time.Millisecond))
+			close(started)
+			time.AfterFunc(8*time.Second, stopRecording)
 		}
 		if len(m.Packets) > 0 && shown == 0 {
-			shown = time.Since(deadlineOf(ctx))
+			shown = time.Since(recordEnd)
 		}
 		packets = append(packets, m.Packets...)
 		lost += m.Lost
@@ -148,9 +165,4 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	if len(entries) != 0 {
 		t.Fatalf("the capture left %d entries in the temporary folder", len(entries))
 	}
-}
-
-func deadlineOf(ctx context.Context) time.Time {
-	d, _ := ctx.Deadline()
-	return d
 }

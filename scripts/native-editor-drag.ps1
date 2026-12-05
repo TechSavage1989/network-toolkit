@@ -52,7 +52,14 @@ function Client-Point($handle,[double]$x,[double]$y,[double]$width,[double]$heig
  $p=New-Object EditorDragInput+POINT;$p.X=[int]($x*($r.Right-$r.Left)/$width);$p.Y=[int]($y*($r.Bottom-$r.Top)/$height)
  if(![EditorDragInput]::ClientToScreen($handle,[ref]$p)){throw 'Cannot locate fixture client point'};return $p
 }
-function Visible-Point($handle,$point){if([EditorDragInput]::GetAncestor([EditorDragInput]::WindowFromPoint($point),2) -ne $handle){throw 'Expected fixture point is covered by another HWND'}}
+# On a desktop that other programs share (the owner's self-hosted runner runs in
+# a signed-in session), another window can cover the drag path. Keep the
+# fixture windows above the rest until the gesture ends (Clear-Raised), and
+# give a covered point a few seconds before failing.
+$raised=New-Object System.Collections.Generic.List[IntPtr]
+function Raise-Fixture($handle){[void][EditorDragInput]::SetWindowPos($handle,[IntPtr](-1),0,0,0,0,0x0053);$raised.Add($handle)}
+function Clear-Raised{foreach($handle in $raised){[void][EditorDragInput]::SetWindowPos($handle,[IntPtr](-2),0,0,0,0,0x0013)};$raised.Clear()}
+function Visible-Point($handle,$point){$until=[DateTime]::UtcNow.AddSeconds(3);while([EditorDragInput]::GetAncestor([EditorDragInput]::WindowFromPoint($point),2) -ne $handle){if([DateTime]::UtcNow -ge $until){throw 'Expected fixture point is covered by another HWND'};Start-Sleep -Milliseconds 100}}
 $owner=Fixture-Window $OwnerProcessID $ExecutablePath
 $target=$owner;if($TargetProcessID){$target=Fixture-Window $TargetProcessID $TargetExecutablePath}
 $work=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -75,7 +82,8 @@ $from=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
 $to=$null
 if($Mode -eq 'Outside' -or $Mode -eq 'OutsideCancel'){$to=New-Object EditorDragInput+POINT;$to.X=$work.Right-4;$to.Y=$work.Bottom-4;if([EditorDragInput]::GetAncestor([EditorDragInput]::WindowFromPoint($to),2) -eq $owner){throw 'No safe outside-fixture pointer release point'}}
 else{$to=Client-Point $target $ToX $ToY $ToWidth $ToHeight}
-[void][EditorDragInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;Visible-Point $owner $from
+if($target -ne $owner){Raise-Fixture $target};Raise-Fixture $owner
+[void][EditorDragInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;try{Visible-Point $owner $from}catch{Clear-Raised;throw}
 [void][EditorDragInput]::SetCursorPos($from.X,$from.Y)
 # Alt explicitly selects the legacy cross-window OLE path; ordinary drags use
 # production pointer capture, including release outside the source HWND.
@@ -109,7 +117,7 @@ try{
  # Keep the initiating modifier held while the real mouse-up/drop is processed.
  # Never retry a drop or infer success: the original broker/ACK checks decide.
  try{if($Mode -eq 'Cross'){Start-Sleep -Milliseconds 150}}
- finally{if($alt){$inputState.altUpAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();[EditorDragInput]::keybd_event(18,0,2,[UIntPtr]::Zero)}}
+ finally{if($alt){$inputState.altUpAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();[EditorDragInput]::keybd_event(18,0,2,[UIntPtr]::Zero)};Clear-Raised}
 }
 Start-Sleep -Milliseconds 150
 @{action=$Action;mode=$Mode;sourcePID=$OwnerProcessID;targetPID=$TargetProcessID;actualMouseDrag=$true;inputState=$inputState;altCrossWindowPath=$alt;targetGeometry='Observed tab/client rectangles; outside modes use a validated work-area release point beyond the source HWND';from=@($from.X,$from.Y);to=@($to.X,$to.Y)}|ConvertTo-Json -Compress
