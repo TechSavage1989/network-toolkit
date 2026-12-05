@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,7 +106,7 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	for k, n := range seen {
 		t.Logf("round %d events: provider %x id %d: %d", round, k.provider, k.id, n)
 	}
-	t.Logf("round %d lost=%d notes=%q; first packets %v after the end of the recording", round, lost, notes, shown)
+	t.Logf("round %d lost=%d notes=%q; first packets %v after the end of the recording; direct stop: %q", round, lost, notes, shown, packetNetshQuickStopNote)
 	if e != nil {
 		status, statusError := packetNetshRun(context.Background(), 30*time.Second, "trace", "show", "status")
 		t.Logf("netsh trace show status (%v):\n%s", statusError, status)
@@ -113,6 +114,11 @@ func packetNetshCaptureRound(t *testing.T, round int, temp string) {
 	}
 	if !ready || len(packets) == 0 {
 		t.Fatalf("round %d: ready=%v packets=%d", round, ready, len(packets))
+	}
+	if packetNetshQuickStopNote != "" {
+		if out, e := exec.Command(filepath.Join(localSystemDirectory, "logman.exe"), "query", "-ets").CombinedOutput(); e == nil || len(out) > 0 {
+			t.Logf("logman query -ets:\n%s", out)
+		}
 	}
 	quick := false
 	for _, note := range notes {

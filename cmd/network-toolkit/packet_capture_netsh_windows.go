@@ -181,7 +181,8 @@ func packetCaptureNetsh(ctx context.Context, o capture.Options, emit func(packet
 	// Stopping the trace session directly closes the file at once; "netsh
 	// trace stop" also post-processes the file, which can take minutes on
 	// Windows Server 2016, so it runs only after the packets are shown.
-	quick := packetNetshQuickStop(etl)
+	quick, why := packetNetshQuickStop(etl)
+	packetNetshQuickStopNote = why
 	if !quick {
 		_ = emit(packetCaptureMessage{Version: 1, Type: "status", Note: "Stopping Windows network tracing. This can take up to a minute."})
 		if e = stop(); e != nil {
@@ -251,27 +252,34 @@ const packetNetshLogger = "NetTrace"
 var etwControlTrace = etwAdvapi.NewProc("ControlTraceW")
 
 // packetNetshQuickStop stops netsh's trace session through the event trace
-// API, only while that session writes etl. It reports whether it stopped it;
-// otherwise the caller stops the trace with netsh.
-func packetNetshQuickStop(etl string) bool {
-	if etwControlTrace.Find() != nil {
-		return false
+// API, only while that session writes etl. It reports whether it stopped it
+// (and otherwise why not); the caller then stops the trace with netsh.
+func packetNetshQuickStop(etl string) (bool, string) {
+	if e := etwControlTrace.Find(); e != nil {
+		return false, e.Error()
 	}
 	name, e := syscall.UTF16PtrFromString(packetNetshLogger)
 	if e != nil {
-		return false
+		return false, e.Error()
 	}
 	q := newETWTraceQuery()
 	if status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(q)), 0); status != 0 { // EVENT_TRACE_CONTROL_QUERY
-		return false
+		return false, fmt.Sprintf("query %s: error %d", packetNetshLogger, status)
 	}
-	if !packetSameFile(syscall.UTF16ToString(q.LogFile[:]), etl) {
-		return false
+	file := syscall.UTF16ToString(q.LogFile[:])
+	if !packetSameFile(file, etl) {
+		return false, fmt.Sprintf("session %s writes %q, not %q", packetNetshLogger, file, etl)
 	}
 	q = newETWTraceQuery()
-	status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(q)), 1) // EVENT_TRACE_CONTROL_STOP
-	return status == 0
+	if status, _, _ := etwControlTrace.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(q)), 1); status != 0 { // EVENT_TRACE_CONTROL_STOP
+		return false, fmt.Sprintf("stop %s: error %d", packetNetshLogger, status)
+	}
+	return true, ""
 }
+
+// packetNetshQuickStopNote records why the last direct stop did not happen
+// (hosted check only).
+var packetNetshQuickStopNote string
 
 func packetSameFile(a, b string) bool {
 	if a == "" || b == "" {
