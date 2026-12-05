@@ -1,0 +1,144 @@
+// Package editor is the native Text Editor: the page of web/assets/file-editor.js
+// and its parts (Find window, Document Map and List, comparison, text tools)
+// drawn with internal/nativeui. Every document is held by the engine as a
+// disk-backed buffer (editor_disk.go); the view keeps one page of lines around
+// what is shown, so a file of any size stays responsive (AGENTS.md, Text
+// Editor scalability). The engine stays the only place that searches, edits,
+// encodes and saves, through the same routes and checks as the web page.
+package editor
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+
+	"networktoolkit/internal/nativeui/engine"
+)
+
+// Metadata is editorbuffer.Metadata as the route returns it.
+type Metadata struct {
+	Revision uint64 `json:"revision"`
+	Units    int64  `json:"units"`
+	Bytes    int64  `json:"bytes"`
+	Lines    int64  `json:"lines"`
+	Dirty    bool   `json:"dirty"`
+	CanUndo  bool   `json:"canUndo"`
+	CanRedo  bool   `json:"canRedo"`
+}
+
+// Window is a stretch of the document (editorbuffer.Window).
+type Window struct {
+	Metadata
+	Start     int64  `json:"start"`
+	Text      string `json:"text"`
+	Line      int64  `json:"line"`
+	Column    int64  `json:"column"`
+	LineUnits int64  `json:"lineUnits"`
+}
+
+// Format is how a document is written (editorbuffer.Format).
+type Format struct {
+	Encoding string `json:"encoding"`
+	BOM      bool   `json:"bom"`
+	EOL      string `json:"eol"`
+}
+
+// Status is the buffer's "status" answer.
+type Status struct {
+	Loading    bool     `json:"loading"`
+	BytesRead  int64    `json:"bytesRead"`
+	Metadata   Metadata `json:"metadata"`
+	Format     Format   `json:"format"`
+	Hash       string   `json:"hash"`
+	Path       string   `json:"path"`
+	NewLineEOL string   `json:"newLineEol"`
+}
+
+// Binding is the document's file access (editorBinding).
+type Binding struct {
+	Kind string `json:"kind"`
+}
+
+// Identity is the editorDocumentSnapshot of a document being opened: a disk
+// buffer starts from an empty identity (openDiskDocument).
+type Identity struct {
+	ID       string   `json:"id"`
+	UID      string   `json:"uid"`
+	Path     string   `json:"path"`
+	Source   string   `json:"source"`
+	Binding  Binding  `json:"binding"`
+	Encoding string   `json:"encoding"`
+	EOL      string   `json:"eol"`
+	SavedEOL string   `json:"savedEol"`
+	SavedEnc string   `json:"savedEncoding"`
+	BOM      bool     `json:"bom"`
+	Untitled bool     `json:"untitled"`
+	Language string   `json:"language"`
+	Undo     []string `json:"undo"`
+	Redo     []string `json:"redo"`
+}
+
+// Request is the buffer route's body (editorDiskRequest); only the fields
+// the native editor sends.
+type Request struct {
+	RequestID string  `json:"requestId,omitempty"`
+	Lease     uint64  `json:"lease"`
+	Action    string  `json:"action"`
+	Revision  uint64  `json:"revision"`
+	Start     int64   `json:"start"`
+	Line      *int64  `json:"line,omitempty"`
+	Limit     int     `json:"limit,omitempty"`
+	Align     bool    `json:"align,omitempty"`
+	From      int64   `json:"from"`
+	To        int64   `json:"to"`
+	Text      string  `json:"text"`
+	Path      string  `json:"path,omitempty"`
+	Overwrite bool    `json:"overwrite,omitempty"`
+	Format    *Format `json:"format,omitempty"`
+}
+
+// SaveResult is the answer of "save".
+type SaveResult struct {
+	Metadata Metadata `json:"metadata"`
+	Hash     string   `json:"hash"`
+	Path     string   `json:"path"`
+}
+
+// Backend reaches the engine's editor routes. Tests give an in-memory one.
+type Backend interface {
+	// Open asks the engine to open a disk buffer for id (mode "" reads
+	// id.Path, "draft" starts an empty document) and returns its lease.
+	Open(ctx context.Context, id Identity, mode string) (uint64, error)
+	// Buffer sends one action to the document's buffer route.
+	Buffer(ctx context.Context, uid string, req Request, out any) error
+	// Release gives the document back (closing its buffer).
+	Release(ctx context.Context, uid string, lease uint64) error
+}
+
+// EngineBackend is the Backend over the engine's HTTP routes.
+type EngineBackend struct{ Client *engine.Client }
+
+func (b EngineBackend) Open(ctx context.Context, id Identity, mode string) (uint64, error) {
+	var out struct {
+		Lease uint64 `json:"lease"`
+	}
+	body := map[string]any{"document": id}
+	if mode != "" {
+		body["mode"] = mode
+	}
+	if err := b.Client.Post(ctx, "/api/editor-views/buffers/open", body, &out); err != nil {
+		return 0, err
+	}
+	if out.Lease == 0 {
+		return 0, fmt.Errorf("the engine did not open the document")
+	}
+	return out.Lease, nil
+}
+
+func (b EngineBackend) Buffer(ctx context.Context, uid string, req Request, out any) error {
+	return b.Client.Post(ctx, "/api/editor-views/documents/"+url.PathEscape(uid)+"/buffer", req, out)
+}
+
+func (b EngineBackend) Release(ctx context.Context, uid string, lease uint64) error {
+	return b.Client.Post(ctx, "/api/editor-views/documents/"+url.PathEscape(uid)+"/release", map[string]any{"lease": lease}, nil)
+}

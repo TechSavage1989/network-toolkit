@@ -1,0 +1,30 @@
+package editor
+
+import (
+	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/app"
+)
+
+func init() {
+	app.Register("editor", app.Page{
+		Eyebrow: "Configure", Title: "Text Editor",
+		FullBleed: true, Footer: true,
+		Build: func(s *app.Shell) ui.Widget {
+			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
+			return pageWithReset(e, func() {
+				e.resetLayout()
+				s.Toast("Layout restored for Text Editor.", "success")
+			})
+		},
+	})
+}
+
+// pageWithReset is the page as the web app lays it out: the Reset layout
+// button (.tool-layout-reset, .btn.small.ghost at 10 px) above the editor window.
+func pageWithReset(e *Editor, reset func()) ui.Widget {
+	b := ui.NewButton("Reset layout", "refresh", ui.BtnDefault, reset)
+	b.Small = true
+	b.Tooltip = "Restore panel sizes, positions, and result column widths for this tool"
+	row := &ui.Box{Node: ui.Node{Children: []ui.Widget{b}}, Axis: ui.AxisRow, Align: ui.AlignCenter}
+	return &ui.Box{Node: ui.Node{Children: []ui.Widget{row, e}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Gap: 6}
+}
