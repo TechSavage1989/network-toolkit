@@ -358,14 +358,20 @@ func runDetachedEditorView(input io.Reader, noBrowser bool) error {
 		// The owner says when this window takes text and comes forward.
 		activate := make(chan struct{}, 1)
 		go watchWindowActivation(ctx, launch.OwnerHost, launch.ViewToken, activate)
-		err = desktop.Run(ctx, desktop.Config{
-			Title: launch.Title, URL: "http://" + launch.OwnerHost + "/editor-view/" + launch.ViewID,
-			IconResource:         desktop.IconEditor,
-			SessionToken:         launch.ViewToken,
-			Activate:             activate,
-			RequireCloseApproval: true,
-			DataDir:              launch.DataDir, Stop: cancel,
-		})
+		if nativeViewChosen() {
+			// The native interface's detached window: the same view token,
+			// so the owner allows only this view's routes.
+			err = runNativeView(ctx, "editor", launch.OwnerHost, launch.ViewID, launch.ViewToken, launch.Title, activate, cancel)
+		} else {
+			err = desktop.Run(ctx, desktop.Config{
+				Title: launch.Title, URL: "http://" + launch.OwnerHost + "/editor-view/" + launch.ViewID,
+				IconResource:         desktop.IconEditor,
+				SessionToken:         launch.ViewToken,
+				Activate:             activate,
+				RequireCloseApproval: true,
+				DataDir:              launch.DataDir, Stop: cancel,
+			})
+		}
 	}
 	cancel()
 	watchErr := <-watchDone

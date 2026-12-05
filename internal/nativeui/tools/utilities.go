@@ -374,6 +374,16 @@ func newMacTab(e *env) ui.Widget {
 					return "invalid", "Invalid"
 				}
 				return "valid", "Valid"
+			}, Notes: func(r any) ([]string, bool) {
+				m := r.(*macRow)
+				if m.Status == "invalid" {
+					return []string{m.Error}, true
+				}
+				var out []string
+				if m.DuplicateOf > 0 {
+					out = append(out, "Duplicate of entry "+strconv.Itoa(m.DuplicateOf))
+				}
+				return append(out, m.Destination, m.Administration), false
 			}},
 			macFormatCol("colon", "Colon separated"), macFormatCol("hyphen", "Hyphen separated"),
 			macFormatCol("dotted", "Dotted groups"), macFormatCol("plain", "Plain hexadecimal"),
@@ -421,6 +431,12 @@ func macFormatCol(key, name string) ListCol {
 		Text: func(r any) string {
 			if r.(*macRow).Status != "valid" {
 				return "Not available"
+			}
+			return r.(*macRow).format(key)
+		},
+		Copy: func(r any) string {
+			if r.(*macRow).Status != "valid" {
+				return ""
 			}
 			return r.(*macRow).format(key)
 		}}
