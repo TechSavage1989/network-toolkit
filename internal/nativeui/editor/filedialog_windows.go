@@ -102,5 +102,5 @@ func runPicker(save bool, suggest string) (string, error) {
 	return path, nil
 }
 
-func openFileDialog() (string, error)              { return runPicker(false, "") }
+func openFileDialog() (string, error)               { return runPicker(false, "") }
 func saveFileDialog(suggest string) (string, error) { return runPicker(true, suggest) }

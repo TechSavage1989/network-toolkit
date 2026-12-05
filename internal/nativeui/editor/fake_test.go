@@ -149,8 +149,8 @@ func (f *fakeBackend) Release(ctx context.Context, uid string, lease uint64) err
 // loop plays the window thread: posted functions run when pumped.
 type loop struct{ ch chan func() }
 
-func newLoop() *loop                 { return &loop{ch: make(chan func(), 4096)} }
-func (l *loop) post(f func())        { l.ch <- f }
+func newLoop() *loop          { return &loop{ch: make(chan func(), 4096)} }
+func (l *loop) post(f func()) { l.ch <- f }
 func (l *loop) pump(t *testing.T, until func() bool) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)

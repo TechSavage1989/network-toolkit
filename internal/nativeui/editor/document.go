@@ -30,13 +30,13 @@ type op func(ctx context.Context)
 // thread only; the worker goroutine talks to the engine and posts results
 // back with post.
 type Document struct {
-	UID, ID string
-	Path    string
-	Source  string
-	Kind    string // binding: "local" or "localDraft"
+	UID, ID  string
+	Path     string
+	Source   string
+	Kind     string // binding: "local" or "localDraft"
 	Untitled bool
-	Lease   uint64
-	Format  Format
+	Lease    uint64
+	Format   Format
 	// Meta is the engine's metadata after the last answered request.
 	Meta Metadata
 

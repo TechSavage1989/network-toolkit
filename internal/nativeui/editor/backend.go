@@ -62,18 +62,18 @@ type Binding struct {
 // Identity is the editorDocumentSnapshot of a document being opened: a disk
 // buffer starts from an empty identity (openDiskDocument).
 type Identity struct {
-	ID       string  `json:"id"`
-	UID      string  `json:"uid"`
-	Path     string  `json:"path"`
-	Source   string  `json:"source"`
-	Binding  Binding `json:"binding"`
-	Encoding string  `json:"encoding"`
-	EOL      string  `json:"eol"`
-	SavedEOL string  `json:"savedEol"`
-	SavedEnc string  `json:"savedEncoding"`
-	BOM      bool    `json:"bom"`
-	Untitled bool    `json:"untitled"`
-	Language string  `json:"language"`
+	ID       string   `json:"id"`
+	UID      string   `json:"uid"`
+	Path     string   `json:"path"`
+	Source   string   `json:"source"`
+	Binding  Binding  `json:"binding"`
+	Encoding string   `json:"encoding"`
+	EOL      string   `json:"eol"`
+	SavedEOL string   `json:"savedEol"`
+	SavedEnc string   `json:"savedEncoding"`
+	BOM      bool     `json:"bom"`
+	Untitled bool     `json:"untitled"`
+	Language string   `json:"language"`
 	Undo     []string `json:"undo"`
 	Redo     []string `json:"redo"`
 }

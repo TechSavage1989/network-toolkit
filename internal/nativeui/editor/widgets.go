@@ -29,7 +29,9 @@ func newToolButton(icon, label, text, tooltip string, labels *bool, onClick func
 	return b
 }
 
-func (b *toolButton) showText() bool { return b.TextOnly || b.labels != nil && *b.labels || b.Icon == "" }
+func (b *toolButton) showText() bool {
+	return b.TextOnly || b.labels != nil && *b.labels || b.Icon == ""
+}
 
 func (b *toolButton) font(x *ui.Ctx) ui.Font { return x.Theme.SansFont(11, ui.WeightSemibold) }
 
@@ -188,11 +190,11 @@ func (o *optCheck) Event(x *ui.Ctx, e *ui.Event) bool {
 }
 
 // optSelect is the options row's select (26 px high, 11 px text).
-func optSelect(options []ui.Option, value string, width float64, onChange func(string)) *ui.Select {
+func optSelect(options []ui.Option, value string, width float64, onChange func(string)) *compactSelect {
 	s := ui.NewSelect(options, value, onChange)
 	s.Small = true
 	s.FixedW, s.FixedH = width, 26
-	return s
+	return &compactSelect{s}
 }
 
 // fill is a widget that paints a background behind its child.
@@ -206,4 +208,32 @@ func (p *paintBox) Paint(x *ui.Ctx, c ui.Canvas) {
 		p.Under(x, c, p.Bounds)
 	}
 	p.Box.Paint(x, c)
+}
+
+// compactSelect is the options row's select: 26 px, 6 px radius, 2 px 5 px
+// padding and the native arrow at the right.
+type compactSelect struct{ *ui.Select }
+
+func (s *compactSelect) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	r := s.Bounds
+	border := t.Border
+	if x.Focused(s) {
+		border = t.Accent
+	}
+	c.FillRoundRect(r, 6, t.Input)
+	c.StrokeRoundRect(r, 6, 1, border)
+	f := t.SansFont(11, ui.WeightNormal)
+	col := t.Text
+	if s.Disabled {
+		col = col.WithAlpha(0.45)
+	}
+	text := ""
+	for _, o := range s.Options {
+		if o.Value == s.Value {
+			text = o.Text
+		}
+	}
+	ui.TextCentered(c, f, col, r.X+6, r, ui.TextFits(c, f, text, r.W-6-20))
+	ui.Icon(c, "arrowdown", ui.Rect{X: r.Right() - 18, Y: r.Y + (r.H-12)/2, W: 12, H: 12}, t.Text)
 }

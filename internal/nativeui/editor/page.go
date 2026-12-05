@@ -25,15 +25,15 @@ type Editor struct {
 	toolbar  *ui.Box
 	buttons  map[string]*toolButton
 	options  *ui.Box
-	eol      *ui.Select
-	indent   *ui.Select
+	eol      *compactSelect
+	indent   *compactSelect
 	wrap     *optCheck
 	syntax   *optCheck
-	language *ui.Select
-	encoding *ui.Select
+	language *compactSelect
+	encoding *compactSelect
 	bom      *optCheck
 	fontSize *ui.TextField
-	palette  *ui.Select
+	palette  *compactSelect
 	tabs     *tabStrip
 	view     *View
 	empty    *ui.Box

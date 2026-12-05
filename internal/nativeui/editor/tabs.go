@@ -34,7 +34,10 @@ func newTabStrip(ed *Editor) *tabStrip {
 }
 
 func (t *tabStrip) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 40} }
-func (t *tabStrip) Layout(_ *ui.Ctx, r ui.Rect)      { t.Bounds = r }
+func (t *tabStrip) Layout(x *ui.Ctx, r ui.Rect) {
+	t.Bounds = r
+	t.clamp(x)
+}
 
 func (t *tabStrip) nameFont(x *ui.Ctx, active bool) ui.Font {
 	w := ui.WeightNormal
@@ -258,14 +261,16 @@ func (t *tabStrip) Event(x *ui.Ctx, e *ui.Event) bool {
 
 // clamp keeps the strip's scroll within its tabs and shows the active tab.
 func (t *tabStrip) clamp(x *ui.Ctx) {
-	geo, plus := t.geometry(x)
+	_, plus := t.geometry(x)
 	total := plus.Right() + t.scroll - t.Bounds.X + stripPad
 	t.scroll = math.Max(0, math.Min(t.scroll, total-t.Bounds.W))
-	_ = geo
 }
 
 // reveal scrolls the active tab into view.
 func (t *tabStrip) reveal(x *ui.Ctx) {
+	if t.Bounds.W <= 0 {
+		return
+	}
 	geo, _ := t.geometry(x)
 	for i, d := range t.ed.docs {
 		if d != t.ed.active {
