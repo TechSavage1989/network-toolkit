@@ -1,0 +1,1066 @@
+package editor
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	ui "networktoolkit/internal/nativeui"
+)
+
+// View is the text area of one document (the page's .nt-editor-surface with
+// its .nt-editor-gutter): line numbers, text, selection and caret, scrolled
+// over the document's page. Sizes follow file-editor.css: the gutter is 55 px
+// with 10 px above and 9 px right of the numbers and a 1 px border; the text
+// has 10 px above, 12 px left and 20 px below; lines are 1.55 of the font.
+type View struct {
+	ui.Node
+	Doc *Document
+	// FontSize is the editor's font size (editorFontSize, 13 by default).
+	FontSize float64
+	// TabSize is tab-size (the Indent setting; 4 by default).
+	TabSize int
+	// Indent is what Tab inserts ("    ", "  " or "\t").
+	Indent string
+	// Message shows a note in the status bar (an edit refused, a copy failed).
+	Message func(text string, bad bool)
+	// Changed runs after the caret, selection or text changed.
+	Changed func()
+	// ContextMenu opens the right-click menu at a point.
+	ContextMenu func(x *ui.Ctx, at ui.Point)
+
+	blink       bool
+	blinkCancel func()
+	goalX       float64
+	drag        int // 0 none, 1 chars, 2 words, 3 lines, 4 vertical bar, 5 horizontal bar
+	dragFrom    Pos
+	dragTo      Pos
+	grab        float64
+	widths      map[rune]float64
+	widthsFor   float64
+	maxWidth    float64
+	caretOff    int64
+	anchorOff   int64
+}
+
+const (
+	gutterW     = 55.0
+	gutterPadR  = 9.0
+	padTop      = 10.0
+	padLeft     = 12.0
+	padBottom   = 20.0
+	padRight    = 12.0
+	barW        = 12.0
+	wheelPixels = 100.0 / 3 // Chromium scrolls 100 px per notch; a notch is 3 lines
+)
+
+// NewView makes the text area.
+func NewView() *View {
+	v := &View{FontSize: 13, TabSize: 4, Indent: "    ", caretOff: -1, anchorOff: -1}
+	v.Focusable, v.Cursor, v.Label, v.ID = true, ui.CursorText, "Editable file contents", "editor-text"
+	v.Grow = 1
+	v.Shrink = true
+	return v
+}
+
+func (v *View) font(x *ui.Ctx) ui.Font { return x.Theme.MonoFont(v.FontSize, ui.WeightNormal) }
+
+// lineH is line-height:1.55 at the font size.
+func (v *View) lineH() float64 { return math.Round(v.FontSize*1.55*100) / 100 }
+
+func (v *View) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 200, H: 120} }
+func (v *View) Layout(x *ui.Ctx, r ui.Rect)      { v.Bounds = r; v.clampScroll() }
+
+// gutter is the line-number column, wider for documents past 99,999 lines.
+func (v *View) gutter(x *ui.Ctx) float64 {
+	w := gutterW
+	if v.Doc != nil {
+		digits := len(strconv.FormatInt(v.Doc.Lines(), 10))
+		need := float64(digits)*v.runeW(x, '0') + gutterPadR + 6
+		if need > w {
+			w = math.Ceil(need)
+		}
+	}
+	return w
+}
+
+func (v *View) textRect(x *ui.Ctx) ui.Rect {
+	g := v.gutter(x)
+	r := v.Bounds
+	return ui.Rect{X: r.X + g, Y: r.Y, W: math.Max(0, r.W-g-barW), H: math.Max(0, r.H-v.hbarH(x))}
+}
+
+func (v *View) hbarH(x *ui.Ctx) float64 {
+	if v.contentW(x) > v.Bounds.W-v.gutter(x)-barW {
+		return barW
+	}
+	return 0
+}
+
+func (v *View) contentH() float64 {
+	if v.Doc == nil {
+		return 0
+	}
+	return padTop + float64(v.Doc.Lines())*v.lineH() + padBottom
+}
+
+func (v *View) contentW(x *ui.Ctx) float64 { return padLeft + v.maxWidth + padRight }
+
+func (v *View) clampScroll() {
+	if v.Doc == nil {
+		return
+	}
+	d := v.Doc
+	maxY := math.Max(0, v.contentH()-(v.Bounds.H-barW))
+	d.ScrollY = math.Max(0, math.Min(d.ScrollY, maxY))
+	d.ScrollX = math.Max(0, d.ScrollX)
+}
+
+// runeW is the advance of one character (cached per font size).
+func (v *View) runeW(x *ui.Ctx, r rune) float64 {
+	if v.widths == nil || v.widthsFor != v.FontSize {
+		v.widths, v.widthsFor = map[rune]float64{}, v.FontSize
+	}
+	if w, ok := v.widths[r]; ok {
+		return w
+	}
+	w := x.Measure(v.font(x), string(r)).W
+	v.widths[r] = w
+	return w
+}
+
+// xOf is the x offset (from the text's left edge) of column col of s.
+func (v *View) xOf(x *ui.Ctx, s string, col int64) float64 {
+	end := byteAt(s, col)
+	px, n := 0.0, 0
+	sp := v.runeW(x, ' ')
+	for _, r := range s[:end] {
+		if r == '\t' {
+			step := v.TabSize - n%v.TabSize
+			px += float64(step) * sp
+			n += step
+			continue
+		}
+		px += v.runeW(x, r)
+		n++
+	}
+	return px
+}
+
+// colOf is the column nearest to x offset px in s.
+func (v *View) colOf(x *ui.Ctx, s string, px float64) int64 {
+	at, n := 0.0, 0
+	sp := v.runeW(x, ' ')
+	col := int64(0)
+	for _, r := range s {
+		w := v.runeW(x, r)
+		step := 1
+		if r == '\t' {
+			step = v.TabSize - n%v.TabSize
+			w = float64(step) * sp
+		}
+		if px < at+w/2 {
+			return col
+		}
+		at += w
+		n += step
+		col++
+		if r >= 0x10000 {
+			col++
+		}
+	}
+	return col
+}
+
+func (v *View) lineWidth(x *ui.Ctx, s string) float64 { return v.xOf(x, s, u16len(s)) }
+
+// lineAtY is the line under window y (may be past the end).
+func (v *View) lineAtY(x *ui.Ctx, y float64) int64 {
+	t := v.textRect(x)
+	n := int64(math.Floor((y - t.Y + v.Doc.ScrollY - padTop) / v.lineH()))
+	if n < 0 {
+		return 0
+	}
+	if n > v.Doc.Lines()-1 {
+		return v.Doc.Lines() - 1
+	}
+	return n
+}
+
+// posAt is the position under a window point, when its line is in the page.
+func (v *View) posAt(x *ui.Ctx, p ui.Point) (Pos, bool) {
+	n := v.lineAtY(x, p.Y)
+	s, ok := v.Doc.Line(n)
+	if !ok {
+		return Pos{}, false
+	}
+	t := v.textRect(x)
+	return Pos{n, v.colOf(x, s, p.X-t.X-padLeft+v.Doc.ScrollX)}, true
+}
+
+// Selection returns the selection in order.
+func (v *View) Selection() (Pos, Pos) {
+	a, b := v.Doc.Anchor, v.Doc.Caret
+	if b.Less(a) {
+		return b, a
+	}
+	return a, b
+}
+
+// HasSelection reports a non-empty selection.
+func (v *View) HasSelection() bool { return v.Doc != nil && v.Doc.Anchor != v.Doc.Caret }
+
+func (v *View) changed(x *ui.Ctx) {
+	v.restartBlink(x)
+	if v.Changed != nil {
+		v.Changed()
+	}
+	x.Invalidate()
+}
+
+// setCaret moves the caret; extend keeps the anchor (Shift).
+func (v *View) setCaret(x *ui.Ctx, p Pos, extend bool) {
+	d := v.Doc
+	d.Caret = p
+	v.caretOff = v.offsetOr(p)
+	if !extend {
+		d.Anchor = p
+		v.anchorOff = v.caretOff
+	}
+	v.reveal(x)
+	v.changed(x)
+}
+
+func (v *View) offsetOr(p Pos) int64 {
+	if o, ok := v.Doc.offset(p); ok {
+		return o
+	}
+	return -1
+}
+
+// reveal scrolls so the caret is in view.
+func (v *View) reveal(x *ui.Ctx) {
+	d := v.Doc
+	t := v.textRect(x)
+	lh := v.lineH()
+	top := padTop + float64(d.Caret.Line)*lh
+	if top < d.ScrollY {
+		d.ScrollY = top - padTop
+	} else if top+lh > d.ScrollY+t.H-padBottom/2 {
+		d.ScrollY = top + lh - t.H + padBottom
+	}
+	if s, ok := d.Line(d.Caret.Line); ok {
+		cx := padLeft + v.xOf(x, s, d.Caret.Col)
+		if w := v.lineWidth(x, s); w > v.maxWidth {
+			v.maxWidth = w
+		}
+		if cx < d.ScrollX+padLeft {
+			d.ScrollX = math.Max(0, cx-padLeft-t.W/4)
+		} else if cx > d.ScrollX+t.W-padRight {
+			d.ScrollX = cx - t.W + padRight + t.W/4
+		}
+	}
+	v.clampScroll()
+}
+
+func (v *View) restartBlink(x *ui.Ctx) {
+	if v.blinkCancel != nil {
+		v.blinkCancel()
+		v.blinkCancel = nil
+	}
+	v.blink = true
+	if x.Host == nil || !x.Focused(v) {
+		return
+	}
+	var tick func()
+	tick = func() {
+		v.blink = !v.blink
+		x.Invalidate()
+		v.blinkCancel = x.Host.After(530*time.Millisecond, tick)
+	}
+	v.blinkCancel = x.Host.After(530*time.Millisecond, tick)
+}
+
+// Paint draws the gutter, text, selection, caret and scroll bars.
+func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
+	t := x.Theme
+	r := v.Bounds
+	c.FillRect(r, t.Input)
+	d := v.Doc
+	if d == nil {
+		return
+	}
+	g := v.gutter(x)
+	c.FillRect(ui.Rect{X: r.X + g - 1, Y: r.Y, W: 1, H: r.H}, t.Border)
+	tr := v.textRect(x)
+	lh := v.lineH()
+	f := v.font(x)
+	first := int64(math.Floor((d.ScrollY - padTop) / lh))
+	if first < 0 {
+		first = 0
+	}
+	rows := int64(math.Ceil(tr.H/lh)) + 1
+	d.Ensure(first, rows)
+	last := min(d.Lines()-1, first+rows)
+	selA, selB := v.Selection()
+	focused := x.Focused(v)
+	// Gutter numbers.
+	c.PushClip(ui.Rect{X: r.X, Y: r.Y, W: g - 1, H: tr.H})
+	for n := first; n <= last; n++ {
+		y := tr.Y + padTop + float64(n)*lh - d.ScrollY
+		label := strconv.FormatInt(n+1, 10)
+		w := c.MeasureText(f, label).W
+		c.Text(f, t.Faint, r.X+g-1-gutterPadR-w, y+(lh-ui.LineHeight(f))/2, label)
+	}
+	c.PopClip()
+	c.PushClip(tr)
+	sp := v.runeW(x, ' ')
+	for n := first; n <= last; n++ {
+		s, ok := d.Line(n)
+		if !ok {
+			continue
+		}
+		y := tr.Y + padTop + float64(n)*lh - d.ScrollY
+		left := tr.X + padLeft - d.ScrollX
+		if w := v.lineWidth(x, s); w > v.maxWidth {
+			v.maxWidth = w
+		}
+		// Selection.
+		if v.HasSelection() && !n2less(n, selA.Line) && !n2less(selB.Line, n) {
+			x0, x1 := 0.0, v.lineWidth(x, s)
+			if n == selA.Line {
+				x0 = v.xOf(x, s, selA.Col)
+			}
+			if n == selB.Line {
+				x1 = v.xOf(x, s, selB.Col)
+			} else {
+				x1 += sp // the line break
+			}
+			c.FillRect(ui.Rect{X: left + x0, Y: y, W: math.Max(0, x1-x0), H: lh}, t.AccentBg)
+		}
+		// Text: from the first visible character.
+		shown, skip := v.visiblePart(x, s, d.ScrollX)
+		if shown != "" {
+			c.Text(f, t.Text, left+skip, y+(lh-ui.LineHeight(f))/2, shown)
+		}
+		if focused && v.blink && n == d.Caret.Line {
+			cx := left + v.xOf(x, s, d.Caret.Col)
+			c.FillRect(ui.Rect{X: math.Round(cx), Y: y + 1, W: 1, H: lh - 2}, t.Text)
+		}
+	}
+	c.PopClip()
+	v.paintBars(x, c, tr)
+}
+
+func n2less(a, b int64) bool { return a < b }
+
+// visiblePart returns the text of s from the first character that can show
+// at horizontal scroll sx (tabs expanded) and its x offset, so a long line
+// is never drawn whole.
+func (v *View) visiblePart(x *ui.Ctx, s string, sx float64) (string, float64) {
+	if sx <= 0 || len(s) < 256 {
+		return expandTabs(s, v.TabSize), 0
+	}
+	at, n := 0.0, 0
+	sp := v.runeW(x, ' ')
+	for i, r := range s {
+		w := v.runeW(x, r)
+		step := 1
+		if r == '\t' {
+			step = v.TabSize - n%v.TabSize
+			w = float64(step) * sp
+		}
+		if at+w >= sx {
+			rest := s[i:]
+			// Keep tab stops: pad the expansion as if it started at column n.
+			ex := expandTabs(strings.Repeat(" ", n%max(1, v.TabSize))+rest, v.TabSize)[n%max(1, v.TabSize):]
+			if len(ex) > 4096 {
+				ex = ex[:4096]
+			}
+			return ex, at
+		}
+		at += w
+		n += step
+	}
+	return "", at
+}
+
+func (v *View) vbar(x *ui.Ctx) (track, thumb ui.Rect) {
+	r := v.Bounds
+	track = ui.Rect{X: r.Right() - barW, Y: r.Y, W: barW, H: r.H - v.hbarH(x)}
+	ch := v.contentH()
+	if ch <= track.H {
+		return track, ui.Rect{}
+	}
+	h := math.Max(24, track.H*track.H/ch)
+	maxY := ch - track.H
+	y := track.Y + (track.H-h)*v.Doc.ScrollY/maxY
+	return track, ui.Rect{X: track.X + 2, Y: y + 2, W: barW - 4, H: h - 4}
+}
+
+func (v *View) hbar(x *ui.Ctx) (track, thumb ui.Rect) {
+	r := v.Bounds
+	g := v.gutter(x)
+	h := v.hbarH(x)
+	track = ui.Rect{X: r.X + g, Y: r.Bottom() - h, W: r.W - g - barW, H: h}
+	if h == 0 {
+		return track, ui.Rect{}
+	}
+	cw := v.contentW(x)
+	w := math.Max(24, track.W*track.W/cw)
+	maxX := cw - track.W
+	px := track.X + (track.W-w)*math.Min(1, v.Doc.ScrollX/maxX)
+	return track, ui.Rect{X: px + 2, Y: track.Y + 2, W: w - 4, H: h - 4}
+}
+
+func (v *View) paintBars(x *ui.Ctx, c ui.Canvas, tr ui.Rect) {
+	t := x.Theme
+	if track, thumb := v.vbar(x); !thumb.Empty() {
+		c.FillRect(track, t.Input)
+		col := t.Muted
+		if v.drag == 4 {
+			col = t.Text
+		}
+		c.FillRoundRect(thumb, 4, col)
+	}
+	if track, thumb := v.hbar(x); !thumb.Empty() {
+		c.FillRect(track, t.Input)
+		col := t.Muted
+		if v.drag == 5 {
+			col = t.Text
+		}
+		c.FillRoundRect(thumb, 4, col)
+	}
+}
+
+// Event handles typing, navigation, the mouse and the wheel.
+func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
+	if v.Doc == nil {
+		return false
+	}
+	switch e.Kind {
+	case ui.FocusIn:
+		v.restartBlink(x)
+		return true
+	case ui.FocusOut:
+		if v.blinkCancel != nil {
+			v.blinkCancel()
+			v.blinkCancel = nil
+		}
+		x.Invalidate()
+		return true
+	case ui.MouseWheel:
+		d := v.Doc
+		if e.Shift() {
+			d.ScrollX -= e.Wheel * wheelPixels
+		} else {
+			d.ScrollY -= e.Wheel * wheelPixels
+		}
+		v.clampScroll()
+		x.Invalidate()
+		return true
+	case ui.MouseDown:
+		return v.mouseDown(x, e)
+	case ui.MouseMove:
+		return v.mouseMove(x, e)
+	case ui.MouseUp:
+		if v.drag != 0 {
+			v.drag = 0
+			x.Invalidate()
+			return true
+		}
+		return false
+	case ui.Char:
+		if e.Ctrl() && !e.Alt() || e.Rune < 0x20 || e.Rune == 0x7f {
+			return false
+		}
+		v.Insert(x, string(e.Rune))
+		return true
+	case ui.KeyDown:
+		return v.key(x, e)
+	}
+	return false
+}
+
+func (v *View) mouseDown(x *ui.Ctx, e *ui.Event) bool {
+	d := v.Doc
+	if track, thumb := v.vbar(x); !thumb.Empty() && track.Contains(e.Pos) {
+		if thumb.Contains(e.Pos) {
+			v.drag, v.grab = 4, e.Pos.Y-thumb.Y
+		} else {
+			page := track.H * 0.9
+			if e.Pos.Y < thumb.Y {
+				page = -page
+			}
+			d.ScrollY += page
+			v.clampScroll()
+		}
+		x.Capture(v)
+		return true
+	}
+	if track, thumb := v.hbar(x); !thumb.Empty() && track.Contains(e.Pos) {
+		if thumb.Contains(e.Pos) {
+			v.drag, v.grab = 5, e.Pos.X-thumb.X
+		}
+		x.Capture(v)
+		return true
+	}
+	if e.Button == ui.ButtonRight {
+		if v.ContextMenu != nil {
+			p, ok := v.posAt(x, e.Pos)
+			a, b := v.Selection()
+			if ok && (!v.HasSelection() || p.Less(a) || b.Less(p)) {
+				v.setCaret(x, p, false)
+			}
+			v.ContextMenu(x, e.Pos)
+		}
+		return true
+	}
+	if e.Button != ui.ButtonLeft {
+		return true
+	}
+	p, ok := v.posAt(x, e.Pos)
+	if !ok {
+		return true
+	}
+	s, _ := d.Line(p.Line)
+	switch {
+	case e.Clicks >= 3:
+		v.drag = 3
+		v.dragFrom, v.dragTo = Pos{p.Line, 0}, v.lineEnd(p.Line)
+		v.selectRange(x, v.dragFrom, v.dragTo)
+	case e.Clicks == 2:
+		v.drag = 2
+		a, b := wordAt(s, p.Col)
+		v.dragFrom, v.dragTo = Pos{p.Line, a}, Pos{p.Line, b}
+		v.selectRange(x, v.dragFrom, v.dragTo)
+	default:
+		v.drag = 1
+		v.setCaret(x, p, e.Shift())
+		v.goalX = v.xOf(x, s, p.Col)
+	}
+	x.Capture(v)
+	return true
+}
+
+// lineEnd is the start of the next line (a triple click selects the break
+// too), or the end of the last line.
+func (v *View) lineEnd(n int64) Pos {
+	if n < v.Doc.Lines()-1 && v.Doc.HasLine(n+1) {
+		return Pos{n + 1, 0}
+	}
+	s, _ := v.Doc.Line(n)
+	return Pos{n, u16len(s)}
+}
+
+func (v *View) selectRange(x *ui.Ctx, a, b Pos) {
+	d := v.Doc
+	d.Anchor, d.Caret = a, b
+	v.anchorOff, v.caretOff = v.offsetOr(a), v.offsetOr(b)
+	v.reveal(x)
+	v.changed(x)
+}
+
+func (v *View) mouseMove(x *ui.Ctx, e *ui.Event) bool {
+	d := v.Doc
+	switch v.drag {
+	case 4:
+		track, thumb := v.vbar(x)
+		room := track.H - (thumb.H + 4)
+		if room > 0 {
+			d.ScrollY = (e.Pos.Y - v.grab - track.Y) / room * (v.contentH() - track.H)
+			v.clampScroll()
+		}
+		x.Invalidate()
+		return true
+	case 5:
+		track, thumb := v.hbar(x)
+		room := track.W - (thumb.W + 4)
+		if room > 0 {
+			d.ScrollX = (e.Pos.X - v.grab - track.X) / room * (v.contentW(x) - track.W)
+			v.clampScroll()
+		}
+		x.Invalidate()
+		return true
+	case 1, 2, 3:
+		t := v.textRect(x)
+		pt := e.Pos
+		// Dragging past the edge scrolls.
+		if pt.Y < t.Y {
+			d.ScrollY -= math.Min(t.Y-pt.Y, 3*v.lineH())
+		} else if pt.Y > t.Bottom() {
+			d.ScrollY += math.Min(pt.Y-t.Bottom(), 3*v.lineH())
+		}
+		v.clampScroll()
+		p, ok := v.posAt(x, pt)
+		if !ok {
+			return true
+		}
+		switch v.drag {
+		case 1:
+			d.Caret = p
+			v.caretOff = v.offsetOr(p)
+		case 2:
+			s, _ := d.Line(p.Line)
+			a, b := wordAt(s, p.Col)
+			if p.Less(v.dragFrom) {
+				d.Anchor, d.Caret = v.dragTo, Pos{p.Line, a}
+			} else {
+				d.Anchor, d.Caret = v.dragFrom, Pos{p.Line, b}
+			}
+		case 3:
+			if p.Line < v.dragFrom.Line {
+				d.Anchor, d.Caret = v.dragTo, Pos{p.Line, 0}
+			} else {
+				d.Anchor, d.Caret = v.dragFrom, v.lineEnd(p.Line)
+			}
+		}
+		if v.drag != 1 {
+			v.anchorOff, v.caretOff = v.offsetOr(d.Anchor), v.offsetOr(d.Caret)
+		}
+		v.changed(x)
+		return true
+	}
+	return false
+}
+
+// SelectAll selects the whole document.
+func (v *View) SelectAll(x *ui.Ctx) {
+	d := v.Doc
+	d.Anchor = Pos{}
+	v.anchorOff = 0
+	d.Caret = d.End()
+	v.caretOff = d.Units()
+	v.changed(x)
+}
+
+// selectionOffsets returns the selection as offsets (known even when part of
+// it is outside the page, as long as it was set while in view).
+func (v *View) selectionOffsets() (int64, int64, bool) {
+	a, b := v.Doc.Anchor, v.Doc.Caret
+	ao, bo := v.offsetOr(a), v.offsetOr(b)
+	if ao < 0 {
+		ao = v.anchorOff
+	}
+	if bo < 0 {
+		bo = v.caretOff
+	}
+	if ao < 0 || bo < 0 {
+		return 0, 0, false
+	}
+	if bo < ao {
+		ao, bo = bo, ao
+	}
+	return ao, bo, true
+}
+
+// endAfter is where text inserted at p ends.
+func endAfter(p Pos, text string) Pos {
+	n := strings.Count(text, "\n")
+	if n == 0 {
+		return Pos{p.Line, p.Col + u16len(text)}
+	}
+	return Pos{p.Line + int64(n), u16len(text[strings.LastIndexByte(text, '\n')+1:])}
+}
+
+// Insert replaces the selection with text (typing, paste, Enter).
+func (v *View) Insert(x *ui.Ctx, text string) {
+	d := v.Doc
+	text = normalizeNewlines(text)
+	a, b := v.Selection()
+	end, err := d.Replace(a, b, text)
+	if err != nil {
+		from, to, ok := v.selectionOffsets()
+		if !ok || d.Binary {
+			v.note(err.Error(), true)
+			return
+		}
+		start := a
+		d.ReplaceOffsets(from, to, text, nil)
+		end = endAfter(start, text)
+		d.Caret, d.Anchor = end, end
+		v.caretOff, v.anchorOff = from+u16len(text), from+u16len(text)
+		v.reveal(x)
+		v.changed(x)
+		return
+	}
+	d.Caret, d.Anchor = end, end
+	v.caretOff = v.offsetOr(end)
+	v.anchorOff = v.caretOff
+	if s, ok := d.Line(end.Line); ok {
+		v.goalX = v.xOf(x, s, end.Col)
+	}
+	v.reveal(x)
+	v.changed(x)
+}
+
+func (v *View) note(text string, bad bool) {
+	if v.Message != nil {
+		v.Message(text, bad)
+	}
+}
+
+// SelectedText gives the selection's text to done (read from the engine
+// when it reaches outside the page).
+func (v *View) SelectedText(done func(string, error)) {
+	d := v.Doc
+	a, b := v.Selection()
+	if a == b {
+		done("", nil)
+		return
+	}
+	if d.HasLine(a.Line) && d.HasLine(b.Line) {
+		var sb strings.Builder
+		for n := a.Line; n <= b.Line; n++ {
+			s, _ := d.Line(n)
+			from, to := 0, len(s)
+			if n == a.Line {
+				from = byteAt(s, a.Col)
+			}
+			if n == b.Line {
+				to = byteAt(s, b.Col)
+			}
+			sb.WriteString(s[from:to])
+			if n < b.Line {
+				sb.WriteByte('\n')
+			}
+		}
+		done(sb.String(), nil)
+		return
+	}
+	from, to, ok := v.selectionOffsets()
+	if !ok {
+		done("", nil)
+		return
+	}
+	d.ReadRange(from, to, done)
+}
+
+// clipboardText is the text with the document's line endings, as a
+// textarea copy in the page gives (Windows applications expect CRLF).
+func clipboardText(s string) string {
+	return strings.ReplaceAll(s, "\n", "\r\n")
+}
+
+// Copy puts the selection on the clipboard; cut also removes it.
+func (v *View) Copy(x *ui.Ctx, cut bool) {
+	if !v.HasSelection() {
+		return
+	}
+	v.SelectedText(func(s string, err error) {
+		if err != nil {
+			v.note("Could not copy: "+err.Error(), true)
+			return
+		}
+		if x.Host != nil && !x.Host.SetClipboardText(clipboardText(s)) {
+			v.note("The clipboard is busy. Try again.", true)
+			return
+		}
+		if cut && !v.Doc.Binary {
+			v.Insert(x, "")
+		}
+		x.Invalidate()
+	})
+}
+
+// Paste inserts the clipboard's text.
+func (v *View) Paste(x *ui.Ctx) {
+	if x.Host == nil {
+		return
+	}
+	if s, ok := x.Host.ClipboardText(); ok && s != "" {
+		v.Insert(x, s)
+	}
+}
+
+// indentLines indents or outdents every line of the selection (Tab and
+// Shift+Tab with a selection; Shift+Tab without one outdents the line).
+func (v *View) indentLines(x *ui.Ctx, out bool) {
+	d := v.Doc
+	a, b := v.Selection()
+	last := b.Line
+	if b.Col == 0 && b.Line > a.Line {
+		last--
+	}
+	if !d.HasLine(a.Line) || !d.HasLine(last) {
+		v.note("Scroll to the text first.", true)
+		return
+	}
+	var sb strings.Builder
+	changedA, changedB := int64(0), int64(0)
+	for n := a.Line; n <= last; n++ {
+		s, _ := d.Line(n)
+		delta := int64(0)
+		if out {
+			cut := 0
+			switch {
+			case strings.HasPrefix(s, "\t"):
+				cut = 1
+			default:
+				for cut < len(s) && cut < max(1, v.TabSize) && s[cut] == ' ' {
+					cut++
+				}
+			}
+			s = s[cut:]
+			delta = -int64(cut)
+		} else {
+			s = v.Indent + s
+			delta = u16len(v.Indent)
+		}
+		if n == a.Line {
+			changedA = delta
+		}
+		if n == last {
+			changedB = delta
+		}
+		sb.WriteString(s)
+		if n < last {
+			sb.WriteByte('\n')
+		}
+	}
+	endLine, _ := d.Line(last)
+	if _, err := d.Replace(Pos{a.Line, 0}, Pos{last, u16len(endLine)}, sb.String()); err != nil {
+		v.note(err.Error(), true)
+		return
+	}
+	na := Pos{a.Line, max(0, a.Col+changedA)}
+	nb := b
+	if b.Line == last {
+		nb = Pos{b.Line, max(0, b.Col+changedB)}
+	}
+	if d.Anchor.Less(d.Caret) || d.Anchor == d.Caret {
+		d.Anchor, d.Caret = na, nb
+	} else {
+		d.Anchor, d.Caret = nb, na
+	}
+	if a == b {
+		d.Anchor = d.Caret
+	}
+	v.anchorOff, v.caretOff = v.offsetOr(d.Anchor), v.offsetOr(d.Caret)
+	v.changed(x)
+}
+
+// moveTo is the target of a navigation key from the caret.
+func (v *View) moveTo(x *ui.Ctx, e *ui.Event) (Pos, bool) {
+	d := v.Doc
+	p := d.Caret
+	s, ok := d.Line(p.Line)
+	if !ok {
+		return p, false
+	}
+	a, b := v.Selection()
+	rows := int64(math.Max(1, math.Floor(v.textRect(x).H/v.lineH())-1))
+	vertical := func(n int64) Pos {
+		n = max(0, min(d.Lines()-1, n))
+		t, ok := d.Line(n)
+		if !ok {
+			return Pos{n, 0}
+		}
+		return Pos{n, v.colOf(x, t, v.goalX)}
+	}
+	switch e.Key {
+	case ui.KeyArrowLeft:
+		if v.HasSelection() && !e.Shift() {
+			return a, true
+		}
+		if e.Ctrl() {
+			if p.Col == 0 && p.Line > 0 {
+				t, _ := d.Line(p.Line - 1)
+				return Pos{p.Line - 1, u16len(t)}, true
+			}
+			return Pos{p.Line, wordLeft(s, p.Col)}, true
+		}
+		if p.Col == 0 {
+			if p.Line == 0 {
+				return p, true
+			}
+			t, _ := d.Line(p.Line - 1)
+			return Pos{p.Line - 1, u16len(t)}, true
+		}
+		return Pos{p.Line, prevCol(s, p.Col)}, true
+	case ui.KeyArrowRight:
+		if v.HasSelection() && !e.Shift() {
+			return b, true
+		}
+		if p.Col >= u16len(s) {
+			if p.Line >= d.Lines()-1 {
+				return p, true
+			}
+			return Pos{p.Line + 1, 0}, true
+		}
+		if e.Ctrl() {
+			return Pos{p.Line, wordRight(s, p.Col)}, true
+		}
+		return Pos{p.Line, nextCol(s, p.Col)}, true
+	case ui.KeyArrowUp:
+		if e.Ctrl() {
+			d.ScrollY -= v.lineH()
+			v.clampScroll()
+			return p, false
+		}
+		if p.Line == 0 {
+			return Pos{0, 0}, true
+		}
+		return vertical(p.Line - 1), true
+	case ui.KeyArrowDown:
+		if e.Ctrl() {
+			d.ScrollY += v.lineH()
+			v.clampScroll()
+			return p, false
+		}
+		if p.Line >= d.Lines()-1 {
+			return Pos{p.Line, u16len(s)}, true
+		}
+		return vertical(p.Line + 1), true
+	case ui.KeyPageUp:
+		d.ScrollY -= float64(rows) * v.lineH()
+		v.clampScroll()
+		return vertical(p.Line - rows), true
+	case ui.KeyPageDown:
+		d.ScrollY += float64(rows) * v.lineH()
+		v.clampScroll()
+		return vertical(p.Line + rows), true
+	case ui.KeyHome:
+		if e.Ctrl() {
+			return Pos{}, true
+		}
+		return Pos{p.Line, 0}, true
+	case ui.KeyEnd:
+		if e.Ctrl() {
+			end := d.End()
+			if end.Col < 0 {
+				// Read the last page first; the caret follows when it arrives.
+				d.Ensure(end.Line, rows)
+				d.ScrollY = v.contentH()
+				v.clampScroll()
+				return p, false
+			}
+			return end, true
+		}
+		return Pos{p.Line, u16len(s)}, true
+	}
+	return p, false
+}
+
+func (v *View) key(x *ui.Ctx, e *ui.Event) bool {
+	d := v.Doc
+	switch e.Key {
+	case ui.KeyArrowLeft, ui.KeyArrowRight, ui.KeyArrowUp, ui.KeyArrowDown, ui.KeyHome, ui.KeyEnd, ui.KeyPageUp, ui.KeyPageDown:
+		p, ok := v.moveTo(x, e)
+		if ok {
+			if !d.HasLine(p.Line) {
+				d.Ensure(p.Line, 1)
+				x.Invalidate()
+				return true
+			}
+			vertical := e.Key == ui.KeyArrowUp || e.Key == ui.KeyArrowDown || e.Key == ui.KeyPageUp || e.Key == ui.KeyPageDown
+			v.setCaret(x, p, e.Shift())
+			if !vertical {
+				if s, ok := d.Line(p.Line); ok {
+					v.goalX = v.xOf(x, s, p.Col)
+				}
+			}
+		} else {
+			x.Invalidate()
+		}
+		return true
+	case ui.KeyBack:
+		if !v.HasSelection() {
+			p := d.Caret
+			s, ok := d.Line(p.Line)
+			if !ok || p == (Pos{}) {
+				return true
+			}
+			var from Pos
+			switch {
+			case p.Col == 0:
+				t, _ := d.Line(p.Line - 1)
+				from = Pos{p.Line - 1, u16len(t)}
+			case e.Ctrl():
+				from = Pos{p.Line, wordLeft(s, p.Col)}
+			default:
+				from = Pos{p.Line, prevCol(s, p.Col)}
+			}
+			d.Anchor = from
+		}
+		v.Insert(x, "")
+		return true
+	case ui.KeyDelete:
+		if e.Shift() && !e.Ctrl() {
+			v.Copy(x, true)
+			return true
+		}
+		if !v.HasSelection() {
+			p := d.Caret
+			s, ok := d.Line(p.Line)
+			if !ok {
+				return true
+			}
+			var to Pos
+			switch {
+			case p.Col >= u16len(s):
+				if p.Line >= d.Lines()-1 {
+					return true
+				}
+				to = Pos{p.Line + 1, 0}
+			case e.Ctrl():
+				to = Pos{p.Line, wordRight(s, p.Col)}
+			default:
+				to = Pos{p.Line, nextCol(s, p.Col)}
+			}
+			d.Anchor = to
+		}
+		v.Insert(x, "")
+		return true
+	case ui.KeyEnter:
+		if e.Ctrl() || e.Alt() {
+			return false
+		}
+		v.Insert(x, "\n")
+		return true
+	case ui.KeyTab:
+		if e.Ctrl() || e.Alt() {
+			return false
+		}
+		a, b := v.Selection()
+		if e.Shift() || a.Line != b.Line {
+			v.indentLines(x, e.Shift())
+		} else {
+			v.Insert(x, v.Indent)
+		}
+		return true
+	case ui.KeyInsert:
+		if e.Ctrl() {
+			v.Copy(x, false)
+			return true
+		}
+		if e.Shift() {
+			v.Paste(x)
+			return true
+		}
+	}
+	if e.Ctrl() && !e.Alt() {
+		switch e.Key {
+		case ui.KeyA:
+			v.SelectAll(x)
+			return true
+		case ui.KeyC:
+			v.Copy(x, false)
+			return true
+		case ui.KeyX:
+			v.Copy(x, true)
+			return true
+		case ui.KeyV:
+			v.Paste(x)
+			return true
+		}
+	}
+	return false
+}
+
+// focus gives the text the keyboard.
+func (v *View) focus(x *ui.Ctx) {
+	x.Focus(v)
+	v.restartBlink(x)
+}
