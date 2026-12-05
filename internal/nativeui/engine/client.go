@@ -41,6 +41,9 @@ type Error struct {
 	Status  int
 	Message string
 	Code    string
+	// CanElevate is set when the refusal can be retried with Windows'
+	// administrator approval (a Wi-Fi key read).
+	CanElevate bool
 }
 
 func (e *Error) Error() string {
@@ -80,9 +83,10 @@ func readError(res *http.Response) error {
 		Error   string `json:"error"`
 		Message string `json:"message"`
 		Code    string `json:"code"`
+		Elevate bool   `json:"canElevate"`
 	}
 	if json.Unmarshal(b, &v) == nil {
-		e.Message, e.Code = v.Error, v.Code
+		e.Message, e.Code, e.CanElevate = v.Error, v.Code, v.Elevate
 		if e.Message == "" {
 			e.Message = v.Message
 		}

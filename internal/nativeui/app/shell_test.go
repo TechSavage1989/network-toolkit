@@ -122,3 +122,54 @@ func TestPostWaitsForTheWindowAndKeepsOrder(t *testing.T) {
 		t.Fatalf("order %v", got)
 	}
 }
+
+// Pages grouped under one sidebar entry light it up, and the entry opens
+// the page its function chooses (Test a target opens the last test used).
+func TestNavGroupsAndOpenTarget(t *testing.T) {
+	for _, id := range []string{"group-a", "group-b"} {
+		id := id
+		Register(id, Page{Title: id, Build: func(*Shell) nativeui.Widget { return nativeui.Text(id, 12, 400, nativeui.ToneText) }})
+		SetNavMember(id, "http")
+	}
+	last := "group-b"
+	SetNavOpen("http", func() string { return last })
+	defer func() {
+		delete(navMembers, "group-a")
+		delete(navMembers, "group-b")
+		delete(navOpen, "http")
+	}()
+	s := NewShell(nil, "0.0.0")
+	var http *navButton
+	var walk func(w nativeui.Widget)
+	walk = func(w nativeui.Widget) {
+		if b, ok := w.(*navButton); ok && b.item.ID == "http" {
+			http = b
+		}
+		for _, c := range w.Base().Children {
+			walk(c)
+		}
+	}
+	walk(s)
+	if http == nil {
+		t.Fatal("no Test a website entry")
+	}
+	for _, id := range []string{"group-a", "group-b"} {
+		s.Show(id)
+		if !http.active() {
+			t.Errorf("entry not lit on %s", id)
+		}
+	}
+	s.Show("overview")
+	if http.active() {
+		t.Error("entry lit on another page")
+	}
+	http.open()
+	if s.Active != "group-b" {
+		t.Fatalf("opened %s", s.Active)
+	}
+	last = ""
+	http.open()
+	if s.Active != "http" {
+		t.Fatalf("empty choice opened %s", s.Active)
+	}
+}
