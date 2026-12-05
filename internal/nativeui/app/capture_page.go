@@ -22,6 +22,7 @@ func init() {
 		Eyebrow:     "Traffic analysis",
 		Title:       "Packet capture",
 		Description: "Record, inspect and filter network packets, or analyze PCAP and PCAPNG files.",
+		Diagnostic:  true,
 		Build:       func(s *Shell) ui.Widget { return newCapturePage(s) },
 	})
 }
@@ -720,8 +721,8 @@ func (t *captureTabs) Event(x *ui.Ctx, e *ui.Event) bool {
 func (p *capturePage) visible() bool { return p.shell.Active == "capture" }
 
 func (p *capturePage) layout() {
-	if p.x != nil && p.x.UI != nil {
-		p.x.UI.Layout()
+	if p.x != nil {
+		p.shell.Relayout(p.x)
 	}
 }
 
